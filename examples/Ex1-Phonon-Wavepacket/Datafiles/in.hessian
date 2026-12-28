@@ -41,8 +41,8 @@ variable	HessianKz atom ${HessianConv}*fz/(sqrt(mass*mass[v_HessianAtom])*(v_Hes
 #---------Define dumps
 dump            HessianFM all custom 1 ${FileName}-force-matrix.d id fx fy fz
 dump            HessianMWFM all custom 1 ${FileName}-mass-weighted-force-matrix.d id v_HessianKx v_HessianKy v_HessianKz
-dump_modify	HessianFM sort id
-dump_modify	HessianMWFM sort id
+dump_modify	HessianFM sort id format float %20.15g
+dump_modify	HessianMWFM sort id format float %20.15g
 run             0
 
 label		HessianLoop
@@ -80,4 +80,4 @@ variable	HessianConv delete
 undump	HessianFM
 undump	HessianMWFM
 
-shell		forcedump2hessian.py ${FileName}-mass-weighted-force-matrix.d ${FileName}-mass-weighted-hessian.d
+shell		python forcedump2hessian.py ${FileName}-mass-weighted-force-matrix.d ${FileName}-mass-weighted-hessian.d

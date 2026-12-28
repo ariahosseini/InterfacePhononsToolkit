@@ -1,0 +1,19 @@
+# Relax the atoms of the Si/Ge structure in a fixed box. This removes the forces that come from the
+# six digits of data.unwrapped. Reads data.structure, writes the dump data.relaxed
+
+boundary        p p p
+units           metal
+box             tilt large
+atom_modify     map array
+
+atom_style      atomic
+read_data       data.structure
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) Ge
+
+thermo_style    custom step pe fnorm fmax
+thermo          100
+minimize        0 1e-6 10000 100000
+
+write_dump      all custom data.relaxed id type xu yu zu modify sort id format float %.10f

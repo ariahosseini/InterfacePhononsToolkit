@@ -1,4 +1,5 @@
-# A script to try  making a box of Si
+# Propagate the wavepacket in data.wp, which WAVEPACKET.py writes with positions and velocities.
+# -var nrun <steps> sets the length of each of the 10 runs, -var every <steps> the interval of the dump
 
 boundary        p p p
 units           metal   # 'metal' unit must be used.
@@ -18,6 +19,8 @@ pair_style 	tersoff
 pair_coeff	* * SiCGe.tersoff Si(D) Ge
 
 
+variable        nrun index 8000
+variable        every index 500     # One frame of 160000 atoms is about 4 MB
 variable        dt equal 0.5e-3   # Time step
 timestep        ${dt}
 
@@ -40,7 +43,7 @@ fix		NVE all nve
 
 compute		KE all ke/atom                # Per atom kinetic energy
 compute		PE all pe/atom                # Per atom potential energy
-dump		pad all custom 50 pad.d id c_KE c_PE
+dump		pad all custom ${every} pad.d id c_KE c_PE
 dump_modify	pad sort id
 label		loop
 variable 	itr loop 10
@@ -51,13 +54,13 @@ fix             FIX_${itr} all ave/time 1 1 1 c_velacf_${itr}[*] file tmp.vacf_$
 fix             FIX_si_${itr} si ave/time 1 1 1 c_velacf_si_${itr}[*] file tmp.vacf_si_${itr}
 fix             FIX_ge_${itr} ge ave/time 1 1 1 c_velacf_ge_${itr}[*] file tmp.vacf_ge_${itr}
 
-run		8000
+run		${nrun}
 unfix		FIX_${itr}
 unfix		FIX_si_${itr}
 unfix		FIX_ge_${itr}
-if 		"${itr} == 10" then "jump in.Si break"
+if 		"${itr} == 10" then "jump SELF break"
 next            itr
-jump		in.Si loop
+jump		SELF loop
 label       	break
 variable    	itr delete
 

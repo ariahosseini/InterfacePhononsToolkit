@@ -9,5 +9,5 @@ pytest tests/test_dynam.py   # one file
 ruff check .                 # lint
 ```
 
-The two Python scripts in `examples/Ex1-Phonon-Wavepacket/Datafiles` are Python 2 and excluded from ruff.
-Running `examples/Ex1-Phonon-Wavepacket/WAVEPACKET.py` in full needs about 8 GB of memory.
+`examples/Ex1-Phonon-Wavepacket/run.sh 1` runs Example 1 from start to finish and needs LAMMPS (`pip install lammps mpich` works).
+The tests cover its Python steps only. Its output goes to the ignored folder `run/`; do not commit it.
