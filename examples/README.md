@@ -40,3 +40,7 @@ If the python code  is run for different qpoints, it can be used to compute the 
   Simply run RAY_TRACING.py, a load of plots will be generated and output files containing thermal conductivity and anticorrelations will be dumped. For more information see 
   
   - de Sousa Oliveira, L., Hosseini, S. A., Greaney, A., \& Neophytou, N. (2020). Heat current anticorrelation effects leading to thermal conductivity reduction in nanoporous Si. Physical Review B, 102(20), 205405. https://journals.aps.org/prb/abstract/10.1103/PhysRevB.102.205405
+
+## Ex4-Scattering-Models
+
+Run `python SWEEP.py sweep.npz` to sweep the four pore scattering models over the pore fraction and the Knudsen number, as in Figs. 5 to 7 of Hosseini et al., Materials Today Physics 27, 100719 (2022). It takes about 30 minutes on 4 cores; add `--phonons 1000` for a quick look. The script prints the dip of the auto-correlation, the exponents of Eq. 15 and the scattering strength, and saves the curves. Do not commit the output file.
