@@ -1,5 +1,9 @@
 """
-The is collection of methods to generate phonon wave-packets
+A collection of methods to generate phonon wave-packets
+
+Units: the mass weighted hessian is the derivative of the force over mass [1/s^2], so its eigenvalues are -omega^2 and
+every frequency is an angular frequency [rad/s]. Lengths (positions, lattice parameter) are in angstrom, and wave
+vectors and the broadening factor sigma are in 1/angstrom. The amplitude has the unit of displacement times wave vector.
 """
 
 import numpy as np
@@ -143,7 +147,7 @@ def dynamical_matrix(path_to_mass_weighted_hessian: str, path_to_atoms_positions
     dynamical_mat = np.zeros((num_atoms_unit_cell * 3, num_atoms_unit_cell * 3))
     points = qpoints(num_qpoints=num_qpoints, lattice_parameter=lattice_parameter, BZ_path=BZ_path)
     for _ in range(num_qpoints):
-        dynamical_matrix_per_qpoint = np.zeros((num_atoms_unit_cell * 3, num_atoms_unit_cell * 3))
+        dynamical_matrix_per_qpoint = np.zeros((num_atoms_unit_cell * 3, num_atoms_unit_cell * 3), dtype=complex)
         for __ in range(len(crystal_points[2])):
             sum_matrix = hessian_matrix[__ * num_atoms_unit_cell * 3: (__ + 1) * num_atoms_unit_cell * 3,
                                         (central_unit_cell - 1) * num_atoms_unit_cell * 3:

@@ -1,6 +1,37 @@
 [build-system]
-requires = [
-    "setuptools>=42",
-    "wheel"
-]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "InterfacePhononsToolkit"
+version = "0.1"
+description = "Interface Phonons Toolkit"
+readme = "README.md"
+authors = [{ name = "S. Aria Hosseini" }]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.21", "scipy>=1.7"]
+
+[project.optional-dependencies]
+plot = ["matplotlib"]
+dev = ["pytest", "ruff", "matplotlib"]
+
+[project.urls]
+Repository = "https://github.com/ariahosseini/InterfacePhononsToolkit"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+# Notebooks are kept as they were run. The two scripts are Python 2; dump.py is third-party (Pizza.py).
+extend-exclude = [
+    "*.ipynb",
+    "examples/Ex1-Phonon-Wavepacket/Datafiles/dump.py",
+    "examples/Ex1-Phonon-Wavepacket/Datafiles/forcedump2hessian.py",
+]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

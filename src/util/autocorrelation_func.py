@@ -12,12 +12,12 @@ def acf(time: np.ndarray, flux: np.ndarray) -> np.ndarray:
 
     :arg
         time: np.ndarray
-            Correlation time lag
+            Correlation time lag [time], shape (n,)
         flux: np.ndarray
-            Instantaneous heat flux vector
+            Instantaneous heat flux vector [flux], shape (3, n)
     :returns
         auto_correlation: np.ndarray
-            : Auto-correlation
+            : Auto-correlation [flux^2 * time], shape (3, n)
     """
 
     time_intervals = time.size
@@ -37,12 +37,12 @@ def acf_fft(time: np.ndarray, flux: np.ndarray) -> np.ndarray:
 
     :arg
         time: np.ndarray
-            Correlation time lag
+            Correlation time lag [time], shape (n,)
         flux: np.ndarray
-            Instantaneous heat flux vector
+            Instantaneous heat flux vector [flux], shape (3, n)
     :returns
         auto_correlation: np.ndarray
-            : Auto-correlation
+            : Auto-correlation [flux^2 * time], shape (3, n)
     """
 
     time_intervals = np.shape(flux)[1]
@@ -51,7 +51,7 @@ def acf_fft(time: np.ndarray, flux: np.ndarray) -> np.ndarray:
     dt = time[-1] / float(time_intervals)  # Time-step
     for j in range(3):
         dft = np.fft.fft(np.concatenate([flux[j], np.zeros(time_intervals)]))
-        acf[j] = np.fft.ifft(dft * np.conjugate(dft)) * dt
+        acf[j] = np.fft.ifft(dft * np.conjugate(dft)).real * dt
     return acf[:, :time_intervals]
 
 
@@ -61,12 +61,13 @@ def acf_numpy(flux: np.ndarray) -> np.ndarray:
     # Compute the auto-correlation of the instantaneous flux vector using numpy correlation command
     :arg
         flux: np.ndarray
-            Instantaneous heat flux vector
+            Instantaneous heat flux vector [flux], shape (3, n)
     :returns
         auto_correlation: np.ndarray
-            : Auto-correlation
+            : Auto-correlation [flux^2], shape (3, n). The plain sum over the products at lags 0 to n - 1: this function
+              does not know the time step, so multiply by it to compare with "acf" and "acf_fft"
     """
 
-    auto_correlation = np.array([np.correlate(flux[i]) for i in range(3)])
+    auto_correlation = np.array([np.correlate(flux[i], flux[i], mode='full')[flux.shape[1] - 1:] for i in range(3)])
 
     return auto_correlation
