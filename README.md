@@ -43,6 +43,7 @@ The best place to start is the *examples* folder, where there are a couple of sc
     ├── Examples 
     │   ├── Ex1-Phonon-Wavepacket    # Example of running simulation to model wavepacket, computing transmission coefficients and atomic partition ratio
     │   ├── Ex2-Ray-Tracing          # A Example of running simulation to model anticorrelation effect in materials containing nanoscale porosity
+    │   ├── Ex4-Scattering-Models    # Sweep of the four pore scattering models, with both diffuse emission laws
     │   ├── README.md            
 
 </div>
@@ -422,6 +423,15 @@ The model for diffuse scattering from cylindrical pores uses the same procedure 
 <p align="center">
 <img src="figs/ray_tracing.png" align="center" alt="drawing" width="700px"> 
 </p>
+
+### Diffuse emission law
+
+"A new random direction in the half-space" does not say how that direction is distributed. The diffuse models take the law as an argument, `emission`:
+
+- `"uniform"` (default): uniform over the solid angle.
+- `"cosine"`: Lambert's law, which keeps an isotropic phonon gas isotropic at a diffuse wall.
+
+`util.ray_tracing` follows one phonon along a time grid. `util.phonon_ensemble.simulate_ensemble` runs the same four models for many phonons at once, and `util.scattering_limits` holds the analytic limits both are tested against.
 
 # EFFECTIVE THERMAL CONDUCTIVITY IN MATERIALS CONTAINING NANOSCALE POROSITY
 

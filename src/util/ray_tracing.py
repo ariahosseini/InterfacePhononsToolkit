@@ -6,6 +6,8 @@ Units: every function works in any consistent set of units. With time in ps and 
 are in nm/ps (= km/s), auto-correlations of the flux are in velocity^2 * time and their integrals in
 velocity^2 * time^2. Angles are in radians.
 
+References: P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2.
+
 Random numbers: every sampling function takes "rng", which is one of
     None                 : NumPy's global random state, the one that np.random.seed controls
     int                  : the seed of a new np.random.Generator
@@ -16,6 +18,8 @@ import numpy as np
 from scipy import integrate
 
 from .autocorrelation_func import acf, acf_fft
+
+EMISSION_LAWS = ("uniform", "cosine")  # How a diffuse surface re-emits, see random_half_space_direction
 
 
 def time_index(time: float, max_time: float, time_steps: int) -> int:
@@ -51,6 +55,58 @@ def random_direction(rng=None):
     phi = rng.uniform(-np.pi, np.pi)              # phi is the angle with z in Cartesian coordinates
 
     return theta, phi
+
+
+def random_half_space_direction(normal, emission: str = "uniform", rng=None) -> np.ndarray:
+
+    """
+    Direction in which a diffuse surface re-emits a phonon: a random unit vector n with n.normal >= 0
+
+    P2 section 3.2.2 and SI D say "a new random direction is then selected for the phonon in the half-space defined by
+    this normal vector" and do not name the distribution over the half-space, so it is an argument.
+
+    :arg
+        normal: array_like
+            Unit normal of the surface, pointing to the side the phonon leaves to [unit-less], shape (3,)
+        emission: str
+            "uniform" : uniform over the solid angle, the density of cos(angle to the normal) is 1. The mean of
+                        cos(angle) is 1/2. It does not keep an isotropic phonon gas isotropic.
+            "cosine"  : Lambert's law, the density of cos(angle to the normal) is 2 cos(angle). The mean of
+                        cos(angle) is 2/3. It balances the flux of an isotropic gas on the surface (detailed balance).
+        rng: None, int or np.random.Generator
+            Source of random numbers, see the module docstring
+    :returns
+        direction: np.ndarray
+            Unit vector [unit-less], shape (3,)
+    """
+
+    check_emission(emission)
+    rng = _random_generator(rng)
+    normal = np.asarray(normal, dtype=float)
+
+    # Uniform over the sphere
+    theta, phi = random_direction(rng)
+    direction = np.array([np.cos(theta), np.sin(theta)*np.cos(phi), np.sin(theta)*np.sin(phi)])
+
+    if emission == "cosine":
+        # A point uniform on the unit sphere that touches the surface, seen from the point of contact, is cosine-weighted
+        direction = direction + normal
+        return direction/np.linalg.norm(direction)
+
+    projection = np.dot(direction, normal)
+    if projection < 0:  # Mirror the wrong half of the sphere
+        direction = direction - 2*projection*normal
+    return direction
+
+
+def check_emission(emission: str) -> None:
+
+    """
+    Raise ValueError unless "emission" is one of EMISSION_LAWS
+    """
+
+    if emission not in EMISSION_LAWS:
+        raise ValueError(f"emission must be one of {EMISSION_LAWS}, not {emission!r}")
 
 
 def get_random_phonon_spec_wall(tau_max: float, time_intervals: int,
@@ -210,10 +266,11 @@ def get_random_phonon_spec_wall_fft(tau_max: float, time_intervals: int,
 
 
 def get_random_phonon_diff_wall(tau_max: float, time_intervals: int,
-                                    v_g: float, tau_mean: float, L: float, P_reflection: float, rng=None):
+                                    v_g: float, tau_mean: float, L: float, P_reflection: float, rng=None,
+                                    emission: str = "uniform"):
 
     """
-    compute auto-correlation for phonons between walls with diffusive scatting
+    compute auto-correlation for phonons between walls with diffusive scatting (P2 section 3.2.2)
 
     :arg
         tau_max: float
@@ -230,6 +287,8 @@ def get_random_phonon_diff_wall(tau_max: float, time_intervals: int,
             The probability of reflection [unit-less]
         rng: None, int or np.random.Generator
             Source of random numbers, see the module docstring
+        emission: str
+            Law for the direction after a diffuse reflection, "uniform" or "cosine", see random_half_space_direction
     :returns
         acf_func: np.ndarray
             Auto-correlation [velocity^2 * time], shape (3, time_intervals)
@@ -237,6 +296,7 @@ def get_random_phonon_diff_wall(tau_max: float, time_intervals: int,
             Intensity, running time integral of the auto-correlation [velocity^2 * time^2]
     """
 
+    check_emission(emission)
     rng = _random_generator(rng)
     J = np.zeros([3, time_intervals])  # Initiate heat flux vector
     time = np.linspace(0, tau_max, time_intervals)  # Time
@@ -263,10 +323,7 @@ def get_random_phonon_diff_wall(tau_max: float, time_intervals: int,
             dice = rng.random()
             if dice < P_reflection:
                 direction *= -1.0
-                theta, phi = random_direction(rng)
-                nv = np.array([np.cos(theta), np.sin(theta)*np.cos(phi), np.sin(theta)*np.sin(phi)])
-                nv[0] = abs(nv[0])*direction
-                v = v_g * nv
+                v = v_g * random_half_space_direction([direction, 0, 0], emission, rng)
                 delta_tau = L/np.abs(v[0])  # Time of flight between walls
             tau_hit += delta_tau
         J[:, i] = v  # Heat flux
@@ -387,10 +444,16 @@ def get_random_phonon_spec_cyli(tau_max: float, time_intervals: int,
 
 
 def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
-                                    v_g: float, tau_mean: float, L: float, alpha: float, rng=None):
+                                    v_g: float, tau_mean: float, L: float, alpha: float, rng=None,
+                                    emission: str = "uniform"):
 
     """
     compute auto-correlation for phonons between cylindrical pores with diffusive scattering
+
+    P2 section 3.2.2 and SI D. The point where the phonon strikes a cylinder is drawn as in the specular model (Eqs. 36
+    to 38). It fixes the surface normal, at the angle chi + pi - beta in the x-z plane, and the phonon leaves in a new
+    random direction in the half-space of that normal. The new direction is three-dimensional: the velocity along the
+    pores (y) changes too, unlike in the specular model.
 
     :arg
         tau_max: float
@@ -407,6 +470,8 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
             The probability of reflection [unit-less]
         rng: None, int or np.random.Generator
             Source of random numbers, see the module docstring
+        emission: str
+            Law for the direction after a diffuse reflection, "uniform" or "cosine", see random_half_space_direction
     :returns
         acf_func: np.ndarray
             Auto-correlation [velocity^2 * time], shape (3, time_intervals)
@@ -414,6 +479,7 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
             Intensity, running time integral of the auto-correlation [velocity^2 * time^2]
     """
 
+    check_emission(emission)
     rng = _random_generator(rng)
     J = np.zeros([3, time_intervals])  # Initiate heat flux vector
     time = np.linspace(0, tau_max, time_intervals)  # Time
@@ -424,7 +490,6 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
     nv = np.array([np.cos(theta), np.sin(theta)*np.cos(phi), np.sin(theta)*np.sin(phi)])
     v = v_g * nv
     direction = float(np.sign(v[0]))  # Find the direction along x
-    vxz = np.sqrt((v[0])**2 + (v[2])**2)  # Phonon group velocity vector
     theta_prime = np.arctan2(v[2], v[0])  # Phonon group velocity vector angel
 
     # Get random starting position and time of flight to the wall
@@ -459,14 +524,16 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
                 reflection += 1
             else:
                 if rng.random() < T:  # Transmitted
-                    beta = np.pi/2
+                    beta = None
                     transmitted += 1
                 else:  # Scattered
                     beta = random_beta_angle(beta_min, beta_max, rng)
                     reflection += 1
-            theta_prime += np.pi - (2*beta)  # New direction of travel in the x-z plane
-            v[0] = vxz * np.cos(theta_prime)
-            v[2] = vxz * np.sin(theta_prime)
+            if beta is not None:
+                normal_angle = theta_prime + np.pi - beta  # Surface normal in the x-z plane, P2 SI D
+                normal = [np.cos(normal_angle), 0, np.sin(normal_angle)]
+                v = v_g * random_half_space_direction(normal, emission, rng)
+                theta_prime = np.arctan2(v[2], v[0])
             tau_hit += L/np.abs(v[0])
         J[:,i] = v  # Heat flux
 
@@ -478,7 +545,8 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
 
 
 def average_phonons(num_blocks: int, samples_per_block: int, tau_max: float,
-                    time_intervals: int, v_g: float, tau_mean: float, L: float, alpha: float, mode: str, rng=None):
+                    time_intervals: int, v_g: float, tau_mean: float, L: float, alpha: float, mode: str, rng=None,
+                    emission: str = "uniform"):
 
     """
     Average over num_blocks of samples_per_block
@@ -504,6 +572,9 @@ def average_phonons(num_blocks: int, samples_per_block: int, tau_max: float,
             Scattering type — SpecWall or SpecWall_fft, DiffWall, SpecCyli, DiffCyli
         rng: None, int or np.random.Generator
             Source of random numbers, see the module docstring
+        emission: str
+            Law for the direction after a diffuse reflection, "uniform" or "cosine", see random_half_space_direction.
+            Ignored by the specular modes
     :returns
         ACFm: np.ndarray
             Mean of auto-correlation
@@ -528,11 +599,13 @@ def average_phonons(num_blocks: int, samples_per_block: int, tau_max: float,
             if mode == "SpecWall_fft":
                 acf_func, Int = get_random_phonon_spec_wall(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng)
             if mode == "DiffWall":
-                acf_func, Int = get_random_phonon_diff_wall(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng)
+                acf_func, Int = get_random_phonon_diff_wall(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng,
+                                                           emission)
             if mode == "SpecCyli":
                 acf_func, Int = get_random_phonon_spec_cyli(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng)
             if mode == "DiffCyli":
-                acf_func, Int = get_random_phonon_diff_cyli(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng)
+                acf_func, Int = get_random_phonon_diff_cyli(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng,
+                                                           emission)
 
             ACF[:, i] += acf_func
             kappa[:, i] += Int
