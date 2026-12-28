@@ -11,13 +11,19 @@ Following examples show how to use *InterfacePhononsToolkit* librarier to model 
   
   ### Roadmap
 <p>  
-  [1] Run in.Si-hessian, note that in.hessian, SiCGe.tersoff, data.Si, dump.py and forcedump2hessian.py files should be in the directory where lammps runs.
+  `./run.sh` runs all the steps below in the folder `run/`. It needs LAMMPS with the MANYBODY package (`pip install lammps mpich` works) and matplotlib. The full 10 x 10 cross section has 160,000 atoms and 80,000 time steps, which is about 4 hours on one core, so use several: `LMP="mpirun -np 8 lmp" ./run.sh`. A wave along z does not depend on the cross section, so `./run.sh 2` gives the same picture with 6,400 atoms in about 10 minutes on one core.
   
-  [2] Previous step generates Si-hessian-mass-weighted-hessian.d and data.Si-unwrapped files. These two are the input file for WAVEPACKET.py. Run WAVEPACKET.py.
+  [1] Run in.Si-hessian. in.hessian, SiCGe.tersoff, data.Si and forcedump2hessian.py should be in the directory where LAMMPS runs. This generates Si-hessian-mass-weighted-hessian.d and data.Si-unwrapped, the two input files of WAVEPACKET.py. Both are also in Datafiles, and WAVEPACKET.py reads them from there.
   
-  [3] Dump the wavepacket data file and use it add the initial atom position in Lammps. The lammps input file is in.Si.
+  [2] Run STRUCTURE.py, which writes the Si/Ge structure as data.structure, and relax it with in.relax. This writes data.relaxed.
   
-  [4] Previous step generates pad.d which include atoms kinetic energy during running time.
+  [3] Run `python WAVEPACKET.py data.relaxed data.wp`. It adds the displacements and velocities of the wavepacket and writes the LAMMPS data file data.wp.
+  
+  [4] Run in.Si. It reads data.wp and generates pad.d, which includes the kinetic energy of the atoms during the run.
+  
+  [5] Run KINETIC_ENERGY.py to plot the mean kinetic energy of the atoms in layers along z.
+  
+  The packet starts in the middle of the Si half and travels towards +z. The box is periodic, so what the interface reflects enters the Ge half from the other side after about 20 ps.
   
   Here I plotted the mean kinetic energy of atoms in layes along z
   
@@ -25,7 +31,7 @@ Following examples show how to use *InterfacePhononsToolkit* librarier to model 
 <img src="../figs/KE-08.png" align="center" alt="drawing" width="700px"> 
 </p>
 
-If the python code  is run for different qpoints, it can be used to compute the spectral transmission coefficient.
+If the python code  is run for different qpoints (`q_center` in WAVEPACKET.py), it can be used to compute the spectral transmission coefficient.
 
 <p align="center">
 <img src="../figs/Transmission_si_ge.png" align="center" alt="drawing" width="700px"> 

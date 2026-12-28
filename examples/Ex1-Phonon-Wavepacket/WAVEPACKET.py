@@ -1,78 +1,66 @@
 """
-Example of building a phonon wavepacket in Si from a mass weighted hessian matrix
+Build a longitudinal phonon wavepacket in the Si half of a Si/Ge structure and write it as a LAMMPS data file
 
-Running this file builds the wavepacket in the 160000-atom structure and needs about 8 GB of memory.
-Lengths are in angstrom, wave vectors in 1/angstrom and frequencies are angular [rad/s].
+usage: WAVEPACKET.py [structure] [output]
+
+"structure" is a LAMMPS dump with the columns id type xu yu zu: the relaxed structure from in.relax or, by default,
+Datafiles/data.unwrapped. "output" is the data file that in.Si reads, by default data.wp.
+Lengths are in angstrom, wave vectors in 1/angstrom, frequencies are angular [rad/s] and velocities in angstrom/ps.
 """
 
+import sys
 from pathlib import Path
 
-from util.dynam import (
-    acoustic_phonon,
-    atoms_position,
-    dynamical_matrix,
-    gaussian_distribution,
-    single_wave,
-    vibrational_density_state,
-    wavepacket,
-)
+import numpy as np
+
+from util.dynam import wavepacket
+from util.lammps_io import box_from_bounds, kinetic_temperature, read_dump, write_data
 
 DATA = Path(__file__).parent / 'Datafiles'
-HESSIAN = DATA / 'Si-hessian-mass-weighted-hessian.d'
-HESSIAN_POSITIONS = DATA / 'data.Si-unwrapped'  # Structure of the hessian, 3 x 3 x 3 cells
-WAVE_POSITIONS = DATA / 'data.unwrapped'  # Structure that carries the wave, 10 x 10 x 800 cells
+MASSES = np.array([28.08, 72.61])  # Si and Ge [g/mol]
+LAYERS = 800  # Unit cells along z. The interface is in the middle
 
 
-def main(replication=(10, 10, 800), num_qpoints=1000, idx_ko=80):
+def main(structure=DATA / 'data.unwrapped', output='data.wp', q_center=0.093, sigma=0.005, frq_mode=2, temperature=5,
+         origin_layer=200):
 
-    crystal = dict(num_atoms_unit_cell=2, central_unit_cell=int(3 * 3 * 3 / 2), lattice_parameter=5.4320,
-                   BZ_path=[0, 0, 1], num_qpoints=num_qpoints)
-    num_wave_atoms = 2 * replication[0] * replication[1] * replication[2]
+    """
+    q_center and sigma [1/angstrom] are the center and the width of the packet in reciprocal space. frq_mode is 0 or 1
+    for the transverse modes along x and y and 2 for the longitudinal mode. The amplitude is set such that the packet
+    raises the temperature of the crystal by "temperature" [K], about 5 K in Phys. Rev. B 102, 205405, Sec. II.
+    origin_layer is the layer of unit cells, 0 to 799, at which the packet starts. It travels towards +z.
+    """
 
-    # Compute hessian matrix, frequency, phonon density of state for given frequency range,
-    # frequency range for the density of state
-    hessian_matrix, frq, density_state, omg = vibrational_density_state(path_to_mass_weighted_hessian=HESSIAN,
-                                                                        eps_o=3e12, nq=2e4)
+    frame = next(read_dump(structure))
+    limits, tilt = box_from_bounds(frame['bounds'])
+    num_atoms = len(frame['atoms'])
+    side = round(np.sqrt(num_atoms / (2 * LAYERS)))
+    box_length = limits[2, 1] - limits[2, 0]
 
-    # Read position of atoms from LAMMPS dump file
-    position_of_atoms, lattice_points, lattice_points_vectors = atoms_position(
-        path_to_atoms_positions=HESSIAN_POSITIONS, num_atoms=3 * 3 * 3 * 2, num_atoms_unit_cell=2,
-        reference_unit_cell=int(3 * 3 * 3 / 2), skip_lines=9)
+    packet = wavepacket(path_to_mass_weighted_hessian=DATA / 'Si-hessian-mass-weighted-hessian.d',
+                        path_to_atoms_positions=[DATA / 'data.Si-unwrapped', structure], num_atoms=[54, num_atoms],
+                        num_atoms_unit_cell=2, central_unit_cell=14, lattice_parameter=5.432, frq_mode=frq_mode,
+                        idx_ko=round(q_center * box_length / (2 * np.pi)), amplitude=5e-4, sigma=sigma,
+                        replication=[side, side, LAYERS], origin_unit_cell=origin_layer * side ** 2 + 1,
+                        skip_lines=[9, 9], box_length=box_length)
 
-    # Compute dynamical matrix, eigenvectors phonon dispersion and lattice vectors
-    eig_vector, frequency, points = dynamical_matrix(
-        path_to_mass_weighted_hessian=HESSIAN, path_to_atoms_positions=HESSIAN_POSITIONS, num_atoms=3 * 3 * 3 * 2,
-        skip_lines=9, **crystal)
+    types = packet['atom_position'][:, 1].astype(int)
+    velocities = packet['velocity'].T
+    scale = np.sqrt(temperature / kinetic_temperature(velocities, MASSES[types - 1]))
+    displacements = scale * packet['wavepacket'].T
+    velocities = scale * velocities
 
-    # Compute dynamical matrix, eigenvectors phonon dispersion and lattice vectors for acoustic modes
-    # Optical modes are neglected
-    # Degeneracy is handled by projecting eigenvectors along Cartesian x, y directions
-    acoustic_frequency, acoustic_eigenvector, kpoints = acoustic_phonon(
-        path_to_mass_weighted_hessian=HESSIAN, path_to_atoms_positions=HESSIAN_POSITIONS, num_atoms=3 * 3 * 3 * 2,
-        skip_lines=9, **crystal)
+    write_data(output, limits, tilt, types, packet['atom_position'][:, 2:] + displacements, velocities, MASSES)
 
-    # Generate a Gaussian distribution
-    gaussian, points_norm = gaussian_distribution(amplitude=0.0005, sigma=0.005, wave_number_idx=int(0.3 * num_qpoints),
-                                                  num_qpoints=num_qpoints, lattice_parameter=5.4320,
-                                                  BZ_path=[0, 0, 1])
+    center = round(q_center * box_length / (2 * np.pi))
+    print('Center of the packet, q_o [1/angstrom] =', packet['qpoints'][2, center])
+    print('Frequency at q_o [THz] =', packet['frequency'][frq_mode, center] / (2e12 * np.pi))
+    print('Amplitude A_o =', scale * 5e-4)
+    print('Largest displacement [angstrom] =', abs(displacements).max())
+    print('Largest velocity [angstrom/ps] =', abs(velocities).max())
 
-    wave_settings = dict(path_to_mass_weighted_hessian=HESSIAN,
-                         path_to_atoms_positions=[HESSIAN_POSITIONS, WAVE_POSITIONS],
-                         num_atoms=[3 * 3 * 3 * 2, num_wave_atoms], frq_mode=2, idx_ko=idx_ko, amplitude=0.0005,
-                         sigma=0.005, replication=list(replication), origin_unit_cell=0, skip_lines=[9, 9], **crystal)
-
-    # Model a single wave
-    wave = single_wave(**wave_settings)
-
-    # Model a wavepacket
-    packet = wavepacket(**wave_settings)
-
-    print('Highest frequency [rad/s] =', frequency.max())
-    print('Largest displacement of the single wave [angstrom] =', abs(wave['wave']).max())
-    print('Largest displacement of the wavepacket [angstrom] =', abs(packet['wavepacket'].real).max())
-
-    return wave, packet
+    return displacements, velocities
 
 
 if __name__ == '__main__':
-    main()
+    main(*sys.argv[1:])

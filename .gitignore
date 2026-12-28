@@ -6,3 +6,4 @@ build/
 dist/
 .venv/
 .DS_Store
+/examples/Ex1-Phonon-Wavepacket/run/

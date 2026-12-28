@@ -5,6 +5,9 @@ from pathlib import Path
 
 import matplotlib
 import numpy as np
+import pytest
+
+from util.lammps_io import kinetic_temperature
 
 matplotlib.use('Agg')
 EXAMPLES = Path(__file__).parents[1] / 'examples'
@@ -17,11 +20,31 @@ def load(path):
     return module
 
 
-def test_wavepacket_example():
-    wave, packet = load(EXAMPLES / 'Ex1-Phonon-Wavepacket' / 'WAVEPACKET.py').main(replication=(10, 10, 2),
-                                                                                   num_qpoints=50, idx_ko=4)
-    assert wave['wave'].shape == packet['wavepacket'].shape == (3, 400)
-    assert np.isfinite(packet['wavepacket']).all()
+def test_wavepacket_example(tmp_path):
+    """Everything but the LAMMPS runs, with one cell in the cross section"""
+    folder = EXAMPLES / 'Ex1-Phonon-Wavepacket'
+    load(folder / 'STRUCTURE.py').main(1, tmp_path / 'data.structure')
+    rows = (tmp_path / 'data.structure').read_text().split('# atomic\n\n')[1].split('\n\nVelocities')[0]
+    bounds = 'ITEM: BOX BOUNDS xy xz yz pp pp pp\n0 2218 2.77\n0 2.77 2212.888\n0 2212.888 0\n'
+    (tmp_path / 'data.relaxed').write_text(f'ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n1600\n{bounds}'
+                                           f'ITEM: ATOMS id type xu yu zu\n{rows}\n')
+    displacements, velocities = load(folder / 'WAVEPACKET.py').main(tmp_path / 'data.relaxed', tmp_path / 'data.wp')
+
+    masses = np.repeat([28.08, 72.61], 800)
+    assert kinetic_temperature(velocities, masses) == pytest.approx(5)
+    layers = np.arange(1600) // 2
+    energy = masses * (velocities ** 2).sum(axis=1)
+    assert np.average(layers, weights=energy) == pytest.approx(200, abs=2)  # In the middle of the Si half
+    assert 'Velocities' in (tmp_path / 'data.wp').read_text()
+
+    rows = '\n'.join(f'{i + 1} {e} 0' for i, e in enumerate(energy))
+    (tmp_path / 'pad.d').write_text(''.join(
+        f'ITEM: TIMESTEP\n{step}\nITEM: NUMBER OF ATOMS\n1600\n{bounds}ITEM: ATOMS id c_KE c_PE\n{rows}\n'
+        for step in (0, 500)))
+    time, layer_energy = load(folder / 'KINETIC_ENERGY.py').main(tmp_path / 'pad.d', tmp_path / 'figure.png')
+    assert time == pytest.approx([0, 0.25])
+    assert layer_energy[0] == pytest.approx(energy.reshape(200, 8).mean(axis=1))
+    assert (tmp_path / 'figure.png').exists()
 
 
 def test_ray_tracing_example(tmp_path, monkeypatch):
