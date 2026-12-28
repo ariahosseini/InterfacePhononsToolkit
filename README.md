@@ -33,8 +33,9 @@ The overall structure of the repository is as below.
     ├── examples             # Tutorials, sanity and performance checks
     ├── figs                 # List of figures used to generate README.md
     ├── manual               # The pdf manual of InterfacePhononsToolkit
-    ├── util                 # Python libraries of the project 
-    ├── requirements.txt 
+    ├── src/util             # Python libraries of the project 
+    ├── tests                # Test suite
+    ├── pyproject.toml 
     └── README.md
 
 The best place to start is the *examples* folder, where there are a couple of scripts available to get you started with the code. A quick description of the notebooks is as the following.
@@ -48,19 +49,15 @@ The best place to start is the *examples* folder, where there are a couple of sc
 
 # INSTALLATION
 
-Compatible with python 3.0 and upwards
+Compatible with python 3.10 and upwards
 ```bash
 git clone https://github.com/ariahosseini/InterfacePhononsToolkit.git
 cd InterfacePhononsToolkit/
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install ".[plot]"
 ```
 
-You may need to define the following environment variable in your .bashrc or .bash_profile
-
-```bash
-export PYTHONPATH=/PATH/TO/InterfacePhononsToolkit/util:$PYTHONPATH
-```
+The modules are then available from the `util` package, for example `from util.ray_tracing import average_phonons`.
 
 # RAY TRACING MODEL
 

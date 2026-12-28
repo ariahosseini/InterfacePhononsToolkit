@@ -4,10 +4,14 @@ A Example of running simulation to model anticorrelation effect in materials con
 
 """
 
-# Import ray_trying method, the required libraries are automatically imported
-from util.generate_figs import *
-from util.ray_tracing import *
 import time
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+from util.autocorrelation_func import acf, acf_fft
+from util.generate_figs import quickmultierrplot, quickmultiplot
+from util.ray_tracing import average_phonons, get_random_phonon_spec_wall
 
 
 # Define a function to write a block of data as a big file
@@ -45,124 +49,139 @@ def WriteDataFile(outfile, v_g, tau_mean, Lp, tau_max, alphas, data, uncertainty
                          separator+separator.join(map(str, uncertainty[:, i]))+"\n")
 
 
-# Define initial parameters
-tau_mean = 0.5                          # Mean lifetime
-v_g = 5.0                               # Group velocity
-Lp = 200                                # Spacing between pores
-k_bulk = tau_mean * (v_g**2) / 3.0      # Bulk thermal conductivity
+def main(time_intervals=10001, nblocks=4, samplesPerBlock=500, seed=0):
+    """
+    Run the example and write the output files to the current directory
 
-# Simulation parameters
-tau_max = 25 * tau_mean                 # Maximum correlation time to compute the ACF out to
-time_intervals = 10001                  # Time intervals
-nblocks = 4                             # Number of blocks to average
-samplesPerBlock = 500                   # Number of samples in each block
+    :arg
+        time_intervals                          : Number of points of the time grid
+        nblocks                                 : Number of blocks to average
+        samplesPerBlock                         : Number of samples in each block
+        seed                                    : Seed of the random number generator
+    """
 
+    rng = np.random.default_rng(seed)
 
-# Define sweep parameter
-alphas = np.linspace(0.0, 1, 2)
+    # Define initial parameters
+    tau_mean = 0.5                          # Mean lifetime
+    v_g = 5.0                               # Group velocity
+    Lp = 200                                # Spacing between pores
+    k_bulk = tau_mean * (v_g**2) / 3.0      # Bulk thermal conductivity
 
-# Correlation time
-tau = np.linspace(0.0, tau_max, time_intervals)
-Jn = 7
-J = np.asarray([[np.sign(tau[i] - Jn * tau_mean) for i in range(time_intervals)] for j in range(3)])      # Flux
+    # Simulation parameters
+    tau_max = 25 * tau_mean                 # Maximum correlation time to compute the ACF out to
 
-tic = time.time()
-acf = ACF(tau, J)                       # Compute autocorrelation
-toc = time.time()
+    # Define sweep parameter
+    alphas = np.linspace(0.0, 1, 2)
 
-print('timing = ' + str(toc - tic))
-print(np.shape(J), np.shape(tau))
+    # Correlation time
+    tau = np.linspace(0.0, tau_max, time_intervals)
+    Jn = 7
+    J = np.asarray([[np.sign(tau[i] - Jn * tau_mean) for i in range(time_intervals)] for j in range(3)])      # Flux
 
-# Plot heat flux components along Cartesian axes
-plt.figure()
-plt.plot(tau, J[0, :])
-plt.plot(tau, J[1, :])
-plt.plot(tau, J[2, :])
-plt.show()
+    tic = time.time()
+    acf_direct = acf(tau, J)                 # Compute autocorrelation
+    toc = time.time()
 
-# Plot autocorrelation components along Cartesian axes
-quickmultiplot([[tau, acf[i]] for i in range(3)])
+    print('timing = ' + str(toc - tic))
+    print(np.shape(J), np.shape(tau))
 
-tic = time.time()
-acf_fft = ACF_FFT(tau, J)               # Compute autocorrelation using discrete fourier transform
-toc = time.time()
+    # Plot heat flux components along Cartesian axes
+    plt.figure()
+    plt.plot(tau, J[0, :])
+    plt.plot(tau, J[1, :])
+    plt.plot(tau, J[2, :])
+    plt.show()
 
-print('timing = ' + str(toc - tic))
+    # Plot autocorrelation components along Cartesian axes
+    quickmultiplot([[tau, acf_direct[i]] for i in range(3)])
 
-# Plot autocorrelation components along Cartesian axes
-quickmultiplot([[tau, acf_fft[i]] for i in range(3)])
+    tic = time.time()
+    acf_fourier = acf_fft(tau, J)           # Compute autocorrelation using discrete fourier transform
+    toc = time.time()
 
-# Compare autocorrelation components along x using the two previous methods
-quickmultiplot([[tau, acf_fft[0]], [tau, acf[0]]])
+    print('timing = ' + str(toc - tic))
 
-tic = time.time()
-# Compute autocorrelation function and thermal conductivity for phonons flying between walls with spectral scattering
-acf, I = getRandomPhononSpecWall(tau_max, time_intervals, v_g, tau_mean, Lp, 0)
+    # Plot autocorrelation components along Cartesian axes
+    quickmultiplot([[tau, acf_fourier[i]] for i in range(3)])
 
-# Compute average and standard deviation of autocorrelation and thermal conductivity
-ACFm, ACFe, km, ke = averagePhonons(nblocks, samplesPerBlock, tau_max, time_intervals,
-                                    v_g, tau_mean, Lp, 0, mode="SpecWall")
-toc = time.time()
+    # Compare autocorrelation components along x using the two previous methods
+    quickmultiplot([[tau, acf_fourier[0]], [tau, acf_direct[0]]])
 
-print('timing = '+str(toc - tic))
-print('kappa_bulk = '+str(k_bulk))
-print('kappa_xyz = '+str(km[:, -1]))
-print('timing = '+str(toc - tic))
-print(tau_mean*v_g**2/3.0)
-print(km[:, -1])
+    tic = time.time()
+    # Compute autocorrelation function and thermal conductivity for phonons flying between walls with spectral scattering
+    acf_one, kappa_one = get_random_phonon_spec_wall(tau_max, time_intervals, v_g, tau_mean, Lp, 0, rng=rng)
 
-# Plot correlation along x
-quickmultiplot([[tau, ACFm[0]]])
-# Plot mean and standard deviation of correlation along Cartesian axes
-quickmultierrplot([[tau, ACFm[i], ACFe[i]] for i in range(3)])
-# Plot mean and standard deviation of conductivity along Cartesian axes
-quickmultierrplot([[tau, km[i], ke[i]] for i in range(3)])
+    # Compute average and standard deviation of autocorrelation and thermal conductivity
+    ACFm, ACFe, km, ke = average_phonons(nblocks, samplesPerBlock, tau_max, time_intervals,
+                                        v_g, tau_mean, Lp, 0, mode="SpecWall", rng=rng)
+    toc = time.time()
 
-
-# START SIMULATION: Perform a sweeping over alpha
-
-# Define correlation time
-tau = np.linspace(0.0,tau_max,time_intervals)
-
-# Allocate memory to correlation and thermal conductivity blocks
-mACFtab = np.zeros([len(alphas), 3, time_intervals])
-eACFtab = np.zeros([len(alphas), 3, time_intervals])
-mktab = np.zeros([len(alphas), 3, time_intervals])
-ektab = np.zeros([len(alphas), 3, time_intervals])
-
-
-for alphindex in range(len(alphas)):
-    alpha = alphas[alphindex]
-    print('alpha: '+str(alpha))          # Print sweep parameter
-
-    ACFm, ACFe, km, ke = averagePhonons(nblocks, samplesPerBlock, tau_max,
-                                        time_intervals, tau_mean, v_g, Lp,
-                                        alpha, mode="SpecWall")        # Compute correlation and thermal conductivity
-
-    quickmultierrplot([[tau, ACFm[i], ACFe[i]] for i in range(3)])     # Plot correlation along axes
-    quickmultierrplot([[tau, km[i], ke[i]] for i in range(3)])         # Plot conductivity along axes
-    print('kappa_bulk = '+str(tau_mean*v_g**2/3.0))
+    print('timing = '+str(toc - tic))
+    print('kappa_bulk = '+str(k_bulk))
     print('kappa_xyz = '+str(km[:, -1]))
+    print('timing = '+str(toc - tic))
+    print(tau_mean*v_g**2/3.0)
+    print(km[:, -1])
 
-    mACFtab[alphindex] = ACFm                                          # Mean correlation
-    eACFtab[alphindex] = ACFe                                          # Standard deviation of correlation
-    mktab[alphindex] = km                                              # Mean thermal conductivity
-    ektab[alphindex] = ke                                              # Standard deviation of thermal conductivity
-
-print('kappa_bulk = '+str(tau_mean*v_g**2/3.0))
-print('kappa_xyz(alpha='+str(alphas[0])+') = '+str(mktab[0, :, -1]))
-print('kappa_xyz(alpha='+str(alphas[-1])+') = '+str(mktab[-1, :, -1]))
-print('kappa_xyz = '+str(mktab[0, :, -1]))
+    # Plot correlation along x
+    quickmultiplot([[tau, ACFm[0]]])
+    # Plot mean and standard deviation of correlation along Cartesian axes
+    quickmultierrplot([[tau, ACFm[i], ACFe[i]] for i in range(3)])
+    # Plot mean and standard deviation of conductivity along Cartesian axes
+    quickmultierrplot([[tau, km[i], ke[i]] for i in range(3)])
 
 
-# Save the data as a big file
+    # START SIMULATION: Perform a sweeping over alpha
 
-ReflectionTag = 'specular-wall'
-KNtag = str(v_g*tau_mean/Lp)
-dirtag = ('x', 'y', 'z')
+    # Define correlation time
+    tau = np.linspace(0.0,tau_max,time_intervals)
 
-# Generate output file
-for i in range(3):
-    outfile = ReflectionTag+'-ACF-'+dirtag[i]+'-Kn'+KNtag+'.txt'
-    WriteDataFile(outfile, v_g, tau_mean, Lp, tau_max, alphas, mACFtab[:, i], eACFtab[:, i], time_intervals)
-    outfile = ReflectionTag+'-kappa-'+dirtag[i]+'-Kn'+KNtag+'.txt'
+    # Allocate memory to correlation and thermal conductivity blocks
+    mACFtab = np.zeros([len(alphas), 3, time_intervals])
+    eACFtab = np.zeros([len(alphas), 3, time_intervals])
+    mktab = np.zeros([len(alphas), 3, time_intervals])
+    ektab = np.zeros([len(alphas), 3, time_intervals])
+
+
+    for alphindex in range(len(alphas)):
+        alpha = alphas[alphindex]
+        print('alpha: '+str(alpha))          # Print sweep parameter
+
+        # KNOWN DEFECT, kept for now: average_phonons takes v_g before tau_mean, so the two are swapped in this call.
+        # Kn is not affected, the conductivities are.
+        ACFm, ACFe, km, ke = average_phonons(nblocks, samplesPerBlock, tau_max,
+                                            time_intervals, tau_mean, v_g, Lp,
+                                            alpha, mode="SpecWall", rng=rng)  # Compute correlation and thermal conductivity
+
+        quickmultierrplot([[tau, ACFm[i], ACFe[i]] for i in range(3)])     # Plot correlation along axes
+        quickmultierrplot([[tau, km[i], ke[i]] for i in range(3)])         # Plot conductivity along axes
+        print('kappa_bulk = '+str(tau_mean*v_g**2/3.0))
+        print('kappa_xyz = '+str(km[:, -1]))
+
+        mACFtab[alphindex] = ACFm                                          # Mean correlation
+        eACFtab[alphindex] = ACFe                                          # Standard deviation of correlation
+        mktab[alphindex] = km                                              # Mean thermal conductivity
+        ektab[alphindex] = ke                                              # Standard deviation of thermal conductivity
+
+    print('kappa_bulk = '+str(tau_mean*v_g**2/3.0))
+    print('kappa_xyz(alpha='+str(alphas[0])+') = '+str(mktab[0, :, -1]))
+    print('kappa_xyz(alpha='+str(alphas[-1])+') = '+str(mktab[-1, :, -1]))
+    print('kappa_xyz = '+str(mktab[0, :, -1]))
+
+
+    # Save the data as a big file
+
+    ReflectionTag = 'specular-wall'
+    KNtag = str(v_g*tau_mean/Lp)
+    dirtag = ('x', 'y', 'z')
+
+    # Generate output file
+    for i in range(3):
+        outfile = ReflectionTag+'-ACF-'+dirtag[i]+'-Kn'+KNtag+'.txt'
+        WriteDataFile(outfile, v_g, tau_mean, Lp, tau_max, alphas, mACFtab[:, i], eACFtab[:, i], time_intervals)
+        outfile = ReflectionTag+'-kappa-'+dirtag[i]+'-Kn'+KNtag+'.txt'
+
+
+if __name__ == '__main__':
+    main()

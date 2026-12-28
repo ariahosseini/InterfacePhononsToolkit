@@ -3,7 +3,9 @@ A set of methods to characterize the interfacial thermal conductivity using mism
 """
 
 import numpy as np
+from scipy.integrate import trapezoid
 from scipy.interpolate import PchipInterpolator as interpolator
+
 from .dynam import vibrational_density_state as vib_dos
 
 
@@ -16,14 +18,14 @@ def acoustic_mismatch(speed_of_sound: np.ndarray, mass_density: np.ndarray, n_mu
 
     :arg
         speed_of_sound: np.ndarray
-            Material speed of sound, size: (1, 2)
+            Materials speed of sound [m/s], size: (2,)
         mass_density: np.ndarray
-            Materials mass density, size: (1, 2)
+            Materials mass density [kg/m^3], size: (2,)
         n_mu: int
             Angular space mesh size
     :returns
         output: dict
-        output['mu_critical']           : Critical angle, float number
+        output['mu_critical']           : Cosine of the critical angle [unit-less], float number
         output['transmission_coeff']    : Angle-dependent transmission coefficient from i to j
         output['angle_independent_transmission_coeff']  : Angle-independent transmission coefficient from i to j
         output['suppression']           : Angle-averaged suppression function
@@ -44,9 +46,9 @@ def acoustic_mismatch(speed_of_sound: np.ndarray, mass_density: np.ndarray, n_mu
     mu_j = np.sqrt(1 - ((speed_of_sound[1] / speed_of_sound[0]) ** 2) * (1 - mu_i**2))  # Sampling the outgoing angle
 
     trans_ij = 4 * (z_i * z_j) * (mu_i*mu_j)/(z_i * mu_i + z_j * mu_j) ** 2  # Angle-dependent transmission coefficient
-    trans = np.trapz(y=trans_ij, x=mu_i, dx=mu_i[1] - mu_i[0], axis=-1)  # Angle-independent transmission coefficient
+    trans = trapezoid(y=trans_ij, x=mu_i, dx=mu_i[1] - mu_i[0], axis=-1)  # Angle-independent transmission coefficient
     sup_func = ((1 + z_j / z_i) ** 2 / (1 + z_j / z_i * mu_j / mu_i) ** 2) * (mu_j / mu_i)  # Suppression function
-    suppression = np.trapz(y=sup_func, x=mu_i, dx=mu_i[1] - mu_i[0], axis=-1)  # Angle-averaged suppression function
+    suppression = trapezoid(y=sup_func, x=mu_i, dx=mu_i[1] - mu_i[0], axis=-1)  # Angle-averaged suppression function
 
     output = {'mu_critical': mu_critical, 'transmission_coeff': trans_ij,
               'angle_independent_transmission_coeff': trans, 'suppression': suppression}
@@ -54,34 +56,35 @@ def acoustic_mismatch(speed_of_sound: np.ndarray, mass_density: np.ndarray, n_mu
     return output
 
 
-def diffuse_mismatch(path_to_mass_weighted_hessian: list, speed_of_sound: np.nddarray,
+def diffuse_mismatch(path_to_mass_weighted_hessian: list, speed_of_sound: np.ndarray,
                      eps_o: list, num_qpoints: list, frq_sampling: int) -> list:
 
     """
+    Diffuse Mismatch Model (DMM), from the densities of states of the two materials
 
     :arg
         path_to_mass_weighted_hessian: list['str', 'str']
             Point to mass weighted hessian files
         speed_of_sound: np.ndarray
-            Materials speed of sound
-        eps_o: list['str', 'str']
-            DoS Gaussian width to approximate the delta function
-        num_qpoints: list['str', 'str']
-            Wave vectors sampling, integer
+            Materials speed of sound [m/s], size: (2,)
+        eps_o: list[float, float]
+            DoS Gaussian width to approximate the delta function [rad/s]
+        num_qpoints: list[int, int]
+            Frequency grid size of each density of states
         frq_sampling: int
             Frequency sampling size
     :returns
-    output: list
-        trs_ij: np.ndarray
-            Angle-dependent transmission coefficient from i to j
-        omg: np.ndarray
-            Phonon angular frequency
+    output: list of (omg, trs_ij) pairs
+        omg: float
+            Phonon angular frequency [rad/s]
+        trs_ij: float
+            Transmission coefficient from i to j [unit-less]
     """
 
     vib_prop_i = vib_dos(path_to_mass_weighted_hessian=path_to_mass_weighted_hessian[0],
-                                                        eps=eps_o[0], nq=num_qpoints[0])
+                                                        eps_o=eps_o[0], nq=num_qpoints[0])
     vib_prop_j = vib_dos(path_to_mass_weighted_hessian=path_to_mass_weighted_hessian[1],
-                                                        eps=eps_o[1], nq=num_qpoints[1])
+                                                        eps_o=eps_o[1], nq=num_qpoints[1])
 
     omg_cut = np.min([np.max(vib_prop_i[-1]), np.max(vib_prop_j[-1])])
     omg = np.linspace(0, omg_cut, int(frq_sampling))
