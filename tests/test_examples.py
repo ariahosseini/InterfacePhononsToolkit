@@ -289,3 +289,53 @@ def test_packet_3d_waves():
         for wave, other, position, away in ((center[2], center[0], z, x), (center[0], center[2], x, z)):
             strength = [np.abs(np.sum(displacement * np.exp(-1j * (q * position + other * away)))) for q in scan]
             assert abs(scan[np.argmax(strength)]) == pytest.approx(wave, abs=0.02)  # Without a phase, q and -q are equal
+
+
+def test_hole_structures(monkeypatch, tmp_path):
+    """The relaxed slab goes to the right atoms of the box, and the atoms are in the order of wavepacket_3d"""
+    script = load(EXAMPLES / 'Ex10-Hole-Scattering' / 'SCATTER.py')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(script, 'SIZE', np.array([14, 4, 16]))
+    monkeypatch.setattr(script, 'MIDDLE', 7)
+    monkeypatch.setattr(script, 'HOLES', (4, 12))
+    ideal, _, kept, box = script.slab('small2')
+    # Move each atom by a displacement that repeats after two cells along y, and write it as LAMMPS does
+    def moved(x):
+        phase = 2 * np.pi * x / box
+        return 0.05 * np.sin(phase + [0, 1, 2]) + 0.02 * np.cos(phase[:, [1, 2, 0]])
+    rows = np.column_stack([np.arange(1, kept.sum() + 1), np.ones(kept.sum()), (ideal + moved(ideal))[kept]])
+    with open('dump.small2', 'w') as file:
+        file.write(f'ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n{len(rows)}\nITEM: BOX BOUNDS pp pp pp\n')
+        file.writelines(f'0 {b}\n' for b in box)
+        file.write('ITEM: ATOMS id type xu yu zu\n')
+        np.savetxt(file, rows, fmt='%d %d %.12f %.12f %.12f')
+    stay, positions = script.at_rest('small2')
+    perfect, types = script.sites(script.SIZE)
+    assert stay.sum() == 2 * kept.sum()
+    assert positions == pytest.approx((perfect + moved(perfect))[stay], abs=1e-9)
+    assert np.sum(types[stay] == 1) + np.sum(types[stay] == 2) == len(positions)
+
+    spring = 1e27 * np.eye(6)
+    vectors = script.LATTICE * np.vstack([np.zeros(3), script.FCC[1:], -script.FCC[1:],
+                                          [[.5, -.5, 0], [.5, 0, -.5], [0, .5, -.5], [-.5, .5, 0], [-.5, 0, .5], [0, -.5, .5]]])
+    fcc = Crystal(np.array([12 * spring + np.diag([1, 1, 1, 2, 2, 2]) * 1e26] + 12 * [-spring]), vectors, np.zeros(13))
+    monkeypatch.setattr(script, 'crystal', lambda: fcc)
+    with pytest.warns(RuntimeWarning):
+        assert script.packet('none-T')['positions'] == pytest.approx(perfect, abs=1e-9)
+
+
+def test_hole_data(tmp_path):
+    """In the stored tables, all energy is accounted for, nothing comes back without a hole, and the figures draw"""
+    folder = EXAMPLES / 'Ex10-Hole-Scattering'
+    plot = load(folder / 'PLOT.py')
+    for case in [f'{s}-{p}' for s in plot.NAMES for p in 'LT'] + [f'{s}-L-gap' for s in ('none', 'small2', 'large2')]:
+        data = plot.table(folder / 'Datafiles', f'{case}')
+        total = sum(data[key] for key in ('reflected', 'transmitted', 'sideways', 'inside'))
+        assert total == pytest.approx(1, abs=1e-4)
+        assert data['closure'][-1] == pytest.approx(1, abs=0.005)
+        if case in ('none-L', 'none-T'):
+            assert data['reflected'][-1] < 1e-3 and data['transmitted'][-1] > 0.995
+    reflected = [plot.table(folder / 'Datafiles', f'{s}-L')['reflected'][-1] for s in ('none', 'small', 'large')]
+    assert reflected == sorted(reflected)
+    plot.main(folder / 'Datafiles', tmp_path)
+    assert len(list(tmp_path.glob('hole_scattering*.png'))) == 3

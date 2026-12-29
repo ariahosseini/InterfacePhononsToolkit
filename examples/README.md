@@ -108,3 +108,17 @@ Run `./run.sh` to send packets that are localized in all three directions throug
 [3] PACKET.py with a second argument analyses the run: center, width and distance from the exact harmonic motion in silicon, and at the interface the energy that passes, the energy and direction of the outgoing longitudinal and transverse waves, maps of the kinetic energy, and the displacements of the atoms for 3D pictures. Its docstrings describe the tables.
 
 [4] PLOT.py draws the figures. `python PLOT.py` alone draws figs/wavepacket_3d.png and figs/wavepacket_3d_atoms.png from the tables in Datafiles, without LAMMPS.
+
+## Ex10-Hole-Scattering
+
+Run `./run.sh` to send packets that are localized in all three directions at one or two cylindrical holes in 3C-SiC, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), and takes about two hours on 4 cores for 13 runs with 525,000 atoms. `./run.sh large2-L` does one case: two large holes and a longitudinal packet. `T` stands for a transverse packet, and `-gap` at the end starts the packet between the holes.
+
+[1] SCATTER.py writes a small box of the crystal, and in.hessian of Example 8 its force constants. SCATTER.py holds all sizes: box, holes, packet and absorbing layers.
+
+[2] SCATTER.py cuts the holes into a slab of two cells and in.relax relaxes it at a fixed box, after small random displacements of the surface atoms. Two holes start from the relaxed single one.
+
+[3] SCATTER.py puts nine slabs side by side, adds the packet and the damping rate of each atom, and in.packet propagates it. The absorbing layers at the sides and ends take up the waves that leave.
+
+[4] SCATTER.py with `analyse` adds up where the energy went. Its docstrings describe the tables: shares over time, maps of the kinetic energy, and the displacements of the atoms for 3D pictures.
+
+[5] PLOT.py draws the figures. `python PLOT.py` alone draws figs/hole_scattering.png, figs/hole_scattering_maps.png and figs/hole_scattering_atoms.png from the tables in Datafiles, without LAMMPS.

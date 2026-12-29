@@ -1,0 +1,59 @@
+# Propagate the packet in data.${p}, which SCATTER.py writes, with damping near the sides and ends of the box
+#
+# The data file holds the crystal at rest. Its section "Start" has the damping rate and the displacements of the packet.
+# Atom i feels the force -m_i g_i v_i. The rate g [1/ps] is 0 inside and grows smoothly into the absorbing layers, so
+# waves that leave do not come back. The dissipated power m g v^2 says where the energy went.
+# maps.${p}: for each column of one cell, summed over y, kinetic energy [eV] and dissipated power [eV/ps], each the mean
+#            over the ${every} steps before
+# log.${p}: time [ps], kinetic energy and energy above that of the crystal at rest [eV]
+# frames.${p}: displacements from the crystal at rest every ${shot} steps
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+fix             start all property/atom d_g d_ux d_uy d_uz
+read_data       data.${p} fix start NULL Start
+change_box      all ortho
+neighbor        0.3 bin
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) C
+
+variable        dt index 0.001
+variable        every index 20
+timestep        ${dt}
+variable        g atom d_g
+group           absorber variable g
+variable        mv2e equal 1.0364269656e-4
+variable        dx atom d_g*mass*vx*(-v_mv2e)
+variable        dy atom d_g*mass*vy*(-v_mv2e)
+variable        dz atom d_g*mass*vz*(-v_mv2e)
+fix             NVE all nve
+fix             damp absorber addforce v_dx v_dy v_dz
+
+variable        kinetic atom 0.5*v_mv2e*mass*(vx*vx+vy*vy+vz*vz)
+variable        power atom 2*d_g*v_kinetic
+compute         column all chunk/atom bin/2d x lower ${cell} z lower ${cell} units box ids once
+fix             maps all ave/chunk 1 ${every} ${every} column v_kinetic v_power norm none file maps.${p}
+
+compute         moved all displace/atom
+variable        ux atom d_ux
+variable        uy atom d_uy
+variable        uz atom d_uz
+run             0
+variable        rest equal $(pe:%.17g)
+# The relaxed crystal keeps forces of up to 1e-5 eV/angstrom. Constant forces against them hold it at rest
+fix             rest all store/state 0 fx fy fz
+variable        hx atom -f_rest[1]
+variable        hy atom -f_rest[2]
+variable        hz atom -f_rest[3]
+fix             hold all addforce v_hx v_hy v_hz
+displace_atoms  all move v_ux v_uy v_uz units box
+variable        above equal etotal-v_rest
+thermo_style    custom step time ke v_above pe
+thermo_modify   format float %.12g flush yes
+thermo          ${every}
+dump            frames all custom ${shot} frames.${p} id c_moved[1] c_moved[2] c_moved[3]
+dump_modify     frames sort id format float %.4e
+run             ${steps}
