@@ -1,4 +1,4 @@
-# Relax the periodic box data.${s} with its two interfaces, and write data.${s}-${out}
+# Relax the periodic box data.${start} with its two interfaces, and write its positions to dump.${s}
 #   -var elements "Si(D) Ge"    names in SiCGe.tersoff of the atom types 1 and 2
 #   -var hot 1800 -var steps 400000 -var seed 1    anneal first: steps of 0.5 fs at the temperature hot [K], and as many
 #                                                  to cool to 10 K. steps 0 only minimizes the energy
@@ -8,13 +8,13 @@ units           metal
 boundary        p p p
 atom_modify     map array sort 0 0.0
 atom_style      atomic
-read_data       data.${s}
+read_data       data.${start}
 
 pair_style      tersoff
 pair_coeff      * * SiCGe.tersoff ${elements}
 
 thermo          2000
-thermo_style    custom step temp pe etotal lx ly lz pxx pyy pzz fmax
+thermo_style    custom step temp pe etotal lx ly lz xz yz pxx pyy pzz fmax
 thermo_modify   format float %.10g
 min_style       cg
 minimize        0 1e-3 5000 50000
@@ -29,15 +29,15 @@ if "${steps} > 0" then &
     "run ${steps}" &
     "unfix 1"
 
-fix             relax all box/relax x 0 y 0 z 0 ${plane} nreset 50
+# The interfaces may have pulled the crystals sideways. The tilts xz and yz relax the shear strain that comes from this
+variable        tilts string "xz 0 yz 0 scalexz no scaleyz no"
+fix             relax all box/relax x 0 y 0 z 0 ${tilts} ${plane} nreset 50
 minimize        0 1e-6 10000 100000
 unfix           relax
-fix             relax all box/relax x 0 y 0 z 0 ${plane} nreset 50
+fix             relax all box/relax x 0 y 0 z 0 ${tilts} ${plane} nreset 50
 minimize        0 1e-8 10000 100000
 unfix           relax
 minimize        0 1e-10 50000 500000
 
-velocity        all set 0 0 0
-write_data      data.${s}-${out} nocoeff
-write_dump      all custom dump.${s}-${out} id type xu yu zu modify sort id format float %.12f
-print           "FINAL $(pe) $(lx) $(ly) $(lz) $(fmax)"
+write_dump      all custom dump.${s} id type xu yu zu modify sort id format float %.12f
+print           "FINAL $(pe) $(lx) $(ly) $(lz) $(xz) $(yz) $(fmax)"

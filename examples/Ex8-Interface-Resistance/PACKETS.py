@@ -72,13 +72,12 @@ def duration(system, crystals, side, band):
 def main(case, sides=(0, 1), bands=(0, 1, 2), folder=Path('.')):
 
     system = case.split('-')[0]
-    positions, types, (plane, height), _, crystals, middle = prepare(case, folder)
+    positions, types, box, _, crystals, middle = prepare(case, folder)
     for side in sides:
         for band in bands:
             displacements, velocities = initial(system, crystals, side, band, positions, middle)
             name = f'{case}-{side}-{band}'
-            write(folder / f'data.{name}', positions + displacements, types, plane, height, SYSTEMS[system]['masses'],
-                  velocities)
+            write(folder / f'data.{name}', positions + displacements, types, box, SYSTEMS[system]['masses'], velocities)
             print(name, f'{duration(system, crystals, side, band):.2f}', flush=True)
 
 

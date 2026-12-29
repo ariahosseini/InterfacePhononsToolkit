@@ -232,12 +232,16 @@ class Interface:
             sorted by cell, then site, as in the crystals
         lower_points, upper_points: np.ndarray
             In-plane lattice points of the cells of these two layers [angstrom], shape (num_cells, 2)
+        masses: np.ndarray
+            Masses of the num_atoms atoms, in any unit. If they are given, the force constants are corrected so that no
+            force acts when all atoms move together. Small differences between the ends of the region and the bulk break
+            this rule, which holds the atoms in place and reflects long waves
         loss: float
             Small imaginary part of the frequency, relative to the frequency
     """
 
     def __init__(self, lower, upper, force_constants, positions, box, supercell, num_atoms, lower_points, upper_points,
-                 loss=1e-6):
+                 masses=None, loss=1e-6):
 
         self.crystals = lower, upper
         self.points = np.asarray(lower_points, dtype=float), np.asarray(upper_points, dtype=float)
@@ -258,6 +262,8 @@ class Interface:
         box3[:2, :2] = box
         images = _nearest_images(away, box3) + positions[copy * num_atoms + j] - positions[j]
         self._links = i, j, images[:, :2], blocks[i, copy, j]
+        if masses is not None:
+            self._links = self._at_rest(np.sqrt(masses), *self._links)
         self._parts = self._partition(num_atoms, i, j)
 
     def _folds(self, crystal, points):
@@ -278,6 +284,22 @@ class Interface:
         if len(found) == count and np.abs(waves.conj().T @ waves / count - np.eye(count)).max() < 1e-2:
             return np.array(found)
         raise ValueError("the supercell does not fit the lattice of the crystal")
+
+    def _at_rest(self, weight, i, j, images, blocks):
+        """The links with new on-site blocks: no force on an atom, in the direction of any of them, if all move together"""
+        force = np.zeros((len(weight), 3, 3))
+        np.add.at(force, i, blocks * (weight[j] / weight[i])[:, None, None])
+        for crystal, points, step in zip(self.crystals, self.points, (-1, 1)):
+            sites = crystal.blocks.shape[1] // 3
+            atoms = np.arange(len(points) * sites) + (0 if step < 0 else len(weight) - len(points) * sites)
+            root = weight[atoms[:sites]]
+            outside = crystal.blocks[crystal.steps == step].sum(axis=0).reshape(sites, 3, sites, 3)
+            force[atoms] += np.tile(np.einsum('aibj,b->aij', outside, root) / root[:, None, None], (len(points), 1, 1))
+        own = np.flatnonzero((i == j) & (np.abs(images).max(axis=1) < 1e-6))
+        blocks = blocks.copy()
+        blocks[own] -= (force[i[own]] + force[i[own]].transpose(0, 2, 1)) / 2
+
+        return i, j, images, blocks
 
     def _partition(self, num_atoms, i, j):
         """Split the atoms into parts that only interact with the parts before and after them"""

@@ -23,11 +23,8 @@ PATIENCE = {'ge': 3, 'sic': 2}  # Waves need the time to travel this many times 
 
 def displacements_from(positions, reference, box):
     """Differences between two sets of positions, without the box vectors that LAMMPS adds"""
-    (plane, height) = box
-    vectors = np.zeros((3, 3))
-    vectors[:2, :2], vectors[2, 2] = plane, height
     difference = positions - reference
-    return difference - np.round(difference @ np.linalg.inv(vectors)) @ vectors
+    return difference - np.round(difference @ np.linalg.inv(box)) @ box
 
 
 def main(case, side, band, folder=Path('.'), step=0.25, width=0.1, weakest=1e-3):

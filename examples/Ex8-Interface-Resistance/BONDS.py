@@ -23,9 +23,7 @@ CUTOFF = {'sic': {(1, 1): (2.70, 3.00), (1, 2): (2.2046, 2.51), (2, 2): (1.80, 2
 
 def bonds(case, folder=Path('.')):
     """Neighbors inside the cutoff of each atom, kinds of its pairs, and whether each pair is in the switching range"""
-    system, _, positions, types, (plane, height), _ = read_box(case, folder)
-    box = np.zeros((3, 3))
-    box[:2, :2], box[2, 2] = plane, height
+    system, _, positions, types, box, _ = read_box(case, folder)
     grid = np.stack(np.meshgrid([0, -1, 1], [0, -1, 1], [0, -1, 1], indexing='ij'), -1).reshape(-1, 3)
     images = (positions + (grid @ box)[:, None]).reshape(-1, 3)
     pairs = cKDTree(positions).sparse_distance_matrix(cKDTree(images), 3.1, output_type='coo_matrix')

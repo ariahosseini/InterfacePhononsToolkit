@@ -58,7 +58,7 @@ def crystal(direction, cells, layers, plane, spacing, kinds, start=0.0):
 def build(system, direction):
 
     """
-    Positions, types and in-plane box vectors, height of the box and number of silicon atoms of the unrelaxed box
+    Positions, types and box vectors in rows [angstrom] of the unrelaxed box, and its number of silicon atoms
     """
 
     setup = SYSTEMS[system]
@@ -73,17 +73,22 @@ def build(system, direction):
         types.append(kind)
         height += layers * spacing
 
-    return np.concatenate(positions), np.concatenate(types), box, height, len(positions[0])
+    return np.concatenate(positions), np.concatenate(types), box_vectors(box, [0, 0, height]), len(positions[0])
 
 
-def write(path, positions, types, box, height, masses, velocities=None):
+def box_vectors(plane, up):
+    """Box vectors in rows, from the two in the plane and the third one"""
+    return np.vstack([np.pad(plane, ((0, 0), (0, 1))), up])
 
-    limits = np.array([[0, box[0, 0]], [0, box[1, 1]], [0, height]])
+
+def write(path, positions, types, box, masses, velocities=None):
+
+    limits = np.column_stack([np.zeros(3), np.diag(box)])
     velocities = np.zeros_like(positions) if velocities is None else velocities
-    write_data(path, limits, np.array([box[1, 0], 0, 0]), types, positions, velocities, np.array(masses))
+    write_data(path, limits, np.array([box[1, 0], box[2, 0], box[2, 1]]), types, positions, velocities, np.array(masses))
 
 
 if __name__ == '__main__':
     name, axis = sys.argv[1:3]
-    xyz, kind, plane, top, _ = build(name, axis)
-    write(sys.argv[3] if len(sys.argv) > 3 else f'data.{name}-{axis}', xyz, kind, plane, top, SYSTEMS[name]['masses'])
+    xyz, kind, vectors, _ = build(name, axis)
+    write(sys.argv[3] if len(sys.argv) > 3 else f'data.{name}-{axis}', xyz, kind, vectors, SYSTEMS[name]['masses'])

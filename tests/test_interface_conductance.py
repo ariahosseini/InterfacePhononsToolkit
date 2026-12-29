@@ -40,7 +40,7 @@ def cubic(cells, layers, masses):
     return np.kron(matrix, np.eye(3)), positions, A * np.diag(size.astype(float))
 
 
-def mass_step(cells, heavy=2.0, copies=None):
+def mass_step(cells, heavy=2.0, copies=None, change=None):
     """Interface between masses 1 and "heavy" with a supercell of cells x cells atoms"""
     copies = copies or max(1, 4 // cells)
     wide = cells * copies
@@ -56,8 +56,13 @@ def mass_step(cells, heavy=2.0, copies=None):
     pick = (3 * order[:, None] + np.arange(3)).ravel()
     number = cells ** 2 * 6
     points = positions[order[:cells ** 2], :2]
-    return Interface(*crystals, matrix[np.ix_(pick, pick)], positions[order], box[:2, :2], cells * A * np.eye(2), number,
-                     points, points)
+    part = matrix[np.ix_(pick, pick)]
+    masses = None
+    if change:
+        part[0, 0] *= change
+        masses = np.repeat([1.0, heavy], number // 2)
+    return Interface(*crystals, part, positions[order], box[:2, :2], cells * A * np.eye(2), number, points, points,
+                     masses=masses)
 
 
 def exact(omega, wave_vector, heavy=2.0):
@@ -116,6 +121,20 @@ def test_single_modes(direction):
     value = interface.mode_transmission(frequency, waves, direction * phase, direction)
     other = np.arccos(1 - drain * frequency ** 2 / SPRING / 2)
     assert value == pytest.approx(np.sin(phase) * np.sin(other) / np.sin((phase + other) / 2) ** 2, abs=1e-3)
+
+
+def test_long_waves_pass():
+    """A force constant that is a little off holds an atom in place, which the masses allow to correct"""
+    phase = np.array([2e-3])
+    frequency = np.sqrt(SPRING * (2 - 2 * np.cos(phase)))
+    waves = np.zeros((48, 1))
+    waves[0::3] = 1.0
+    impedance = np.sqrt(2.0)
+    limit = 4 * impedance / (1 + impedance) ** 2
+    corrected = mass_step(4, change=1.05)
+    assert corrected.mode_transmission(frequency, waves, phase, 1) == pytest.approx(limit, abs=1e-4)
+    corrected._links[3][0, 0, 0] *= 1.05
+    assert corrected.mode_transmission(frequency, waves, phase, 1) < 0.5 * limit
 
 
 def test_misfit_supercell_is_refused():
