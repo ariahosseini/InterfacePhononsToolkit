@@ -464,16 +464,16 @@ S = 1-\frac{3K}{8}+\frac{3K}{2}\left[E_3\left(\tfrac{1}{K}\right)-E_5\left(\tfra
 S = 1+2x-\frac{16x^3}{15}+\frac{4x^2}{15}\left(4x^2-9\right)I_0K_0+\frac{2}{15}\left(8x^4-14x^2-3\right)I_1K_1+\frac{4x}{15}\left(2x^2-3\right)\left(I_0K_1-I_1K_0\right)
 ```
 
-**Rectangular wire.** A phonon that has flown $`s`$ mean free paths in the direction $`\hat{\mathbf{o}}`$ is still inside with the probability $`(1-as)_+`$ in x and, independently, $`(1-bs)_+`$ in y, where $`a=|o_x|\Lambda/w`$, $`b=|o_y|\Lambda/h`$, and $`(\cdot)_+`$ is zero for negative arguments:
+**Rectangular wire.** A phonon that has flown $`s`$ mean free paths in the direction $`(o_x,o_y,o_z)`$ is still inside with the probability $`(1-as)_+`$ in x and, independently, $`(1-bs)_+`$ in y, where $`a=|o_x|\Lambda/w`$, $`b=|o_y|\Lambda/h`$, and the index + means that a negative value counts as zero:
 
 ```math
-S = 3\left\langle o_z^2\int_0^{\infty}ds\,e^{-s}\,(1-as)_+\,(1-bs)_+\right\rangle
+S = 3\int_0^\infty ds\,e^{-s}\,\langle o_z^2\,(1-as)_+\,(1-bs)_+\rangle
 ```
 
-The code integrates over $`s`$ by hand and over the directions numerically. The mean free path that the surfaces alone would allow has a closed form (`casimir_length`):
+The average $`\langle\ldots\rangle`$ runs over all directions. The code integrates over $`s`$ by hand and over the directions numerically. The mean free path that the surfaces alone would allow has a closed form (`casimir_length`):
 
 ```math
-L = \frac{3}{8wh}\left\{2wh\left[w\sinh^{-1}\frac{h}{w}+h\sinh^{-1}\frac{w}{h}\right]+\frac{2}{3}\left[w^3+h^3-\left(w^2+h^2\right)^{3/2}\right]\right\}
+L = \frac{3}{8wh}\left\{2wh\left[w\,\sinh^{-1}\left(\frac{h}{w}\right)+h\,\sinh^{-1}\left(\frac{w}{h}\right)\right]+\frac{2}{3}\left[w^3+h^3-\left(w^2+h^2\right)^{3/2}\right]\right\}
 ```
 
 A round wire of diameter $`L`$ then replaces the rectangular one in closed form, with an error below 1.1 % for a square and 2.4 % up to $`h=2w`$. Matthiessen's rule, $`1/(1+\Lambda/L)`$, is off by up to 5 % for a round or square wire.
