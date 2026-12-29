@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .endless_paths import _control_variate, average, default_window
 from .ray_tracing import check_emission
 
 MODES = ("SpecWall", "DiffWall", "SpecCyli", "DiffCyli")
@@ -33,11 +34,14 @@ class EnsembleResult:
     kappa, kappa_se: thermal conductivity over volumetric heat capacity along x, y, z [velocity^2 * time], shape (3,).
         The bulk value is v_g^2 tau_mean / 3
     kappa_cv, kappa_cv_se: the same as kappa, with less noise: most of the part that comes from the random directions and
-        lifetimes at birth is removed, see _control_variate [velocity^2 * time], shape (3,)
+        lifetimes at birth is removed, see endless_paths._control_variate [velocity^2 * time], shape (3,)
     v_squared, v_squared_se: time average of the squared velocity along x, y, z over v_g^2 [unit-less], shape (3,).
         1/3 each when the scatterers leave an isotropic phonon gas isotropic
     frequency: frequency, not angular [1/time], shape (m,)
     spectrum: Fourier transform of acf over both signs of the correlation time [velocity^2 * time], shape (m,)
+    window: only with re_emission, see simulate_ensemble [time]
+    kappa_half, kappa_half_se: only with re_emission: kappa from half the window. It agrees with kappa within the errors if
+        the window is long enough [velocity^2 * time], shape (3,)
     """
 
     time: np.ndarray
@@ -52,6 +56,9 @@ class EnsembleResult:
     v_squared_se: np.ndarray
     frequency: np.ndarray
     spectrum: np.ndarray
+    window: float | None = None
+    kappa_half: np.ndarray | None = None
+    kappa_half_se: np.ndarray | None = None
 
 
 def _isotropic(num: int, rng) -> np.ndarray:
@@ -203,33 +210,40 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
     return np.cumsum(steps, axis=1)[:, :num_bins], displacement, v_squared, free
 
 
-def _control_variate(values, control, expected: float):
+def _trace_endless(recorder, num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng):
 
     """
-    Mean of "values" and its standard error, with "control", a quantity of known mean "expected", as control variate
-
-    The control is what each phonon would contribute without scatterers. Where they matter little, the two are nearly
-    equal and their noise cancels: the error then goes to zero with the Knudsen number, while that of the plain mean
-    stays at about 2 % for 20,000 phonons. The coefficient is fitted to the same sample. That makes a bias of the order
-    1/number of phonons, much smaller than the standard error.
-
-    :arg
-        values, control: np.ndarray
-            One row per phonon, any unit, shape (num, 3)
-    :returns
-        mean, mean_se: np.ndarray
-            Same unit, shape (3,)
+    Follow "num" phonons that are emitted again where they scatter inside the crystal, until the recorder is full. Units
+    and arguments as in _trace, "recorder" is an endless_paths.Recorder
     """
 
-    deviation = control - control.mean(axis=0)
-    slope = np.sum(deviation*values, axis=0)/np.sum(deviation**2, axis=0)
-    corrected = values - slope*(control - expected)
-    return corrected.mean(axis=0), corrected.std(axis=0, ddof=1)/np.sqrt(len(values))
+    direction = _isotropic(num, rng)
+    free = direction.copy()  # Direction of the same phonons if there were no rows
+    left = rng.exponential(1.0, num)  # Time to the next scattering event inside the crystal
+    x = rng.uniform(0, inv_kn, num)  # Position between two rows
+
+    while not recorder.done:
+        ahead = direction[:, 0] > 0
+        with np.errstate(divide="ignore"):
+            flight = np.where(ahead, inv_kn - x, x)/np.abs(direction[:, 0])
+        hit = flight < left
+        duration = np.minimum(flight, left)
+        recorder.record(duration, direction, free, hit)
+        left = left - duration
+        x = np.clip(x + direction[:, 0]*duration, 0, inv_kn)
+
+        new = scatter(direction[hit], mode, alpha, emission, rng)
+        x[hit] = np.where(new[:, 0] > 0, 0, inv_kn)  # Next to the row, in the cell that the phonon enters
+        direction[hit] = new
+        inside = np.flatnonzero(~hit)
+        direction[inside] = free[inside] = _isotropic(len(inside), rng)
+        left[inside] = rng.exponential(1.0, len(inside))
 
 
 def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: float, num_phonons: int = 20000,
                       emission: str = "uniform", rng=None, max_time: float = 20.0, time_step: float = 0.005,
-                      max_lag: float = 5.0, chunk: int = 2000) -> EnsembleResult:
+                      max_lag: float = 5.0, chunk: int = 2000, re_emission: bool = False,
+                      window: float | None = None) -> EnsembleResult:
 
     """
     Heat current auto-correlation and thermal conductivity of a gray phonon gas between rows of scatterers
@@ -238,6 +252,10 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
     section 3.2.2, Eqs. 13 and 14). The conductivity is <displacement^2> / (2 tau_mean), the integral of the
     auto-correlation over all times, and has no time-step error. The auto-correlation is that of the flux averaged over
     time bins: it is smoothed over one time step.
+
+    By default the path ends where the phonon scatters inside the crystal, as in P2. With re_emission its energy leaves
+    the same place in a random direction and the path goes on, see endless_paths.py. The conductivity then is half the
+    growth rate of <displacement^2> at long times, and all averages are over time in the steady state.
 
     :arg
         mode: str
@@ -258,13 +276,19 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
         rng: None, int or np.random.Generator
             Generator or its seed. None takes a new seed from the operating system
         max_time: float
-            Longest lifetime that is followed, in units of tau_mean [unit-less]
+            Longest lifetime that is followed, in units of tau_mean [unit-less]. Not used with re_emission
         time_step: float
             Width of the time bins, in units of tau_mean [unit-less]
         max_lag: float
-            Longest correlation time that is returned, in units of tau_mean [unit-less]
+            Longest correlation time that is returned, in units of tau_mean [unit-less]. With re_emission the
+            correlation can last longer than that; "spectrum" is the transform of the part that is returned
         chunk: int
             Number of phonons held in memory together
+        re_emission: bool
+            True emits the energy of a phonon again where it scatters inside the crystal
+        window: float
+            Only for re_emission: time after which the flux has forgotten its past, in units of tau_mean [unit-less]. A
+            path lasts 5 windows. Default: endless_paths.default_window. Compare kappa_half with kappa to check it
     :returns
         result: EnsembleResult
     """
@@ -279,6 +303,27 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
     num_bins = int(round(max_time/time_step))
     num_lags = min(int(round(max_lag/time_step)) + 1, num_bins)
     size = 2**int(np.ceil(np.log2(2*num_bins)))  # Zero padding, so that the correlation is not periodic
+
+    if re_emission:
+        inv_kn = L/(v_g*tau_mean)
+        window = default_window(1/inv_kn) if window is None else window
+        mean = average(lambda recorder, num: _trace_endless(recorder, num, mode, inv_kn, alpha, emission, rng),
+                       num_phonons, chunk, window, time_step, num_lags)
+        acf, acf_se = mean.acf[0][:, 0], mean.acf[1][:, 0]
+        both_signs = np.zeros(size)
+        both_signs[:num_lags] = acf
+        both_signs[-num_lags + 1:] = acf[:0:-1]
+        unit = v_g**2*tau_mean
+        return EnsembleResult(
+            time=np.arange(num_lags)*time_step*tau_mean, acf=acf*v_g**2, acf_se=acf_se*v_g**2,
+            kappa_time=np.concatenate([[0], np.cumsum((acf[1:] + acf[:-1])/2*time_step)])*unit,
+            kappa=mean.kappa[0]*unit, kappa_se=mean.kappa[1]*unit,
+            kappa_cv=mean.kappa_cv[0]*unit, kappa_cv_se=mean.kappa_cv[1]*unit,
+            v_squared=mean.v_squared[0], v_squared_se=mean.v_squared[1],
+            frequency=np.arange(size//2 + 1)/(size*time_step*tau_mean),
+            spectrum=np.fft.rfft(both_signs).real*time_step*unit,
+            window=window*tau_mean, kappa_half=mean.half[0]*unit, kappa_half_se=mean.half[1]*unit)
+
     acf, acf_sq, spectrum = np.zeros(num_lags), np.zeros(num_lags), np.zeros(size//2 + 1)
     displacement, v_squared, free = [], [], []
 

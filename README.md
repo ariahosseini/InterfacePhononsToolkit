@@ -25,6 +25,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Thermal conductivity](#thermal-conductivity)
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
   - [Resolved pores](#resolved-pores)
+  - [Energy emitted again](#energy-emitted-again)
   - [Phonon spectrum](#phonon-spectrum)
 - [Films, wires and spheres](#films-wires-and-spheres)
   - [Heat flow along the surfaces](#heat-flow-along-the-surfaces)
@@ -383,7 +384,52 @@ Results are per volume of solid. The factor 1 − porosity turns them into the s
 
 For aligned pores the ray tracing agrees with the published fit up to Kn of about 5. For staggered pores it lies above the fit from Kn of about 3, by a factor of 4 at Kn = 100. The published Monte Carlo points leave the fit in the same way, and the ray tracing agrees with those points.
 
-The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. Phonons are independent of each other, so for mean free paths much shorter than the pores the model does not contain the resistance that Fourier's law gives for heat that flows around them.
+The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. Phonons are independent of each other, so for mean free paths much shorter than the pores the model does not contain the resistance that Fourier's law gives for heat that flows around them. The next section adds it.
+
+### Energy emitted again
+
+In the models above, as in the papers, the path of a phonon ends where it scatters inside the crystal, and the energy that it passes on counts as uncorrelated. That energy is still at the same place, though. In front of an obstacle more of it turns back than goes on, so paths that end let too much heat across. With `re_emission=True` the energy leaves the same place in a random direction and the path goes on:
+
+```python
+from util.pore_ray_tracing import PoreLattice, simulate_pores
+
+lattice = PoreLattice(spacing=54.3, pitch=13.03, radius=5.43, layout="aligned")  # nm
+run = simulate_pores(lattice, v_g=6.0, tau_mean=9.05, num_phonons=2000, rng=0, time=[], re_emission=True)
+print(run.kappa_cv/163, run.kappa_half/163)  # Over the bulk, 6.0**2*9.05/3. The second is from shorter paths
+```
+
+This is the gray Boltzmann equation with a local temperature that conserves energy. `simulate_ensemble` has the same option. It is off by default, so results for the papers do not change. The conductivity is half the growth rate of the squared displacement at long times,
+
+```math
+\kappa_x = \frac{C}{2}\,\frac{\langle\Delta x^2(2t_w)\rangle-\langle\Delta x^2(t_w)\rangle}{t_w}
+```
+
+with a window $`t_w`$ of six estimated relaxation times. `kappa_half` uses half of it, to check that the result has converged.
+
+![Conductivity and autocorrelation with paths that end and paths that go on](figs/re_emission.png)
+
+*Paths that end (dashed) and energy emitted again (solid), for diffuse surfaces with uniform emission. (a) Palisades. (b) The geometry of [[3](#references)], Fig. 7, per volume of solid. (c) Its aligned pores at Kn = 1.*
+
+| $`\kappa_x/\kappa_\mathrm{bulk}`$ | Kn | Path ends | Emitted again | Change |
+| --- | --- | --- | --- | --- |
+| Aligned pores | 0.1 | 0.861 ± 0.004 | 0.522 ± 0.007 | −39 % |
+| | 0.32 | 0.597 ± 0.004 | 0.299 ± 0.005 | −50 % |
+| | 1 | 0.224 ± 0.002 | 0.126 ± 0.002 | −44 % |
+| | 10 | 0.0225 ± 0.0005 | 0.0193 ± 0.0005 | −14 % |
+| | 100 | 0.0045 ± 0.0003 | 0.0047 ± 0.0002 | none seen |
+| Staggered pores | 0.1 | 0.877 ± 0.005 | 0.776 ± 0.008 | −12 % |
+| | 1 | 0.370 ± 0.003 | 0.362 ± 0.005 | −2 ± 2 % |
+| | 10 | 0.092 ± 0.002 | 0.092 ± 0.002 | none seen |
+| Diffuse palisade, α = 0.5 | 1 | 0.455 ± 0.004 | 0.417 ± 0.006 | −8 % |
+| Diffuse palisade, α = 0.85 | 1 | 0.248 ± 0.002 | 0.164 ± 0.003 | −34 % |
+
+- The change is large where a dense row of pores lies across the heat flow and Kn is about 1 or less. It fades for long mean free paths, and is small for staggered pores.
+- The dip of the HCACF gets deeper: from −0.072 to −0.169 of the bulk value at time 0 for the aligned pores at Kn = 1, but only from −0.188 to −0.194 at Kn = 10.
+- The published points for these pores agree with paths that end, not with energy emitted again.
+- Even at α = 1 the palisade models let some heat through, 0.6 of the bulk value at Kn = 0.1 and 0.007 at Kn = 10, although the cylinders touch. A phonon can be deflected forward there, because the model leaves out the second collision with the neighbour.
+- The option is for one mean free path. In a crystal the energy is emitted again at other frequencies, and the sum over a [phonon spectrum](#phonon-spectrum) does not describe that. `pore_suppression_table` therefore has no such option.
+
+[Example 12](examples/Ex12-Re-emission) computes all numbers.
 
 ### Phonon spectrum
 
@@ -516,7 +562,7 @@ The common formula $`1/(1+\frac{4}{3}K)`$ is this one for $`T=1`$ without the la
 S = \left(1+\frac{4}{3}\frac{\Lambda}{d}\frac{R}{1-R}\right)^{-1}
 ```
 
-**Where the ray tracing differs.** In the [ray tracing](#ray-tracing) a phonon that scatters inside the crystal is gone, and the energy that it passes on is taken as uncorrelated. Along the surfaces this makes no difference, but across them too much heat passes:
+**Where the ray tracing differs.** In the [ray tracing](#ray-tracing) a phonon that scatters inside the crystal is gone, and the energy that it passes on is taken as uncorrelated, unless [the energy is emitted again](#energy-emitted-again) with `re_emission=True`. Along the surfaces this makes no difference, but across them too much heat passes:
 
 | Mirror planes | $`\Lambda/d`$ | Ray tracing model | Energy emitted again (simulation) | Closed form |
 | --- | --- | --- | --- | --- |
@@ -1022,6 +1068,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex9-Wavepacket-3D`](examples/Ex9-Wavepacket-3D) | Packets localized in all three directions, in silicon and at a Si/Ge interface, at a right angle and at 35°. About 40 minutes on 4 cores. Needs LAMMPS. |
 | [`Ex10-Hole-Scattering`](examples/Ex10-Hole-Scattering) | Packets at one and two cylindrical holes in 3C-SiC: reflection, transmission and the energy that stays between the holes. About two hours on 4 cores. Needs LAMMPS. |
 | [`Ex11-Confined-Conductivity`](examples/Ex11-Confined-Conductivity) | Silicon films and wires at 300 K from the closed forms and a first-principles spectrum. A few seconds. |
+| [`Ex12-Re-emission`](examples/Ex12-Re-emission) | How much palisades and resolved pores change when phonons are emitted again where they scatter in the crystal. A few minutes on 4 cores. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1035,6 +1082,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── phonon_ensemble.py        Ray tracing of many phonons at once, exact flight times
 │   ├── phonon_spectrum.py        Sum of the ray tracing over a phonon spectrum
 │   ├── pore_ray_tracing.py       Ray tracing between resolved cylindrical pores
+│   ├── endless_paths.py          Ray tracing with energy emitted again after scattering in the crystal
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
 │   ├── confined_conductivity.py  Films, wires and spheres in closed form
