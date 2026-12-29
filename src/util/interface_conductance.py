@@ -442,10 +442,11 @@ class Interface:
 
         return np.einsum('fnab,fnbc,fncd,fnad->n', gammas[0], green, gammas[1], green.conj(), optimize=True).real
 
-    def mode_transmission(self, frequency: np.ndarray, waves: np.ndarray, phase: np.ndarray, direction: int):
+    def mode_transmission(self, frequency: np.ndarray, waves: np.ndarray, phase: np.ndarray, direction: int,
+                          wave_vector: np.ndarray = (0, 0)):
 
         """
-        Transmission of single modes at normal incidence into all modes of the other side
+        Transmission of single modes with one in-plane wave vector into all modes of the other side
 
         :arg
             frequency: np.ndarray
@@ -454,9 +455,12 @@ class Interface:
                 Mass weighted displacements in the contact layer of the source, sorted as its atoms, shape (3 * atoms,
                 num)
             phase: np.ndarray
-                Displacements one layer up are those of the layer times exp(i phase), shape (num,)
+                Displacements one layer up are those of the layer times exp(i phase), shape (num,). At oblique incidence,
+                without the phase exp(i k.shift) from the lateral shift of the layer
             direction: int
                 1 for waves that travel up, -1 for down. Their group velocity has to have this sign
+            wave_vector: np.ndarray
+                In-plane wave vector k [1/angstrom], shape (2,). Normal incidence by default
         :returns
             transmission: np.ndarray
                 Shape (num,)
@@ -465,7 +469,7 @@ class Interface:
         side = 0 if direction > 0 else 1
         crystal = self.crystals[side]
         k = np.zeros((len(self.points[side]), 3))
-        k[:, :2] = self.folds[side]
+        k[:, :2] = self.folds[side] + wave_vector
         # The crystal is continued without end behind the contact layer, whose atoms see the wave there as this
         behind = crystal.matrix(k, -direction)
         size = crystal.blocks.shape[1]
@@ -482,7 +486,7 @@ class Interface:
             incoming.append((waves[:, n].conj() @ gamma @ waves[:, n]).real)
             return (pushed[:, n] - sigma @ waves[:, n])[:, None]
 
-        solved = self._solve(np.zeros(2), np.asarray(frequency), direction, drive)
+        solved = self._solve(np.asarray(wave_vector, dtype=float), np.asarray(frequency), direction, drive)
         out = [(u[:, 0].conj() @ gamma @ u[:, 0]).real for u, gamma in solved]
 
         return np.array(out) / np.array(incoming)

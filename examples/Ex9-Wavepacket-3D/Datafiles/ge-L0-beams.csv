@@ -1,0 +1,5 @@
+name,side,kind,energy,vx_angstrom_per_ps,vy_angstrom_per_ps,vz_angstrom_per_ps,refracted_vx_angstrom_per_ps,refracted_vy_angstrom_per_ps,refracted_vz_angstrom_per_ps
+ge-L0,reflected,transverse,0.0174438,0.000199719,0.000182473,-39.6807,-5.19211e-11,-1.43486e-10,-40.108
+ge-L0,reflected,longitudinal,0.0728333,-6.21657e-06,-3.09123e-06,-68.2204,4.02721e-10,2.84167e-11,-69.723
+ge-L0,transmitted,transverse,0.00388835,-0.000295219,-0.000886902,17.1139,2.13297e-11,2.14075e-10,6.06109
+ge-L0,transmitted,longitudinal,0.905584,8.67434e-08,-1.19213e-08,43.2898,-5.1813e-10,-1.13462e-09,43.813

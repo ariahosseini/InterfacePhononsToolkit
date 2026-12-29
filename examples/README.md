@@ -96,3 +96,15 @@ Run `./run.sh` to compute the transmission and the thermal resistance of Si/Ge a
 [5] COLLECT.py puts the tables together and PLOT.py draws the figures. `python PLOT.py` alone draws them in figs/ from the tables in Datafiles, without LAMMPS. `python PLOT.py Datafiles . pdf` writes PDFs.
 
 BONDS.py counts the bonds across the interface.
+
+## Ex9-Wavepacket-3D
+
+Run `./run.sh` to send packets that are localized in all three directions through silicon and at a Si/Ge [001] interface, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), and takes about 40 minutes on 4 cores for boxes of 213,000 and 246,000 atoms. `./run.sh ge-L35` does one packet.
+
+[1] The scripts of Example 8 relax the interface and write its force constants.
+
+[2] PACKET.py lists the packets in CASES. It puts 32 x 32 copies of the relaxed box side by side, adds the packet in the middle of the silicon and writes the data file. in.packet propagates it without a thermostat.
+
+[3] PACKET.py with a second argument analyses the run: center, width and distance from the exact harmonic motion in silicon, and at the interface the energy that passes, the energy and direction of the outgoing longitudinal and transverse waves, maps of the kinetic energy, and the displacements of the atoms for 3D pictures. Its docstrings describe the tables.
+
+[4] PLOT.py draws the figures. `python PLOT.py` alone draws figs/wavepacket_3d.png and figs/wavepacket_3d_atoms.png from the tables in Datafiles, without LAMMPS.

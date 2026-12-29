@@ -1,0 +1,2 @@
+name,frequency_THz,qx,qy,qz,vx_angstrom_per_ps,vy_angstrom_per_ps,vz_angstrom_per_ps,kinetic_share,green,modes,energy_drift,edge,time_ps,width,layer_silicon,layer_germanium
+ge-T0,3.29346,0,0,0.4,-4.93034e-10,-2.60937e-10,47.6185,0.948502,0.948091,0.99982,0.00241138,160.822,3.4,125.758,2.64982,2.86096

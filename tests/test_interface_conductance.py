@@ -123,6 +123,23 @@ def test_single_modes(direction):
     assert value == pytest.approx(np.sin(phase) * np.sin(other) / np.sin((phase + other) / 2) ** 2, abs=1e-3)
 
 
+@pytest.mark.parametrize('direction', [1, -1])
+def test_single_modes_at_an_angle(direction):
+    """The in-plane wave vector may lie outside of the zone of the supercell"""
+    interface = mass_step(2)
+    k = np.array([0.31, -0.17])
+    source = 1.0 if direction > 0 else 2.0
+    side = 4 - 2 * np.cos(k * A).sum()
+    phase = np.linspace(0.2, 2.4, 7)
+    frequency = np.sqrt(SPRING / source * (2 - 2 * np.cos(phase) + side))
+    lateral = np.exp(1j * interface.points[0 if direction > 0 else 1] @ k)
+    waves = np.zeros((12, len(phase)), dtype=complex)
+    waves[1::3] = lateral[:, None]
+    value = interface.mode_transmission(frequency, waves, direction * phase, direction, k)
+    expected = exact(frequency, k)[0] / 3
+    assert value == pytest.approx(expected, abs=1e-3)
+
+
 def test_long_waves_pass():
     """A force constant that is a little off holds an atom in place, which the masses allow to correct"""
     phase = np.array([2e-3])

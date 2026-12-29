@@ -1,0 +1,28 @@
+# Propagate the packet in data.${p}, which PACKET.py writes, without a thermostat
+# frames.${p} holds the velocities at 5 times. log.${p}: time [ps], kinetic energy of all atoms and of germanium, and
+# change of the total energy since the start [eV]
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${p}
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) Ge
+
+variable        dt index 0.002
+timestep        ${dt}
+fix             NVE all nve
+group           germanium type 2
+compute         other germanium ke
+run             0
+variable        start equal $(etotal:%.15g)
+variable        change equal etotal-v_start
+variable        steps equal $(round(v_time/v_dt):%.0f)
+thermo_style    custom step ke c_other v_change pe
+thermo_modify   format float %.8g flush yes
+thermo          10
+dump            frames all custom $(v_steps/4:%.0f) frames.${p} id type xu yu zu vx vy vz
+dump_modify     frames sort id format float %.12g
+run             ${steps}

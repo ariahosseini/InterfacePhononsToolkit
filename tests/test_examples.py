@@ -2,11 +2,13 @@
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import matplotlib
 import numpy as np
 import pytest
 
+from util.interface_conductance import Crystal
 from util.lammps_io import kinetic_temperature
 
 matplotlib.use('Agg')
@@ -217,3 +219,73 @@ def test_interface_data(interface_scripts, tmp_path):
     assert np.all(values['R_interface_m2K/GW'] < values['R_m2K/GW']) and np.all(values['R_interface_m2K/GW'] > 0)
     plot.main(folder, tmp_path)
     assert len(list(tmp_path.glob('*.png'))) == 3
+
+
+def test_packet_3d_modes(interface_scripts, monkeypatch):
+    """Energy, direction and band of a packet from its displacements and velocities, and refraction by Snell's law"""
+    script = load(EXAMPLES / 'Ex9-Wavepacket-3D' / 'PACKET.py')
+    a, layers, copies, mass = 3.0, 20, 12, 28.0
+    monkeypatch.setattr(script, 'INTERFACE', copies)
+    # Simple cubic crystals whose three bands are the same cosines, at the speeds of sound 30 and 20 angstrom/ps
+    vectors = a * np.vstack([np.zeros(3), np.eye(3), -np.eye(3)])
+    crystals = []
+    for speed in (30, 20):
+        spring = 1e24 * (speed / a) ** 2
+        crystals.append(Crystal(spring * np.array([6 * np.eye(3)] + 6 * [-np.eye(3)]), vectors, np.zeros(7)))
+    corner = np.stack(np.meshgrid(range(copies), range(copies), indexing='ij'), -1).reshape(-1, 2) * a
+    side = SimpleNamespace(atoms=np.arange(layers)[:, None], points=np.zeros((layers, 1, 2)), thickness=a)
+    positions = np.concatenate([np.column_stack([corner, np.full(len(corner), n * a)]) for n in range(layers)])
+    q = 2 * np.pi / a * np.array([2 / copies, 0, 3 / layers])
+    omega = 2 * 30 / a * np.sqrt(np.sum(np.sin(q * a / 2) ** 2))
+    wave = 1e-3 * np.exp(1j * positions @ q)[:, None] * [0.6, 0, 0.8]
+    energy, velocity = script.mode_energy(crystals[0], side, wave.real, (-1j * omega * wave).real, mass, a * np.eye(3))
+    assert energy.sum() == pytest.approx(script.EV * mass * len(wave) * omega ** 2 * 1e-6 / 2)
+    mean = np.einsum('qn,qna->a', energy, velocity) / energy.sum()
+    assert mean == pytest.approx(30 ** 2 / a * np.sin(q * a) / omega)
+
+    q = np.array([0.02, 0, 0.03])
+    omega = 30 * np.linalg.norm(q)
+    found = script.beams(crystals[1], q, omega, a)
+    sine = q[0] / np.linalg.norm(q) * 20 / 30
+    assert found[0, 2] / np.linalg.norm(found[0, 2:]) == pytest.approx(sine, rel=5e-3)
+
+
+def test_packet_3d_data(tmp_path):
+    """In the stored tables, packets follow the harmonic motion, agree with the Green's function and keep their energy"""
+    folder = EXAMPLES / 'Ex9-Wavepacket-3D'
+    plot = load(folder / 'PLOT.py')
+    for name in ('bulk-L', 'bulk-T111'):
+        data = plot.table(folder / 'Datafiles', f'{name}.csv')
+        assert data['distance'].max() < 0.03
+        for axis in 'xyz':
+            assert data[f'lammps_way_{axis}'] == pytest.approx(data[f'exact_way_{axis}'], abs=0.2)
+            assert data[f'lammps_width_{axis}'] == pytest.approx(data[f'exact_width_{axis}'], rel=0.02)
+    for name in plot.CASES:
+        packet, beams = (plot.table(folder / 'Datafiles', f'{name}-{x}.csv') for x in ('packet', 'beams'))
+        assert packet['kinetic_share'] == pytest.approx(packet['green'], abs=0.005)
+        assert beams['energy'].sum() == pytest.approx(1, abs=0.01)
+        strong = beams['energy'] > 0.1
+        for axis in 'xz':
+            assert beams[f'v{axis}_angstrom_per_ps'][strong] == pytest.approx(
+                beams[f'refracted_v{axis}_angstrom_per_ps'][strong], abs=3)
+    plot.main(folder / 'Datafiles', tmp_path)
+    assert len(list(tmp_path.glob('wavepacket_3d*.png'))) == 2
+
+
+def test_packet_3d_waves():
+    """The stored atoms show waves with the wave vector of the packet, and its polarization"""
+    plot = load(EXAMPLES / 'Ex9-Wavepacket-3D' / 'PLOT.py')
+    folder, scan = EXAMPLES / 'Ex9-Wavepacket-3D' / 'Datafiles', np.linspace(-0.6, 0.6, 121)
+    for name, polarization in (('ge-L0', [0, 0, 1]), ('ge-T0', [1, 0, 0]), ('ge-T35', [0, 1, 0]), ('ge-L35', None)):
+        with np.load(folder / f'{name}-wave.npz') as data:
+            found = data['polarization']
+        center = np.array([plot.table(folder, f'{name}-packet.csv')[f'q{a}'][0] for a in 'xyz'])
+        if polarization is None:  # Close to the wave vector, but not along it
+            assert found @ center / np.linalg.norm(center) > 0.97
+        else:
+            assert found == pytest.approx(polarization, abs=1e-6)
+        (z, x, y, displacement, time), = plot.atoms(folder, name, (0,))[0]
+        assert time == 0 and 4.8e-4 < np.abs(displacement).max() < 5e-4 * np.sqrt(2)  # 5e-4 for each component
+        for wave, other, position, away in ((center[2], center[0], z, x), (center[0], center[2], x, z)):
+            strength = [np.abs(np.sum(displacement * np.exp(-1j * (q * position + other * away)))) for q in scan]
+            assert abs(scan[np.argmax(strength)]) == pytest.approx(wave, abs=0.02)  # Without a phase, q and -q are equal
