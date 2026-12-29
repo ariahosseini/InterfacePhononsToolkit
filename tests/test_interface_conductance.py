@@ -94,6 +94,17 @@ def test_total_transmission(cells):
         assert interface.modes(side, wave_vector, omega) == pytest.approx(travels[side], abs=2e-3)
 
 
+@pytest.mark.parametrize('direction, mass', [(1, 1.0), (-1, 2.0)])
+def test_single_modes_add_up_to_the_trace(direction, mass):
+    """The Caroli formula is the sum over the incoming modes, here one along each of x, y and z"""
+    interface = mass_step(1)
+    phase = np.linspace(0.2, 1.2, 5)
+    frequency = np.sqrt(SPRING / mass * (2 - 2 * np.cos(phase)))
+    single = [interface.mode_transmission(frequency, np.tile(np.eye(3)[:, [axis]], 5), direction * phase, direction)
+              for axis in range(3)]
+    assert sum(single) == pytest.approx(interface.transmission(np.zeros(2), frequency, direction), abs=1e-4)
+
+
 def test_perfect_crystal():
     """The transmission is the number of modes, and nothing is left of the resistance"""
     interface = mass_step(2, heavy=1.0)

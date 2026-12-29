@@ -1,6 +1,9 @@
 """
 Transmission of phonons through an interface, from a wavepacket simulation and from the harmonic Green's function
 
+The second one is the non-equilibrium Green's function method (NEGF) for harmonic crystals, also called the atomistic
+Green's function method (AGF). The README derives its equations.
+
 The structure is a stack of layers along z with the same number of atoms in each layer, sorted by layer. A layer is a
 whole number of unit cells of the crystals, thick enough that only neighbouring layers interact. The waves travel along
 z, so all atoms on the same lattice site of a layer move together: the box can be one unit cell wide.
@@ -229,9 +232,9 @@ def green_transmission(hessian: np.ndarray, atoms_per_layer: int, source: int, d
 
     The crystal beyond the layer "source" is the one around that layer, continued without end, and the same for "drain".
     A wave of unit amplitude comes in, and the energy that flows out into the drain is divided by the energy that the
-    wave brings, both as u^H Gamma u with Gamma = i (Sigma - Sigma^H) and the self energy Sigma of each crystal. This is
-    the transmission of a single mode into all modes of the other side. For the method, see Ong, J. Appl. Phys. 124,
-    151101 (2018), arXiv:1809.10894.
+    wave brings, both as u^H Gamma u with Gamma = i (Sigma - Sigma^H) [1/s^2] and the self energy Sigma of each crystal.
+    This is the transmission of a single mode into all modes of the other side. The method is known as NEGF or AGF, see
+    Ong, J. Appl. Phys. 124, 151101 (2018), arXiv:1809.10894.
 
     :arg
         hessian: np.ndarray
