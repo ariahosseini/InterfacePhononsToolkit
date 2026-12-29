@@ -50,3 +50,7 @@ If the python code  is run for different qpoints (`q_center` in WAVEPACKET.py), 
 ## Ex4-Scattering-Models
 
 Run `python SWEEP.py sweep.npz` to sweep the four pore scattering models over the pore fraction and the Knudsen number, as in Figs. 5 to 7 of Hosseini et al., Materials Today Physics 27, 100719 (2022). It takes about 30 minutes on 4 cores; add `--phonons 1000` for a quick look. The script prints the dip of the auto-correlation, the exponents of Eq. 15 and the scattering strength, and saves the curves. Do not commit the output file.
+
+## Ex5-Pore-Ray-Tracing
+
+Run `python SUPPRESSION.py` to compute the suppression of the conductivity by aligned and staggered pores and compare it with the fits of Greaney et al., Nanomaterials 14, 795 (2024). It takes less than a minute. This is the calculation of the parallel notebook in Ex3, without Google Drive. `--emission`, `--specularity` and `--thermalization` change what happens at the pores.
