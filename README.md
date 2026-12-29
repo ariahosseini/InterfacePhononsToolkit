@@ -5,7 +5,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
-| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
 ![Autocorrelation and cumulative conductivity of the four scattering models](figs/hcacf.png)
@@ -33,6 +33,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
   - [Transmission spectra](#transmission-spectra)
   - [Thermal resistance of an interface](#thermal-resistance-of-an-interface)
   - [Packets localized in all three directions](#packets-localized-in-all-three-directions)
+  - [Packets at holes](#packets-at-holes)
   - [Participation ratio](#participation-ratio)
 - [Interface mismatch models](#interface-mismatch-models)
 - [Examples](#examples)
@@ -611,6 +612,50 @@ At the relaxed Si/Ge [001] interface (245,760 atoms), with x along [110] and z a
 - **Time.** Slow waves leave the interface late. The longitudinal packet at an angle reads 0.837 after 2.4 ps, 0.832 after 3 ps and 0.831 after 4 ps. The run also has to end before reflected waves arrive at the other interface of the periodic box.
 - **Limits.** The Green's function is harmonic and for a flat interface. Packets this narrow average over a range of angles, so a map of transmission against angle needs a smaller σ and a wider box.
 
+### Packets at holes
+
+What does a hole do to a packet, and does energy stay between two holes? [Example 10](examples/Ex10-Hole-Scattering) sends the packets of the last section at cylindrical holes in 3C-SiC (Tersoff potential). The holes run along y through the crystal and are 1.6 or 3.2 nm wide. Two holes stand one behind the other, 9.5 nm from axis to axis. The packet travels along z, is centered on the holes, and has $`q_o`$ = 0.6 Å⁻¹ (wavelength 1.05 nm) and σ = 0.08 Å⁻¹.
+
+[`util.hole_scattering`](src/util/hole_scattering.py) does the count. Layers at the sides and ends of the box damp the motion with the force $`-m_i g_i \mathbf{v}_i`$, where the rate $`g_i`$ rises smoothly from 0, so waves that leave do not come back and the holes are alone in the crystal. The dissipated power $`m_i g_i v_i^2`$ says where the energy left:
+
+```math
+1 = R + T + S + E_\mathrm{in}(t)/E_0,\qquad R,\,T,\,S = \frac{1}{E_0}\int_0^t\sum_{i\in\,\mathrm{region}} m_i g_i v_i^2\,\mathrm{d}t'
+```
+
+$`R`$ is what leaves in front of the axis of the first hole, $`T`$ behind the axis of the last one, and $`S`$ between the two axes. This includes waves that go off to the side, so $`R`$ is all energy that turns back, at any angle.
+
+![Energy at one and two holes in 2D](figs/hole_scattering_maps.png)
+
+*Kinetic energy of longitudinal packets in LAMMPS, summed along the holes, on a logarithmic scale. Bottom row: the packet starts between the holes. After 3 ps, energy is still between two holes (rows 3 to 5), while around a single hole it is nearly gone.*
+
+![The waves at one and two holes in 3D](figs/hole_scattering_atoms.png)
+
+*The same packets in 3D. Every dot is an atom, colored by its displacement along z. The crystal is cut open through the center of the packet, and atoms that move less than 4 × 10⁻⁵ Å are left out.*
+
+![Reflection, transmission, directions and energy between the holes](figs/hole_scattering.png)
+
+*(a, b) Where the energy left within 4 ps. The gap at the right end of a bar is still inside. (c, d) Directions in which it left, seen from the axis of the hole: 0° is straight on, 180° straight back. (e) Energy between the two axes, or the places where they would be. (f) The same for packets that start in the middle between the holes.*
+
+| Packet | Holes | Reflected | Transmitted | Out of the gap | Inside after 4 ps |
+| --- | --- | --- | --- | --- | --- |
+| Longitudinal, 10.8 THz | none | 0.000 | 1.000 | | 0.000 |
+| | one, 1.6 nm | 0.556 | 0.439 | | 0.005 |
+| | one, 3.2 nm | 0.814 | 0.185 | | 0.001 |
+| | two, 1.6 nm | 0.580 | 0.287 | 0.097 | 0.036 |
+| | two, 3.2 nm | 0.819 | 0.103 | 0.073 | 0.005 |
+| Transverse along y, 8.2 THz | none | 0.000 | 1.000 | | 0.000 |
+| | one, 1.6 nm | 0.644 | 0.337 | | 0.019 |
+| | one, 3.2 nm | 0.862 | 0.124 | | 0.014 |
+| | two, 1.6 nm | 0.653 | 0.185 | 0.111 | 0.050 |
+| | two, 3.2 nm | 0.864 | 0.045 | 0.074 | 0.017 |
+
+- **One hole.** The packet is about 1.1 nm wide (standard deviation of the energy) when it arrives, so the hole of 1.6 nm covers 52 % of it and the one of 3.2 nm 86 %. Rays at a mirror cylinder would send back 0.38 and 0.71 of the longitudinal packet and 0.42 and 0.75 of the transverse one (`ray_shares`). The waves return more. Rays leave out diffraction, conversion between longitudinal and transverse waves, and the steps of the atomic surface.
+- **Two holes trap energy, but they leak.** Of a longitudinal packet from outside, 2.9 % (1.6 nm) and 0.7 % (3.2 nm) are between the holes after 3 ps, against 0.2 % and 0.02 % behind a single hole. The large holes let less in and hold it longer: the energy falls by a factor e in 0.88 ps, against 0.32 ps behind a single one and 0.79 ps between the small ones.
+- **A packet that starts between the holes** shows this directly. Without holes it is out of the gap after 1 ps. Between holes of 3.2 nm, 30 % is there after 2 ps, 9 % after 3 ps and 4 % after 3.8 ps. Between holes of 1.6 nm it is 19 %, 4 % and 1 %. It leaves sideways and around the holes, because round surfaces spread the waves.
+- **Surface waves.** The transverse packet leaves about 1 % of its energy at the surface of the first hole of 3.2 nm after 3 ps, with or without the second hole. It lingers there as a wave around the hole, and is not trapped between holes.
+- **Checks.** Without holes, 10⁻⁵ of the energy comes back. The shares add up to the energy of the packet within 0.3 %.
+- **Limits.** One wave vector, one distance between the holes, packets aimed at the center, a crystal at 0 K without scattering of phonons by phonons, and only two holes. Rows of pores as in the ray tracing above close the sides and may hold more.
+
 ### Participation ratio
 
 The participation ratio tells how many atoms take part in a mode, and the local one tells where they are. This finds the modes that live at an interface. Mode $`i`$ has the unit eigenvector $`\mathbf{e}^i`$ of the mass-weighted hessian, with the components $`\mathbf{e}_n^i`$ of atom $`n`$. In a system of $`N`$ atoms with the masses $`M_n`$, $`|\mathbf{e}_n^i|^2/M_n`$ is the squared displacement of an atom, and
@@ -750,6 +795,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex7-Transmission`](examples/Ex7-Transmission) | Transmission spectra of the Si/Ge interface from one packet for each band and side, against the Green's function. About 5 minutes on one core. Needs LAMMPS. |
 | [`Ex8-Interface-Resistance`](examples/Ex8-Interface-Resistance) | Transmission and thermal resistance of Si/Ge and annealed Si/3C-SiC interfaces along [001], [110] and [111]. About a day on one core for everything. Needs LAMMPS. |
 | [`Ex9-Wavepacket-3D`](examples/Ex9-Wavepacket-3D) | Packets localized in all three directions, in silicon and at a Si/Ge interface, at a right angle and at 35°. About 40 minutes on 4 cores. Needs LAMMPS. |
+| [`Ex10-Hole-Scattering`](examples/Ex10-Hole-Scattering) | Packets at one and two cylindrical holes in 3C-SiC: reflection, transmission and the energy that stays between the holes. About two hours on 4 cores. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -770,6 +816,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── dynam.py                  Modes, density of states and wavepackets
 │   ├── transmission.py           Transmission spectra from packets and from the Green's function
 │   ├── wavepacket_3d.py          Packets localized in all three directions, their path and transmission
+│   ├── hole_scattering.py        Holes in a crystal, absorbing layers and the energy budget of a packet
 │   ├── interface_conductance.py  Transmission of any flat or annealed interface, Landauer conductance
 │   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
@@ -791,7 +838,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, and `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, and `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, and `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10.
 
 ## References
 

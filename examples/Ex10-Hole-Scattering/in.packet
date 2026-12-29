@@ -6,7 +6,7 @@
 # maps.${p}: for each column of one cell, summed over y, kinetic energy [eV] and dissipated power [eV/ps], each the mean
 #            over the ${every} steps before
 # log.${p}: time [ps], kinetic energy and energy above that of the crystal at rest [eV]
-# frames.${p}: displacements from the crystal at rest at the steps in ${shots}
+# frames.${p}: displacements from the crystal at rest every ${shot} steps
 
 units           metal
 boundary        p p p

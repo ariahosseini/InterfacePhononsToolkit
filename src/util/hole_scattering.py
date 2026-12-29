@@ -8,7 +8,7 @@ still inside, and the budget closes:
     1 = reflected + transmitted + sideways + inside
 
 For one hole, all that leaves in the half space in front of its axis is reflected, the rest is transmitted. For two holes,
-waves that leave between the two axes went sideways out of the gap.
+waves that leave between the two axes went sideways out of the gap. This is bookkeeping, not an equation of the papers.
 
 Units: lengths in angstrom, times in ps, rates in 1/ps, energies in eV or as a share of the energy of the packet.
 """
