@@ -1,6 +1,10 @@
 """
 Phonon transmission and thermal conductance of an interface with any periodic cell, from the harmonic Green's function
 
+This is the non-equilibrium Green's function method (NEGF) without phonon-phonon scattering, also called the atomistic
+Green's function method (AGF): Ong, J. Appl. Phys. 124, 151101 (2018), arXiv:1809.10894, and Wang, Wang and Lu, Eur.
+Phys. J. B 62, 381 (2008), arXiv:0802.2761. The README derives the equations.
+
 The two crystals beside the interface are described by the force constants of their smallest layers, and the interface
 by those of a region that reaches into both. The cross section of the region is a supercell of the small cells, so two
 crystals with different lattice constants, such as 4 x 4 cells of Si on 5 x 5 cells of SiC, fit together.
@@ -395,8 +399,10 @@ class Interface:
     def transmission(self, wave_vector: np.ndarray, omega: np.ndarray, direction: int = 1):
 
         """
-        Sum of the transmission of all modes that come in with the in-plane wave vector, Tr[Gamma_1 G Gamma_2 G^H]
+        Sum of the transmission of all modes that come in with the in-plane wave vector, Tr[Gamma_2 G Gamma_1 G^H]
 
+        This is the Caroli formula, Eq. 57 of arXiv:0802.2761 and Eq. 9 of arXiv:1809.10894, with the self energies Sigma
+        of the source (1) and the drain (2) and Gamma = i (Sigma - Sigma^H), in 1/s^2, and the Green's function G in s^2.
         It is the same in both directions. For a perfect crystal it is the number of modes that travel up.
 
         :arg

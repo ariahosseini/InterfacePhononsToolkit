@@ -31,6 +31,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
   - [Gaussian wavepacket](#gaussian-wavepacket)
   - [A wavepacket at a Si/Ge interface](#a-wavepacket-at-a-sige-interface)
   - [Transmission spectra](#transmission-spectra)
+  - [Green's function method (NEGF)](#greens-function-method-negf)
   - [Thermal resistance of an interface](#thermal-resistance-of-an-interface)
   - [Packets localized in all three directions](#packets-localized-in-all-three-directions)
   - [Packets at holes](#packets-at-holes)
@@ -499,7 +500,7 @@ E_\gamma(q) \propto 2\,\omega_\gamma^2(q)\,|A_\gamma(q)|^2
 The sign of the group velocity separates incoming, reflected and transmitted waves. The transmission is the ratio of the energies per frequency, $`E_\gamma(q)/|d\omega_\gamma/dq|`$, of the transmitted waves after the collision and the incoming ones before it. In [`util.transmission`](src/util/transmission.py):
 
 - `layer_bands` finds the bands of the crystal on each side from one hessian of the interface, `layer_packet` builds the packet, and `mode_energy` and `energy_spectrum` take it apart again, by band.
-- `green_transmission` is the reference without MD: the exact harmonic transmission of each mode through a flat interface, from its Green's function [[11](#references)].
+- `green_transmission` is the reference without MD: the exact harmonic transmission of each mode through a flat interface, from its Green's function ([NEGF](#greens-function-method-negf)) [[11](#references)].
 - Transmission and reflection must add up to 1. Waves that are too slow to leave the interface within the run show up there first.
 - The amplitude has to be small. In a test with a largest displacement of 0.02 Å, anharmonic forces moved energy between frequencies and the spectrum was wrong, although the total transmission was right. Example 7 uses 0.0002 Å. The structure then has to be relaxed to the same precision.
 
@@ -507,11 +508,91 @@ The sign of the group velocity separates incoming, reflected and transmitted wav
 
 *From [Example 7](examples/Ex7-Transmission): relaxed Si/Ge interface, Tersoff potential, waves along [001]. Each set of symbols comes from one packet, the lines from the Green's function. They agree within 0.005. At the same frequency, both directions give the same transmission (b): exactly for longitudinal waves and for the sum of the two transverse bands, within 0.02 for the single transverse band shown. Transverse waves pass up to 4.8 THz and longitudinal ones up to 9.8 THz, where germanium has no more modes of that kind.*
 
-The waves here meet the interface at a right angle, and both crystals have the same cell. The next section takes any wave vector and crystals with different lattice constants.
+The waves here meet the interface at a right angle, and both crystals have the same cell. The [thermal resistance](#thermal-resistance-of-an-interface) below takes any wave vector and crystals with different lattice constants.
+
+### Green's function method (NEGF)
+
+The non-equilibrium Green's function method (NEGF) gives the transmission without MD. For harmonic crystals it is also called the atomistic Green's function method (AGF), and that is the form used here [[11](#references), [14](#references)].
+
+**The idea.** Cut the system into crystal 1, a region around the interface, and crystal 2. The two crystals have no end, so they cannot be put in a matrix. But all that the region notices of a crystal is how its surface answers when it is pushed. This answer is a small matrix that depends on the frequency, the self energy. It adds a force on the last layer that is partly elastic, like a spring, and partly a loss, because waves run off into the crystal and never come back. What is left is a finite problem that is solved exactly: push the region at the frequency $`\omega`$ from side 1, and count the energy that drains into side 2.
+
+**1. Motion.** With the mass-weighted force constants $`K_{ij}=\Phi_{ij}/\sqrt{m_im_j}`$ and displacements $`\mathbf{w}=\sqrt{m}\,\mathbf{u}`$, a harmonic crystal follows $`(\omega^2-K)\,\mathbf{w}=0`$. The Green's function is, up to a sign, its response to a force of unit strength, $`(\omega^2-K)\,G=1`$. For the interface, $`K`$ also depends on the wave vector $`\mathbf{k}`$ in the plane, which is left out below.
+
+**2. Each crystal becomes a self energy.** $`K_s`$ is the matrix of one layer of the crystal $`s=1,2`$, and $`W_s`$ couples a layer to the next one away from the interface. The layers are thick enough that only neighbors interact. The last layer of a half-infinite crystal has the Green's function $`g_s`$. Adding one more layer to a half-infinite crystal changes nothing, which determines it (it solves Eq. 7 of [[11](#references)]):
+
+```math
+g_s=\left[(\omega+i\eta)^2-K_s-W_s\,g_s\,W_s^\dagger\right]^{-1},
+\qquad
+\Sigma_s=W_s\,g_s\,W_s^\dagger
+```
+
+The small $`\eta\gt 0`$ selects the waves that leave. `surface_green` solves this by decimation: each step removes every second layer, so $`n`$ steps cover $`2^n`$ layers.
+
+**3. The region.** With the force constants $`K_\mathrm{D}`$ of the region, its Green's function is (Eqs. 63 and 64 of [[14](#references)])
+
+```math
+G=\left[(\omega+i\eta)^2-K_\mathrm{D}-\Sigma_1-\Sigma_2\right]^{-1}
+```
+
+**4. Transmission.** The part of the self energy that takes energy away is $`\Gamma_s`$. It is zero at frequencies where the crystal has no waves. The transmission of all modes together is the Caroli formula (Eqs. 57 and 65 of [[14](#references)], Eq. 9 of [[11](#references)]):
+
+```math
+\Gamma_s=i\left(\Sigma_s-\Sigma_s^\dagger\right),
+\qquad
+\mathcal{T}(\omega)=\mathrm{Tr}\left[\Gamma_2\,G\,\Gamma_1\,G^\dagger\right]
+```
+
+Read from right to left: $`\Gamma_1`$ lets waves in, $`G`$ carries them across, $`\Gamma_2`$ lets them out. $`\mathcal{T}`$ is a number of modes, not a probability. In a perfect crystal it counts the modes that travel one way, and at an interface it cannot exceed the count of either side. It is the same in both directions.
+
+**5. One mode.** For a single incoming wave, with $`\mathbf{e}`$ in the last layer of crystal 1 and the phase $`\theta`$ from one layer to the next along its way, the crystal pushes the region with a known force. The transmission is the energy that leaves over the energy that arrives:
+
+```math
+\mathbf{w}=G\left(W_1e^{-i\theta}-\Sigma_1\right)\mathbf{e},
+\qquad
+t(\omega)=\frac{\mathbf{w}^\dagger\,\Gamma_2\,\mathbf{w}}{\mathbf{e}^\dagger\,\Gamma_1\,\mathbf{e}}
+```
+
+This is what a wavepacket measures. The sum of $`t`$ over all incoming modes is $`\mathcal{T}`$.
+
+**Why "non-equilibrium".** The two crystals are heat baths with the temperatures $`T_1`$ and $`T_2`$ and send in phonons with the Bose-Einstein occupations $`n_1`$ and $`n_2`$. A second function, $`G^\lt`$, tells how strongly the modes of the region are occupied in this steady state (the Keldysh equation, Eq. 119 of [[14](#references)]). Without phonon-phonon scattering, the heat flow follows from it as the Landauer formula (Eq. 5 of [[14](#references)]):
+
+```math
+G^\lt=G\left(\Sigma_1^\lt+\Sigma_2^\lt\right)G^\dagger,
+\qquad
+\Sigma_s^\lt=-i\,n_s\Gamma_s,
+\qquad
+J=\int_0^\infty\frac{d\omega}{2\pi}\,\hbar\omega\,\mathcal{T}(\omega)\,(n_1-n_2)
+```
+
+The temperatures appear only in $`n_1-n_2`$, so the code needs $`\mathcal{T}`$ and never $`G^\lt`$. For a small difference of temperatures, $`J`$ gives the conductance of the [next section](#thermal-resistance-of-an-interface).
+
+**What it leaves out.** Phonons do not scatter with each other: every wave leaves at the frequency at which it came, and the transmission does not depend on temperature. The full NEGF method can include this with one more self energy, which has to be approximated and is expensive. It is not in this toolkit. LAMMPS includes anharmonic forces, but with classical occupations. The interface also has to repeat in the plane, so the cost grows with the size of its cell.
+
+**In the code.** `green_transmission` in [`util.transmission`](src/util/transmission.py) computes $`t`$ at normal incidence for two crystals with the same cell. In [`util.interface_conductance`](src/util/interface_conductance.py), `Interface.transmission` computes $`\mathcal{T}`$ and `Interface.mode_transmission` computes $`t`$, for any $`\mathbf{k}`$. They eliminate the region layer by layer instead of inverting it as a whole, which gives the same result.
+
+The whole method for a chain of atoms with equal springs, where the mass doubles at the interface:
+
+```python
+import numpy as np
+from util.interface_conductance import surface_green
+
+spring, masses = 1.0, np.array([1.0, 2.0])
+region = np.array([[2, -1], [-1, 2]])*spring/np.sqrt(np.outer(masses, masses))  # The last atom of each side
+for omega in (0.2, 0.6, 1.0, 1.3):
+    omega2 = (omega*(1 + 1e-6j))**2
+    sigma = [(spring/m)**2*surface_green(np.array([[2*spring/m]]), np.array([[-spring/m]]), omega2)[0, 0]
+             for m in masses]
+    G = np.linalg.inv(omega2*np.eye(2) - region - np.diag(sigma))
+    gamma = [-2*s.imag for s in sigma]                      # i (s - s*)
+    transmission = gamma[1]*abs(G[1, 0])**2*gamma[0]
+    a, b = np.arccos(1 - masses*omega**2/(2*spring))        # Phases from atom to atom, for the exact result
+    print(round(transmission, 3), round(np.sin(a)*np.sin(b)/np.sin((a + b)/2)**2, 3))
+# 0.97 0.97, 0.961 0.961, 0.928 0.928, 0.785 0.785
+```
 
 ### Thermal resistance of an interface
 
-A packet is one wave vector, and a thermal conductance needs all of them. [`util.interface_conductance`](src/util/interface_conductance.py) computes the transmission of all modes together, $`\mathcal{T}(\omega,\mathbf{k})`$, from the harmonic Green's function of the interface [[11](#references)], for any wave vector $`\mathbf{k}`$ in the plane. The Landauer formula adds them up:
+A packet is one wave vector, and a thermal conductance needs all of them. [`util.interface_conductance`](src/util/interface_conductance.py) computes the transmission of all modes together, $`\mathcal{T}(\omega,\mathbf{k})`$, from the [Green's function](#greens-function-method-negf) of the interface, for any wave vector $`\mathbf{k}`$ in the plane. The Landauer formula adds them up:
 
 ```math
 h(T)=\frac{1}{2\pi A}\int_0^\infty\hbar\omega\,\frac{\partial n}{\partial T}\,\big\langle\mathcal{T}(\omega,\mathbf{k})\big\rangle_{\mathbf{k}}\,d\omega
@@ -814,10 +895,10 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── hcacf_analysis.py         Dip, scattering strength and power law of an HCACF
 │   ├── autocorrelation_func.py   Autocorrelation, direct and by Fourier transform
 │   ├── dynam.py                  Modes, density of states and wavepackets
-│   ├── transmission.py           Transmission spectra from packets and from the Green's function
+│   ├── transmission.py           Transmission spectra from packets and from the Green's function (NEGF)
 │   ├── wavepacket_3d.py          Packets localized in all three directions, their path and transmission
 │   ├── hole_scattering.py        Holes in a crystal, absorbing layers and the energy budget of a packet
-│   ├── interface_conductance.py  Transmission of any flat or annealed interface, Landauer conductance
+│   ├── interface_conductance.py  Transmission of any flat or annealed interface (NEGF), Landauer conductance
 │   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
 │   ├── mismatch_models.py        Acoustic and diffuse mismatch models
@@ -857,3 +938,4 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 11. Z.-Y. Ong. *Tutorial: Concepts and numerical techniques for modeling individual phonon transmission at interfaces.* Journal of Applied Physics **124**, 151101 (2018). [arXiv:1809.10894](https://arxiv.org/abs/1809.10894)
 12. Z. Cheng, R. Li, X. Yan, G. Jernigan, J. Shi, M. E. Liao, N. J. Hines, C. A. Gadre, J. C. Idrobo, E. Lee, K. D. Hobart, M. S. Goorsky, X. Pan, T. Luo, S. Graham. *Experimental observation of localized interfacial phonon modes.* Nature Communications **12**, 6901 (2021). [doi:10.1038/s41467-021-27250-3](https://doi.org/10.1038/s41467-021-27250-3), [arXiv:2105.14415](https://arxiv.org/abs/2105.14415)
 13. Z. Cheng, J. Liang, K. Kawamura, H. Zhou, H. Asamura, H. Uratani, J. Tiwari, S. Graham, Y. Ohno, Y. Nagai, T. Feng, N. Shigekawa, D. G. Cahill. *High thermal conductivity in wafer-scale cubic silicon carbide crystals.* Nature Communications **13**, 7201 (2022). [doi:10.1038/s41467-022-34943-w](https://doi.org/10.1038/s41467-022-34943-w). The error bar is the one that [arXiv:2401.09212](https://arxiv.org/abs/2401.09212) gives for it
+14. J.-S. Wang, J. Wang, J. T. Lü. *Quantum thermal transport in nanostructures.* European Physical Journal B **62**, 381 (2008). [doi:10.1140/epjb/e2008-00195-8](https://doi.org/10.1140/epjb/e2008-00195-8), [arXiv:0802.2761](https://arxiv.org/abs/0802.2761)
