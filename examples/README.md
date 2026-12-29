@@ -54,3 +54,15 @@ Run `python SWEEP.py sweep.npz` to sweep the four pore scattering models over th
 ## Ex5-Pore-Ray-Tracing
 
 Run `python SUPPRESSION.py` to compute the suppression of the conductivity by aligned and staggered pores and compare it with the fits of Greaney et al., Nanomaterials 14, 795 (2024). It takes less than a minute. This is the calculation of the parallel notebook in Ex3, without Google Drive. `--emission`, `--specularity` and `--thermalization` change what happens at the pores.
+
+## Ex6-Participation-Ratio
+
+Run `./run.sh` to compute all vibrational modes of a Si/Ge and a Si/SiC interface in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), about 7 minutes on one core and 700 MB of disk.
+
+[1] `./run.sh relax` first builds the structures with STRUCTURE.py and relaxes them with in.relax, about 20 minutes in total. Without `relax` the relaxed structures in Datafiles are used. The Si/SiC structure is annealed, so a new one differs in its details with the LAMMPS version and the number of processes.
+
+[2] in.hessian writes the mass weighted hessians. They are 600 MB, do not commit them.
+
+[3] PARTICIPATION.py prints the interface modes and writes the tables modes.\*.csv.gz and local.\*.csv.gz. Its docstring describes the columns.
+
+[4] PLOT.py draws the figure. `python PLOT.py` alone draws figs/participation_ratio.png from the tables in Datafiles, without LAMMPS.

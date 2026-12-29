@@ -7,3 +7,4 @@ dist/
 .venv/
 .DS_Store
 /examples/Ex1-Phonon-Wavepacket/run/
+/examples/Ex6-Participation-Ratio/run/
