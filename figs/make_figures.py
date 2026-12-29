@@ -11,6 +11,7 @@ Nothing is fitted. Ray tracing is in units where the group velocity and the mean
 
 import argparse
 import tempfile
+import warnings
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -22,9 +23,9 @@ import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
 from util.autocorrelation_func import acf_fft
-from util.dynam import acoustic_phonon, wavepacket
+from util.dynam import acoustic_phonon, brillouin_zone_modes, wavepacket
 from util.hcacf_analysis import scattering_strength
-from util.mismatch_models import acoustic_mismatch
+from util.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
 from util.phonon_ensemble import scatter, simulate_ensemble
 from util.phonon_spectrum import matthiessen_suppression
 from util.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
@@ -427,9 +428,49 @@ def mismatch():
     return fig
 
 
+def mismatch_full_band():
+
+    crystals = [("Si-hessian-mass-weighted-hessian.d", "data.Si-unwrapped", 5.432),
+                ("Ge-hessian-mass-weighted-hessian.d.gz", "data.Ge-unwrapped", 5.6567)]
+    modes = [brillouin_zone_modes(DATA/hessian, DATA/positions, 54, 2, 14,
+                                  a/2*np.array([[1, 1, 0], [1, 0, 1], [0, 1, 1]]), mesh=40, skip_lines=9)
+             for hessian, positions, a in crystals]
+    (si, ge), thz = modes, 2e12*np.pi
+    width = 1e12  # [rad/s]
+    # Each crystal against itself gives its flux up to its own top frequency
+    flux = [full_band_diffuse_mismatch(*zip(crystal, crystal), eps_o=width, frq_sampling=400) for crystal in modes]
+    full = full_band_diffuse_mismatch(*zip(si, ge), eps_o=width, frq_sampling=400)
+
+    # The mean speeds of sound (Debye average over directions and branches) of the two Tersoff crystals [m/s]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # That the boxes are too small is what the figure shows
+        box = np.array(diffuse_mismatch([DATA/crystal[0] for crystal in crystals], np.array([5206.0, 3633.0]),
+                                        [3e12, 3e12], [20000, 20000], 1000, [27*si[2], 27*ge[2]])).T
+
+    fig, (ax_i, ax_t) = plt.subplots(1, 2, figsize=(9, 3.5), sharex=True)
+    for result, label, color in zip(flux, ("Si", "Ge"), (BLUE, ORANGE)):
+        ax_i.plot(np.append(result["omg"], result["omg"][-1])/thz, np.append(result["flux_i"], 0)*1e-18, color=color,
+                  label=label)
+    ax_i.legend()
+    ax_i.set(xlabel="Frequency (THz)", ylabel=r"$I(\omega)$ ($10^{18}$ m$^{-2}$ s$^{-1}$ per rad/s)", ylim=(0, None),
+             title="(a) Phonons that reach the interface")
+
+    ax_t.plot(box[0]/thz, box[1], color="#a3a3a3", linewidth=1.2, label="one speed, 54-atom boxes")
+    ax_t.plot(np.append(full["omg"], [full["omg"][-1], 16.5*thz])/thz, np.append(full["transmission_coeff"], [0, 0]),
+              color=BLUE, label="full bands")
+    ax_t.text(13.3, 0.04, "no modes in Ge", ha="center", color=MUTED, fontsize=8)
+    ax_t.legend(loc="upper right")
+    ax_t.set(xlabel="Frequency (THz)", ylabel=r"$t_{ij}(\omega)$, Si to Ge", xlim=(0, 16.5), ylim=(0, 1.05),
+             title="(b) Diffuse mismatch")
+    for name, (omega, value) in dict(full=(full["omg"], full["transmission_coeff"]), box=box).items():
+        inside = (omega > thz) & (omega < 9*thz)
+        print(f"  {name}: {value[inside].min():.2f} to {value[inside].max():.2f} from 1 to 9 THz")
+    return fig
+
+
 FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, hcacf=hcacf,
                conductivity=conductivity, super_suppression=super_suppression, pores=pores, silicon_packet=silicon_packet,
-               mismatch=mismatch)
+               mismatch=mismatch, mismatch_full_band=mismatch_full_band)
 
 
 def main():
