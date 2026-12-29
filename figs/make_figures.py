@@ -1,0 +1,410 @@
+"""
+Draw the figures of README.md that come from the Python code of the toolkit
+
+    python figs/make_figures.py                       # all of them, a few minutes on 4 cores
+    python figs/make_figures.py emission mismatch     # only these
+
+kinetic_energy.png is not drawn here. It needs LAMMPS: run "run.sh 2" in examples/Ex1-Phonon-Wavepacket.
+
+Nothing is fitted. Ray tracing is in units where the group velocity and the mean lifetime are 1; seeds are fixed.
+"""
+
+import argparse
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.colors import LinearSegmentedColormap
+
+from util.autocorrelation_func import acf_fft
+from util.dynam import acoustic_phonon, wavepacket
+from util.hcacf_analysis import scattering_strength
+from util.mismatch_models import acoustic_mismatch
+from util.phonon_ensemble import scatter, simulate_ensemble
+from util.ray_tracing import PT, random_half_space_direction
+from util.scattering_limits import specular_wall_acf, wall_conductivity
+
+HERE = Path(__file__).parent
+DATA = HERE.parent / "examples" / "Ex1-Phonon-Wavepacket" / "Datafiles"
+
+BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
+INK, MUTED = "#191919", "#666666"
+RAMP = LinearSegmentedColormap.from_list("ramp", ["#84b9f3", "#257de0", "#0e3d7e"])
+
+plt.rcParams.update({
+    "figure.constrained_layout.use": True, "savefig.dpi": 200, "savefig.facecolor": "white", "font.size": 9,
+    "axes.titlesize": 9.5, "axes.titlelocation": "left", "axes.spines.top": False, "axes.spines.right": False,
+    "axes.edgecolor": MUTED, "axes.labelcolor": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+    "lines.linewidth": 1.8, "legend.frameon": False, "legend.fontsize": 8, "axes.grid": True,
+    "grid.color": "#e6e6e6", "grid.linewidth": 0.6, "axes.axisbelow": True})
+
+MODELS = [("SpecWall", "Specular wall", BLUE, "o"), ("DiffWall", "Diffuse wall", ORANGE, "s"),
+          ("SpecCyli", "Specular palisade", AQUA, "^"), ("DiffCyli", "Diffuse palisade", YELLOW, "D")]
+
+
+def ensemble(job):
+
+    """
+    Values over their bulk value for one point, "job" is (mode, emission, alpha, kn, phonons, time_step, seed)
+    """
+
+    mode, emission, alpha, kn, phonons, time_step, seed = job
+    result = simulate_ensemble(mode, 1.0, 1.0, 1/kn, alpha, phonons, emission, seed, time_step=time_step)
+    return dict(time=result.time, acf=3*result.acf, acf_se=3*result.acf_se, kappa_time=3*result.kappa_time,
+                kappa=3*result.kappa, kappa_se=3*result.kappa_se)
+
+
+def run(jobs):
+    with ProcessPoolExecutor() as pool:
+        return list(pool.map(ensemble, jobs))
+
+
+def occupancy(omega):
+
+    """
+    Mean occupancy and its variance [unit-less] for the dimensionless frequency hbar omega / (k_B T)
+    """
+
+    return 1/np.expm1(omega), np.exp(omega)/np.expm1(omega)**2
+
+
+def fluctuations():
+
+    fig, ((ax_n, ax_one, ax_acf), (ax_time, ax_rank, ax_occ)) = plt.subplots(2, 3, figsize=(10, 5.6))
+    rng = np.random.default_rng(11)
+
+    omega = 1.0
+    ends = np.append(0, np.cumsum(rng.exponential(1.0, 60)))
+    number = rng.geometric(1 - np.exp(-omega), 60) - 1  # P2 Eq. 7
+    ax_n.stairs(number, ends, color=BLUE, linewidth=1.8, baseline=None)
+    ax_n.axhline(occupancy(omega)[0], color=MUTED, linestyle="--", linewidth=1.2)
+    ax_n.text(25.3, occupancy(omega)[0], r"$\langle n\rangle$", va="center", color=INK, clip_on=False)
+    ax_n.set(xlim=(0, 25), ylim=(-0.2, 4), xlabel=r"Time $t/\bar\theta$", ylabel="Occupancy $n(t)$",
+             title=r"(a) Random occupancy, $\tilde\omega=1$")
+
+    theta, tau = 1.2, np.linspace(0, 2.5, 500)
+    ax_one.stairs([0, 1, 0], [0, 0.3, 0.3 + theta, 2.5], color=BLUE, linewidth=1.8, baseline=None)
+    ax_one.annotate("", (0.3, 0.5), (0.3 + theta, 0.5), arrowprops=dict(arrowstyle="<->", color=INK))
+    ax_one.text(0.3 + theta/2, 0.55, r"$\theta$", ha="center")
+    ax_one.set(ylim=(-0.05, 1.15), xlabel=r"Time $t/\bar\theta$", ylabel=r"$\Pi(t)$", title="(b) One fluctuation")
+
+    ramp = np.maximum(theta - tau, 0)
+    area = np.where(tau < theta, theta*tau - tau**2/2, theta**2/2)
+    ax_acf.plot(tau, ramp, color=BLUE)
+    ax_acf.plot(tau, area, color=ORANGE)
+    ax_acf.text(0.32, 0.98, r"$A(\tau,\theta)/\bar\theta$")
+    ax_acf.text(1.25, 0.8, r"$C(\tau,\theta)/\bar\theta^2\to\theta^2/2\bar\theta^2$")
+    ax_acf.set(xlabel=r"Correlation time $\tau/\bar\theta$", title="(c) Its autocorrelation and integral")
+
+    x = np.linspace(0, 10, 500)
+    ax_time.plot(x, 1 - np.exp(-x), color=BLUE)
+    ax_time.plot(x, 1 - (1 + x + x**2/2)*np.exp(-x), color=ORANGE)
+    ax_time.text(1.0, 1.04, r"over correlation time $\tau$", fontsize=8)
+    ax_time.text(3.4, 0.55, r"over lifetime $\theta$", fontsize=8)
+    ax_time.set(xlabel=r"$\tau/\bar\theta$ or $\theta/\bar\theta$", ylabel=r"$\kappa/\kappa_\infty$", ylim=(0, 1.15),
+                title="(d) Cumulative conductivity")
+
+    f = np.linspace(0, 1 - 1e-9, 2000)
+    log = np.log(1 - f)
+    ax_rank.plot(f, f + (1 - f)*log*(1 - log/2), color=BLUE)
+    log = np.log(0.07)
+    ax_rank.plot(0.93, 0.93 + 0.07*log*(1 - log/2), "o", color=BLUE, markersize=7, markeredgecolor="white")
+    ax_rank.annotate("the longest-lived 7 %\ncarry half of the heat", (0.92, 0.5), (0.12, 0.62), fontsize=8,
+                     arrowprops=dict(arrowstyle="-", color=MUTED))
+    ax_rank.set(xlabel="Fraction $f$ of fluctuations, shortest first", ylabel=r"$\kappa(f)/\kappa_\infty$",
+                title="(e) Few phonons carry most of the heat")
+
+    n = np.arange(9)
+    for omega, color, marker in ((0.5, BLUE, "o"), (1.0, ORANGE, "s"), (1.5, AQUA, "^")):
+        mean, variance = occupancy(omega)
+        share = np.cumsum(np.exp(-n*omega)*(1 - np.exp(-omega))*(n - mean)**2)/variance
+        ax_occ.plot(n, share, color=color, marker=marker, markersize=5, linewidth=1.4,
+                    label=rf"$\tilde\omega={omega}$, $\langle n\rangle={mean:.2f}$")
+    ax_occ.legend(loc="lower right")
+    ax_occ.set(xlabel="Occupancy $n$", ylabel=r"$\kappa(n)/\kappa_\infty$", ylim=(0, 1.05),
+               title="(f) Share of occupancies up to $n$")
+    return fig
+
+
+def trajectory():
+
+    """
+    One phonon between specular walls, traced with util.phonon_ensemble.scatter
+    """
+
+    kn, alpha, rng = 2.5, 0.85, np.random.default_rng(1)
+    life, mu, x = 1.6, 0.8, 0.45  # Lifetime over mean lifetime, direction cosine, and birth place over d
+    direction = np.array([[mu, 0.6, 0.0]])
+    times, places, speeds = [0.0], [x], []
+    while times[-1] < life:
+        v = direction[0, 0]
+        target = np.floor(x) + 1 if v > 0 else np.ceil(x) - 1
+        flight = (target - x)/(v*kn)
+        step = min(flight, life - times[-1])
+        x = target if step == flight else x + v*kn*step
+        times.append(times[-1] + step)
+        places.append(x)
+        speeds.append(v)
+        direction = scatter(direction, "SpecWall", alpha, "uniform", rng)
+
+    fig, (ax_x, ax_j, ax_acf) = plt.subplots(1, 3, figsize=(10, 2.9))
+    for wall in range(int(np.floor(min(places))), int(np.ceil(max(places))) + 1):
+        ax_x.axhline(wall, color=MUTED, linewidth=2.5, alpha=0.5)
+    ax_x.plot(times, places, color=BLUE)
+    ax_x.plot(times[0], places[0], "o", color=BLUE, markersize=8, markeredgecolor="white")
+    ax_x.plot(times[-1], places[-1], "X", color=BLUE, markersize=9, markeredgecolor="white")
+    ax_x.annotate("birth", (times[0], places[0]), (6, -12), textcoords="offset points")
+    ax_x.annotate("annihilation", (times[-1], places[-1]), (4, 9), textcoords="offset points", ha="right")
+    ax_x.grid(False)
+    ax_x.set(xlabel=r"Time $t/\bar\theta$", ylabel="Position $x/d$", title="(a) Path between the walls (gray)")
+
+    grid = np.linspace(0, 2, 4001)
+    flux = np.where(grid < life, np.array([*speeds, 0])[np.minimum(np.searchsorted(times, grid, "right") - 1,
+                                                                  len(speeds))], 0)
+    ax_j.plot(grid, flux, color=BLUE)
+    ax_j.axhline(0, color=MUTED, linewidth=0.8)
+    ax_j.set(xlabel=r"Time $t/\bar\theta$", ylabel="$v_x/v_g$", title="(b) Heat flux along x")
+
+    acf = acf_fft(grid, np.array([flux]*3))[0]
+    ax_acf.plot(grid, acf, color=BLUE)
+    integral = np.append(0, np.cumsum((acf[1:] + acf[:-1])/2*np.diff(grid)))
+    ax_acf.plot(grid, integral, color=ORANGE)
+    ax_acf.axhline(0, color=MUTED, linewidth=0.8)
+    ax_acf.text(0.17, acf[0]*0.75, r"$A_{xx}(\tau)/(v_g^2\bar\theta)$")
+    ax_acf.text(2.0, 0.22, r"$C_{xx}(\tau)/(v_g\bar\theta)^2$", ha="right", va="bottom")
+    ax_acf.set(xlabel=r"Correlation time $\tau/\bar\theta$", title="(c) Autocorrelation and integral")
+    return fig
+
+
+def emission():
+
+    fig, (ax_t, ax_b, ax_e) = plt.subplots(1, 3, figsize=(10, 3))
+
+    chi = np.radians(np.linspace(0, 89.9, 500))
+    for alpha, color in zip((0.2, 0.5, 0.8), RAMP([0.0, 0.5, 1.0])):
+        ax_t.plot(np.degrees(chi), np.maximum(PT(chi, alpha), 0), color=color)
+        ax_t.text(3, 1 - alpha + 0.025, rf"$\alpha={alpha}$")
+    ax_t.set(xlabel=r"Angle to the x axis $\chi$ (deg)", ylabel=r"Transmission $T(\chi)$", ylim=(0, 1), xlim=(0, 90),
+             title="(a) Palisade transmission")
+
+    beta = np.linspace(-90, 90, 721)
+    for angle, color, label in ((0, BLUE, r"$\chi=0$, no shadow"), (75, ORANGE, r"$\chi=75°$, $\alpha=0.5$")):
+        lowest = max(1 - 2*np.cos(np.radians(angle))/0.5, -1) if np.cos(np.radians(angle)) < 0.5 else -1
+        density = np.cos(np.radians(beta))/(1 - lowest)
+        ax_b.plot(beta, np.where(np.sin(np.radians(beta)) >= lowest, density, 0), color=color, label=label)
+    ax_b.legend(loc="upper left")
+    ax_b.set(xlabel=r"Angle of incidence $\beta$ (deg)", ylabel=r"$P(\beta)$ (1/rad)", ylim=(0, 1.35), xlim=(-90, 90),
+             title="(b) Where a cylinder is struck")
+
+    rng = np.random.default_rng(0)
+    cosine = np.linspace(0, 1, 50)
+    for law, color, density in (("uniform", BLUE, np.ones(50)), ("cosine", ORANGE, 2*cosine)):
+        drawn = [random_half_space_direction([1, 0, 0], law, rng)[0] for _ in range(20000)]
+        ax_e.hist(drawn, 25, range=(0, 1), density=True, color=color, alpha=0.3)
+        ax_e.plot(cosine, density, color=color, label=f'"{law}"')
+    ax_e.legend(loc="upper left")
+    ax_e.set(xlabel=r"Cosine to the surface normal, $\mu_n$", ylabel="Probability density", xlim=(0, 1),
+             title="(c) Diffuse emission laws")
+    return fig
+
+
+def hcacf():
+
+    alphas = np.array([0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    jobs = [(mode, "uniform", alpha, 2.5, 20000, 0.005, 100*m + a)
+            for m, (mode, *_) in enumerate(MODELS) for a, alpha in enumerate(alphas)]
+    results = np.array(run(jobs)).reshape(4, 6)
+
+    fig, axes = plt.subplots(2, 4, figsize=(10, 4.8), sharex=True, sharey="row")
+    colors = RAMP(np.linspace(0, 1, 6))
+    for column, (_, label, _, _) in enumerate(MODELS):
+        for result, color in zip(results[column], colors):
+            axes[0, column].plot(result["time"], result["acf"], color=color, linewidth=1.5)
+            axes[1, column].plot(result["time"], result["kappa_time"], color=color, linewidth=1.5)
+        axes[0, column].axhline(0, color=MUTED, linewidth=0.8)
+        axes[0, column].set_title(label)
+        axes[1, column].set_xlabel(r"Correlation time $\tau/\bar\theta$")
+    axes[0, 0].set(ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$", xlim=(0, 4))
+    axes[1, 0].set(ylabel=r"$\kappa_x(\tau)/\kappa_\mathrm{bulk}$", ylim=(0, 1.02))
+    handles = [plt.Line2D([], [], color=c) for c in colors]
+    fig.legend(handles, [rf"$\alpha={a:.1f}$" for a in alphas], loc="outside lower center", ncols=6)
+
+    for (_, label, *_), row in zip(MODELS, results):
+        last = row[-1]
+        i = np.argmin(last["acf"])
+        print(f"  {label}, Kn = 2.5, alpha = 1: dip {last['acf'][i]:.3f} +- {last['acf_se'][i]:.3f} at "
+              f"{last['time'][i]:.2f}, kappa_x {last['kappa'][0]:.4f} +- {last['kappa_se'][0]:.4f}, "
+              f"no pores: {row[0]['kappa'][0]:.3f} +- {row[0]['kappa_se'][0]:.3f}")
+    return fig
+
+
+def conductivity():
+
+    alpha, kns = 0.5, np.logspace(-1, 1, 9)
+    cases = [("SpecWall", "uniform", "Specular", BLUE, "o"), ("DiffWall", "uniform", "Diffuse, uniform", ORANGE, "s"),
+             ("DiffWall", "cosine", "Diffuse, cosine", AQUA, "^"), ("SpecCyli", "uniform", "Specular", BLUE, "o"),
+             ("DiffCyli", "uniform", "Diffuse, uniform", ORANGE, "s"),
+             ("DiffCyli", "cosine", "Diffuse, cosine", AQUA, "^")]
+    # The conductivity has no time-step error, so the time bins can be wide
+    jobs = [(mode, law, alpha, kn, 20000, 0.05, 1000 + 100*c + k)
+            for c, (mode, law, *_) in enumerate(cases) for k, kn in enumerate(kns)]
+    results = np.array(run(jobs)).reshape(6, len(kns))
+
+    fig, axes = plt.subplots(2, 2, figsize=(9, 6), sharex=True, sharey="row")
+    fine = np.logspace(-1, 1, 100)
+    for c, (mode, law, label, color, marker) in enumerate(cases):
+        for row, axis in enumerate((0, 1)):
+            ax = axes[row, c//3]
+            values = np.array([r["kappa"][axis] for r in results[c]])
+            errors = np.array([r["kappa_se"][axis] for r in results[c]])
+            ax.errorbar(kns, values, errors, fmt=marker, color=color, markersize=6, markeredgecolor="white",
+                        label=label)
+            if c < 3:
+                exact = [wall_conductivity(kn, alpha, "specular" if c == 0 else law)[axis] for kn in fine]
+                ax.plot(fine, exact, color=color, linewidth=1.4)
+                exact = [wall_conductivity(kn, alpha, "specular" if c == 0 else law)[axis] for kn in kns]
+                print(f"  {mode} {law} axis {axis}: largest deviation {np.abs((values - exact)/errors).max():.1f} s.e.")
+    axes[0, 0].set(title="(a) Walls, across", ylabel=r"$\kappa_x/\kappa_\mathrm{bulk}$", xscale="log", yscale="log")
+    axes[0, 1].set_title("(b) Palisades, across")
+    axes[1, 0].set(title="(c) Walls, along the walls", ylabel=r"$\kappa_y/\kappa_\mathrm{bulk}$", xlabel="Kn",
+                   ylim=(0, 1.1))
+    axes[1, 1].set(title="(d) Palisades, along the pores", xlabel="Kn")
+    handles, labels = axes[0, 1].get_legend_handles_labels()
+    fig.legend([*handles, plt.Line2D([], [], color=MUTED)], [*labels, "exact (walls)"], loc="outside lower center",
+               ncols=4)
+    return fig
+
+
+def super_suppression():
+
+    fig, (ax_acf, ax_c) = plt.subplots(1, 2, figsize=(9, 3.7))
+
+    time = np.linspace(0, 3, 601)
+    for alpha, color, job in ((0.5, BLUE, 1), (1.0, ORANGE, 2)):
+        result = ensemble(("SpecWall", "uniform", alpha, 2.5, 20000, 0.005, job))
+        ax_acf.plot(result["time"][::20], result["acf"][::20], "o", color=color, markersize=4, alpha=0.6)
+        ax_acf.plot(time, specular_wall_acf(time, 2.5, alpha), color=color, linewidth=1.4, label=rf"$\alpha={alpha}$")
+    ax_acf.axhline(0, color=MUTED, linewidth=0.8)
+    ax_acf.legend()
+    ax_acf.set(xlim=(0, 3), xlabel=r"Correlation time $\tau/\bar\theta$", ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$",
+               title="(a) Specular walls, Kn = 2.5: Monte Carlo (dots), exact (lines)")
+
+    alphas, kn = np.arange(0.25, 0.96, 0.1), 10.0
+    jobs = [(mode, "uniform", alpha, kn, 20000, 0.05, 2000 + 100*m + a)
+            for m, (mode, *_) in enumerate(MODELS) for a, alpha in enumerate(alphas)]
+    results = np.array(run(jobs)).reshape(4, len(alphas))
+    x = np.linspace(0.5, 3.6, 50)
+    lines = [ax_c.plot(x, y, color=INK, linewidth=1.2, linestyle=style, label=label)[0] for y, style, label in (
+        (x, "-", r"$1/\alpha-1/2$, uncorrelated"), (x - 0.5, "--", r"$1/\alpha-1$, backscattered"),
+        (0.75*(x - 0.5), ":", r"$\frac{3}{4}(1/\alpha-1)$, specular walls, large Kn"))]
+    points = []
+    for (_, label, color, marker), row in zip(MODELS, results):
+        c, c_se = scattering_strength(np.array([r["kappa"][0] for r in row]), kn,
+                                      np.array([r["kappa_se"][0] for r in row]))
+        points.append(ax_c.errorbar(1/alphas - 0.5, 1/c, c_se/c**2, fmt=marker, color=color, markersize=6,
+                                    markeredgecolor="white", label=label))
+    ax_c.add_artist(ax_c.legend(handles=lines, loc="upper left"))
+    ax_c.legend(handles=points, loc="lower right")
+    ax_c.set(xlabel=r"$1/\alpha-1/2$", ylabel=r"$1/C=\Lambda_\mathrm{eff}/d$", ylim=(0, 4.6),
+             title="(b) Super-suppression at Kn = 10")
+    return fig
+
+
+def silicon_packet():
+
+    a, cells = 5.432, 1200  # Lattice parameter of the hessian [angstrom], and cells of the chain along z
+    hessian, positions = DATA/"Si-hessian-mass-weighted-hessian.d", DATA/"data.Si-unwrapped"
+    common = dict(num_atoms_unit_cell=2, central_unit_cell=14, lattice_parameter=a)
+    frequency, _, points = acoustic_phonon(hessian, positions, num_atoms=54, skip_lines=9, num_qpoints=401, **common)
+    q = points[2]
+
+    atoms = np.loadtxt(positions, skiprows=9)
+    atoms = atoms[np.argsort(atoms[:, 0])]
+    basis = atoms[1, 2:5] - atoms[0, 2:5]
+    lattice = np.arange(cells)[:, None]*np.array([a/2, 0, a/2])  # A line of primitive cells
+    sites = np.stack([lattice, lattice + basis], axis=1).reshape(-1, 3)
+    box_length = cells*a/2
+    center = round(0.093*box_length/(2*np.pi))
+    q_center = 2*np.pi*center/box_length
+    velocity = np.interp(q_center, q, np.gradient(frequency[2], q))*1e-13  # [nm/ps] = [km/s]
+
+    fig, (ax_w, ax_u) = plt.subplots(1, 2, figsize=(10, 3.6), width_ratios=(1, 1.7))
+    ax_w.plot(10*q, frequency[2]/2e12/np.pi, color=BLUE)
+    ax_w.plot(10*q, frequency[0]/2e12/np.pi, color=ORANGE)
+    ax_w.axvspan(10*(q_center - 0.005), 10*(q_center + 0.005), color=MUTED, alpha=0.3, linewidth=0)
+    ax_w.text(4.6, 8.3, "longitudinal", ha="right")
+    ax_w.text(5.6, 3.1, "transverse (two)")
+    ax_w.text(10*q_center + 0.25, 12.2, r"$q_o\pm\sigma$")
+    ax_w.set(xlabel="Wave vector along [001] (1/nm)", ylabel=r"$\omega/2\pi$ (THz)", xlim=(0, 10*q[-1]), ylim=(0, 13.5),
+             title="(a) Acoustic branches of Si")
+
+    with tempfile.TemporaryDirectory() as folder:
+        chain = Path(folder)/"chain.txt"
+        np.savetxt(chain, np.column_stack([np.arange(2*cells) + 1, np.ones(2*cells), sites]))
+        for row, (time, color) in enumerate(((0, BLUE), (10, ORANGE))):
+            packet = wavepacket(hessian, [positions, chain], [54, 2*cells], amplitude=1.27e-3, frq_mode=2,
+                                idx_ko=center, sigma=0.005, replication=[1, 1, cells], time=time*1e-12,
+                                origin_unit_cell=300, skip_lines=[9, 0], box_length=box_length, **common)
+            z, u = sites[:, 2]/10, packet["wavepacket"][2]
+            energy = np.sum(packet["velocity"]**2, axis=0)
+            middle = np.sum(z*energy)/np.sum(energy)
+            ax_u.plot(z[::2], u[::2]/np.abs(u).max() - 2.3*row, color=color, linewidth=0.9)
+            ax_u.text(320, 0.25 - 2.3*row, f"$t={time}$ ps", ha="right")
+            print(f"  t = {time} ps: center {middle:.2f} nm, largest displacement {np.abs(u).max():.4f} angstrom")
+    print(f"  q_o = {10*q_center:.3f} 1/nm, group velocity {velocity:.3f} nm/ps, "
+          f"frequency {np.interp(q_center, q, frequency[2])/2e12/np.pi:.3f} THz")
+    ax_u.set(yticks=[], xlabel="z (nm)", ylabel="Displacement along z over its maximum", xlim=(0, box_length/10),
+             title="(b) Longitudinal packet in perfect Si")
+    return fig
+
+
+def mismatch():
+
+    speed, density = np.array([8433.0, 5400.0]), np.array([2329.0, 5323.0])  # Close to Si and Ge, [m/s], [kg/m^3]
+    fig, (ax_t, ax_v) = plt.subplots(1, 2, figsize=(9, 3.5))
+    for order, label, color in (((0, 1), "Si to Ge", BLUE), ((1, 0), "Ge to Si", ORANGE)):
+        order = list(order)
+        result = acoustic_mismatch(speed[order], density[order])
+        coefficient = result["transmission_coeff"]
+        angle = np.degrees(np.arccos(np.linspace(result["mu_critical"], 1, len(coefficient))))
+        ax_t.plot(np.append(90, angle), np.append(0, coefficient), color=color, label=label)
+        print(f"  {label}: mean {result['angle_independent_transmission_coeff']:.4f}, "
+              f"critical angle {np.degrees(np.arccos(result['mu_critical'])):.1f} deg, normal {coefficient[-1]:.4f}")
+    ax_t.legend(loc="lower left")
+    ax_t.set(xlabel="Angle of incidence (deg)", ylabel=r"$t_{ij}(\mu_i)$", xlim=(0, 90), ylim=(0, 1.02),
+             title="(a) Acoustic mismatch")
+
+    ratio = np.append(np.linspace(0.25, 1, 60), np.linspace(1.01, 4, 120))
+    mean = [acoustic_mismatch(np.array([1.0, r]), np.array([1.0, 1.0]))["angle_independent_transmission_coeff"]
+            for r in ratio]
+    ax_v.plot(ratio, mean, color=BLUE, label="acoustic, same density")
+    ax_v.plot(ratio, 1/(1 + ratio**2), color=ORANGE, label="diffuse, Debye solids")
+    ax_v.legend()
+    ax_v.set(xlabel="Speed of sound ratio $v_j/v_i$", ylabel=r"Mean transmission $\langle t_{ij}\rangle$", ylim=(0, 1.05),
+             xlim=(0.25, 4), title="(b) Mean over the incident hemisphere")
+    return fig
+
+
+FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, hcacf=hcacf,
+               conductivity=conductivity, super_suppression=super_suppression, silicon_packet=silicon_packet,
+               mismatch=mismatch)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("names", nargs="*", metavar="name", help=f"any of {', '.join(FIGURES)}")
+    names = parser.parse_args().names or list(FIGURES)
+    for name in names:
+        print(name)
+        fig = FIGURES[name]()
+        fig.savefig(HERE/f"{name}.png")
+        plt.close(fig)
+
+
+if __name__ == "__main__":
+    main()
