@@ -180,7 +180,7 @@ The first bracket is the volumetric heat capacity of the mode. With one group ve
 
 *(a) Random occupancy of a mode. (b, c) One fluctuation, its autocorrelation and the integral of it. (d) Cumulative conductivity over correlation time and over lifetime. (e) Cumulative conductivity over the fraction of fluctuations. (f) Cumulative conductivity over the occupancy.*
 
-- Short-lived fluctuations contribute very little, although $`\kappa(\tau)`$ rises fast: every fluctuation with $`\theta>\tau`$ contributes at the correlation time $`\tau`$ (panel d).
+- Short-lived fluctuations contribute very little, although $`\kappa(\tau)`$ rises fast: every fluctuation with $`\theta\gt \tau`$ contributes at the correlation time $`\tau`$ (panel d).
 - The longest-lived 7 % of the phonons, which survive for more than about 2.7 mean lifetimes, carry half of the heat. The longest-lived 20 % carry 78 % (panel e).
 - So phonons that fly much farther than the mean free path matter, and pores spaced more widely than the mean free path still affect the conductivity. A deterministic Boltzmann transport calculation has to include this spread of lifetimes around each mean.
 - The same average can be split by occupancy (panel f):
@@ -240,7 +240,7 @@ Rows of scatterers lie normal to x at a distance $`d`$. Two numbers describe the
 T(\chi) = 1-\frac{\alpha}{|\cos\chi|}
 ```
 
-At grazing angles $`T(\chi)<0`$: the cylinders shadow each other and nothing passes. A phonon that is not transmitted strikes a cylinder at an angle $`\beta`$ to the surface normal, drawn from
+At grazing angles $`T(\chi)\lt 0`$: the cylinders shadow each other and nothing passes. A phonon that is not transmitted strikes a cylinder at an angle $`\beta`$ to the surface normal, drawn from
 
 ```math
 P(\beta) = \frac{\cos\beta}{\sin\beta_\mathrm{max}-\sin\beta_\mathrm{min}}
@@ -439,7 +439,7 @@ t_{ij}(\mu_i) = \frac{4Z_iZ_j\,\mu_i\mu_j}{\left(Z_i\mu_i+Z_j\mu_j\right)^2},
 \mu_j = \sqrt{1-\left(\frac{v_j}{v_i}\right)^2\left(1-\mu_i^2\right)}
 ```
 
-If $`v_j>v_i`$, nothing passes beyond the critical angle, $`\mu_i<\mu_c=\sqrt{1-(v_i/v_j)^2}`$. The mean over the incident hemisphere is weighted by the incident heat flux, which is proportional to $`\mu_i`$ (Eqs. 1 and 3 of [[5](#references)]):
+If $`v_j\gt v_i`$, nothing passes beyond the critical angle, $`\mu_i\lt \mu_c=\sqrt{1-(v_i/v_j)^2}`$. The mean over the incident hemisphere is weighted by the incident heat flux, which is proportional to $`\mu_i`$ (Eqs. 1 and 3 of [[5](#references)]):
 
 ```math
 \langle t_{ij}\rangle = \int_0^1 2\mu_i\,t_{ij}(\mu_i)\,d\mu_i
