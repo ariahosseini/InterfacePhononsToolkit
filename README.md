@@ -538,6 +538,10 @@ The tests check both, and that the diffuse model gives ½ for identical material
 
 *(a) Acoustic transmission against the angle of incidence, with speeds of 8433 and 5400 m/s and densities of 2329 and 5323 kg/m³, close to those of Si and Ge. The means are 0.856 from Si to Ge and 0.351 back. (b) Mean transmission against the ratio of the speeds of sound: acoustic model for equal densities, and diffuse model in the Debye limit.*
 
+![Full-band diffuse mismatch between silicon and germanium](figs/mismatch_full_band.png)
+
+*Si and Ge from the hessians of Example 1 (Tersoff potential), interface normal along [001]. (a) Phonon flux towards the interface on each side. (b) Transmission from Si to Ge. Where germanium has no modes, above 9.9 THz, nothing passes. The gray line is `diffuse_mismatch` on the density of states of the 54-atom boxes: such small boxes hold too few modes, so the curve swings between 0.14 and 1.*
+
 ```python
 import numpy as np
 from util.dynam import brillouin_zone_modes
