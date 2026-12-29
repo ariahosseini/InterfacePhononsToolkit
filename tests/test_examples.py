@@ -2,11 +2,13 @@
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import matplotlib
 import numpy as np
 import pytest
 
+from util.interface_conductance import Crystal
 from util.lammps_io import kinetic_temperature
 
 matplotlib.use('Agg')
@@ -217,3 +219,32 @@ def test_interface_data(interface_scripts, tmp_path):
     assert np.all(values['R_interface_m2K/GW'] < values['R_m2K/GW']) and np.all(values['R_interface_m2K/GW'] > 0)
     plot.main(folder, tmp_path)
     assert len(list(tmp_path.glob('*.png'))) == 3
+
+
+def test_packet_3d_modes(interface_scripts, monkeypatch):
+    """Energy, direction and band of a packet from its displacements and velocities, and refraction by Snell's law"""
+    script = load(EXAMPLES / 'Ex9-Wavepacket-3D' / 'PACKET.py')
+    a, layers, copies, mass = 3.0, 20, 12, 28.0
+    monkeypatch.setattr(script, 'INTERFACE', copies)
+    # Simple cubic crystals whose three bands are the same cosines, at the speeds of sound 30 and 20 angstrom/ps
+    vectors = a * np.vstack([np.zeros(3), np.eye(3), -np.eye(3)])
+    crystals = []
+    for speed in (30, 20):
+        spring = 1e24 * (speed / a) ** 2
+        crystals.append(Crystal(spring * np.array([6 * np.eye(3)] + 6 * [-np.eye(3)]), vectors, np.zeros(7)))
+    corner = np.stack(np.meshgrid(range(copies), range(copies), indexing='ij'), -1).reshape(-1, 2) * a
+    side = SimpleNamespace(atoms=np.arange(layers)[:, None], points=np.zeros((layers, 1, 2)), thickness=a)
+    positions = np.concatenate([np.column_stack([corner, np.full(len(corner), n * a)]) for n in range(layers)])
+    q = 2 * np.pi / a * np.array([2 / copies, 0, 3 / layers])
+    omega = 2 * 30 / a * np.sqrt(np.sum(np.sin(q * a / 2) ** 2))
+    wave = 1e-3 * np.exp(1j * positions @ q)[:, None] * [0.6, 0, 0.8]
+    energy, velocity = script.mode_energy(crystals[0], side, wave.real, (-1j * omega * wave).real, mass, a * np.eye(3))
+    assert energy.sum() == pytest.approx(script.EV * mass * len(wave) * omega ** 2 * 1e-6 / 2)
+    mean = np.einsum('qn,qna->a', energy, velocity) / energy.sum()
+    assert mean == pytest.approx(30 ** 2 / a * np.sin(q * a) / omega)
+
+    q = np.array([0.02, 0, 0.03])
+    omega = 30 * np.linalg.norm(q)
+    found = script.beams(crystals[1], q, omega, a)
+    sine = q[0] / np.linalg.norm(q) * 20 / 30
+    assert found[0, 2] / np.linalg.norm(found[0, 2:]) == pytest.approx(sine, rel=5e-3)

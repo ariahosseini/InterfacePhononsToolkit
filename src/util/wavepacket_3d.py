@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from util.dynam import _force_blocks, _named_bands, _structure
-from util.interface_conductance import Crystal
+from util.interface_conductance import Crystal, Interface
 
 
 @dataclass
@@ -167,14 +167,13 @@ def packet_waves(crystal: Crystal, basis: np.ndarray, points: np.ndarray, weight
     size = np.linalg.norm(share, axis=1, keepdims=True)
     share = np.divide(share, size, out=np.zeros_like(share), where=size > 1e-6)
 
-    # Group velocity: the derivative of the matrix by q, for the phases exp(i q.(R + b_j - b_i)) of _modes
-    from_to = np.repeat(np.repeat(basis[None] - basis[:, None], 3, axis=0), 3, axis=1)
+    # Group velocity (Hellmann-Feynman), with the eigenvectors of crystal.matrix, which have the phase exp(i q.b_j)
     velocity = np.empty(omega.shape + (3,))
     wave = np.exp(1j * points @ crystal.vectors.T)
     site = np.repeat(np.exp(1j * points @ basis.T), 3, axis=1)
     bare = vector * site[:, :, None]
     for axis in range(3):
-        slope = np.tensordot(wave, 1j * (crystal.vectors[:, axis, None, None] + from_to[..., axis]) * crystal.blocks, 1)
+        slope = np.tensordot(wave, 1j * crystal.vectors[:, axis, None, None] * crystal.blocks, 1)
         velocity[..., axis] = np.einsum('qan,qab,qbn->qn', bare.conj(), slope, bare, optimize=True).real
     velocity = 1e-12 * np.divide(velocity, 2 * omega[..., None], out=np.zeros_like(velocity), where=omega[..., None] > 0)
 
@@ -196,7 +195,9 @@ def _lattice_points(vectors, cell):
     while True:
         more = distinct((found[:, None] + found).reshape(-1, 3))
         if len(more) == len(found):
-            return found[np.lexsort(np.round(found, 2).T)] @ cell
+            # The coordinates are multiples of 1 / n for n points. Vectors from a file are not this exact, and an error of
+            # 1e-5 angstrom would make the atoms swing as much as a packet does
+            return (np.round(found * len(found)) / len(found))[np.lexsort(np.round(found, 2).T)] @ cell
         if len(more) > 1000:
             raise ValueError("cell is not a cell of the lattice")
         found = more
@@ -257,15 +258,14 @@ def wavepacket_3d(crystal: Crystal, basis: np.ndarray, masses: np.ndarray, cell:
     if not np.linalg.norm(wave_vector) > 0:
         raise ValueError("the center of the packet cannot be q = 0")
     box = replication[:, None] * cell
-    # Distance between opposite faces, for the direction in which each width acts
-    normals = np.linalg.inv(box).T
     along = wave_vector / np.linalg.norm(wave_vector)
-    for normal in normals / np.linalg.norm(normals, axis=1)[:, None]:
+    for vector, normal in zip(box, np.linalg.inv(box).T):
+        normal = normal / np.linalg.norm(normal)  # Of the faces that repeat along this box vector
         width = np.hypot(sigma[0] * (normal @ along), sigma[1] * np.sqrt(max(0, 1 - (normal @ along) ** 2)))
-        thick = np.abs(np.linalg.det(box)) * np.linalg.norm(normals, axis=1).max() * 0 + np.abs(box @ normal).max()
-        if 1e-9 < width * thick < 6:
-            warnings.warn(f"the box is {thick:.0f} angstrom wide along {np.round(normal, 2)}, but the packet needs about "
-                          f"{6 / width:.0f}. It overlaps with its periodic images", RuntimeWarning, stacklevel=2)
+        if 1e-9 < width * (vector @ normal) < 5.9:
+            warnings.warn(f"the box is {vector @ normal:.0f} angstrom wide along {np.round(normal, 2)}, but the packet "
+                          f"needs about {6 / width:.0f}. It overlaps with its periodic images", RuntimeWarning,
+                          stacklevel=2)
 
     points, numbers, weights = _box_waves(box, wave_vector, sigma, reach)
     if len(points) == 0:
@@ -281,8 +281,8 @@ def wavepacket_3d(crystal: Crystal, basis: np.ndarray, masses: np.ndarray, cell:
     count = np.prod(replication)
 
     def motion(moment, rate):
-        turn = np.exp(-1e-12j * waves.frequency * 1e12 * 1e12 * 0 - 1j * waves.frequency * 1e-12 * moment)
-        turn = turn * (-1j * waves.frequency * 1e-12 if rate else 1)
+        omega = waves.frequency * 1e-12  # [rad/ps]
+        turn = np.exp(-1j * omega * moment) * (-1j * omega if rate else 1)
         amplitude = np.einsum('qan,qn->qa', waves.amplitude, turn) / root
         amplitude = amplitude * np.repeat(np.exp(1j * points @ basis.T), 3, axis=1)
         result = np.empty((count, len(lattice), len(root)))
@@ -325,3 +325,42 @@ def packet_moments(positions: np.ndarray, energy: np.ndarray, box: np.ndarray, n
     mean = share @ away
 
     return near + mean, (away * share[:, None]).T @ away - np.outer(mean, mean)
+
+
+def packet_transmission(interface: Interface, waves: WaveSet, basis: np.ndarray, thickness: float, direction: int = 1):
+
+    """
+    Share of the energy of a packet that passes a flat interface, from the harmonic Green's function
+
+    :arg
+        interface: Interface
+            Its crystal on the side of the packet is the one that the packet was made of
+        waves: WaveSet
+            Plane waves of the packet
+        basis: np.ndarray
+            Atoms of the cell [angstrom], shape (sites, 3)
+        thickness: float
+            Height of a layer of this crystal [angstrom]
+        direction: int
+            1 for a packet that travels up, -1 for down
+    :returns
+        transmission: float
+        parts: np.ndarray
+            Transmission of each part of each plane wave, 0 where it does not travel to the interface, shape (num, parts)
+    """
+
+    points = interface.points[0 if direction > 0 else 1]
+    # Weak waves do not count, and the ones that hardly move do not arrive
+    energy = waves.energy()
+    used = (energy > 1e-6 * energy.max()) & (direction * waves.velocity[..., 2] > 1e-2)
+    bare = waves.amplitude * np.repeat(np.exp(1j * waves.points @ np.transpose(basis)), 3, axis=1)[:, :, None]
+    result = np.zeros(energy.shape)
+    for k in np.unique(np.round(waves.points[:, :2], 9), axis=0):
+        here, part = np.nonzero(used & np.all(np.abs(waves.points[:, :2] - k) < 1e-8, axis=1)[:, None])
+        if len(here) == 0:
+            continue
+        contact = np.exp(1j * points @ k)[:, None, None] * bare[here, :, part].T
+        result[here, part] = interface.mode_transmission(waves.frequency[here, part], contact.reshape(-1, len(here)),
+                                                         waves.points[here, 2] * thickness, direction, k)
+
+    return np.sum(energy * result), result
