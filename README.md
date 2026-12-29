@@ -5,7 +5,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
-| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, and Gaussian wavepackets with positions and velocities for LAMMPS | `dynam`, `lammps_io` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, and Gaussian wavepackets with positions and velocities for LAMMPS | `dynam`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
 ![Autocorrelation and cumulative conductivity of the four scattering models](figs/hcacf.png)
@@ -466,13 +466,13 @@ One run for each wave vector gives the spectral transmission coefficient.
 
 ### Participation ratio
 
-The participation ratio tells how many atoms take part in a mode. For mode $`i`$ with the eigenvector components $`\mathbf{e}_n^i`$ of atom $`n`$ and the masses $`M_n`$, in a system of $`N`$ atoms:
+The participation ratio tells how many atoms take part in a mode, and the local one tells where they are. This finds the modes that live at an interface. Mode $`i`$ has the unit eigenvector $`\mathbf{e}^i`$ of the mass-weighted hessian, with the components $`\mathbf{e}_n^i`$ of atom $`n`$. In a system of $`N`$ atoms with the masses $`M_n`$, $`|\mathbf{e}_n^i|^2/M_n`$ is the squared displacement of an atom, and
 
 ```math
 \mathrm{PR}(\omega_i) = \frac{\left(\sum_n |\mathbf{e}_n^i|^2/M_n\right)^2}{N\sum_n |\mathbf{e}_n^i|^4/M_n^2}
 ```
 
-It is 1 if all atoms move with the same amplitude and $`1/N`$ if only one atom moves. The share of each atom is the atomic participation ratio, and its sum over a neighborhood $`\mathcal{N}`$ is the local participation ratio:
+It is 1 if all atoms move with the same amplitude and $`1/N`$ if only one atom moves. The part of one atom is the atomic participation ratio (Eq. 9 of [[7](#references)]). Its sum over a neighborhood $`\mathcal{N}`$ is the local participation ratio:
 
 ```math
 \mathrm{APR}_n(\omega_i) = \frac{|\mathbf{e}_n^i|^2/M_n}{\left(N\sum_m |\mathbf{e}_m^i|^4/M_m^2\right)^{1/2}},
@@ -482,11 +482,43 @@ It is 1 if all atoms move with the same amplitude and $`1/N`$ if only one atom m
 \mathrm{LPR}(\omega_i) = \sum_{n\in\mathcal{N}}\mathrm{APR}_n(\omega_i)
 ```
 
-| Si/Ge | Si/SiC |
-| --- | --- |
-| ![Local participation ratio of Si/Ge](figs/PR_ge.png) | ![Local participation ratio of Si/SiC](figs/PR_sic.png) |
+- **Modes with the same frequency.** Any mixture of them is a mode too, and each mixture has another PR. Two traveling waves in opposite directions have PR = 1, and the two standing waves made from them have ⅔. `atomic_share` therefore averages $`|\mathbf{e}_n^i|^2`$ over modes of equal frequency. In the perfect crystal below, every mode then has PR = 1.
+- **Size of the neighborhood.** LPR grows with the number of atoms $`N_\mathcal{N}`$ in it. For motion that is the same everywhere it is $`N_\mathcal{N}/N`$, so compare it with this value.
+- **Energy instead of displacement.** $`|\mathbf{e}_n^i|^2`$ without the mass is the share of the energy (Eq. 43 of [[8](#references)]). PR alone does not tell where a mode is, and LPR does not have a fixed scale. The energy inside the interface region does both, from 0 to 1:
 
-*Local participation ratio against frequency and position across the interface. The Si/SiC interface has modes of its own, localized around it. At the Si/Ge interface the atoms behave like those far from it. These are earlier results too, and `util` has no function for the participation ratio yet.*
+```math
+s_\mathcal{N}(\omega_i) = \sum_{n\in\mathcal{N}}|\mathbf{e}_n^i|^2,
+\qquad
+\sum_n|\mathbf{e}_n^i|^2 = 1
+```
+
+```python
+import numpy as np
+from util.participation_ratio import atomic_share, local_sum, normal_modes, participation_ratio
+
+hessian = np.loadtxt("examples/Ex1-Phonon-Wavepacket/Datafiles/Si-hessian-mass-weighted-hessian.d")  # 54 Si atoms
+frequency, vectors = normal_modes(hessian)                                      # rad/s
+displacement = atomic_share(frequency, vectors, masses=np.full(54, 28.08))
+print(participation_ratio(displacement).min())                                  # 1.000, a perfect crystal
+energy = atomic_share(frequency, vectors)                                       # without masses: energy
+print(local_sum(energy, np.arange(54) // 18)[0].max())                          # 0.333, a third of the atoms
+```
+
+![Participation ratio of Si/Ge and Si/SiC](figs/participation_ratio.png)
+
+*From [Example 6](examples/Ex6-Participation-Ratio): relaxed boxes with 1,728 atoms (Si/Ge) and 2,368 atoms (Si/SiC), Tersoff potential. (a, c) Local participation ratio of layers 0.27 nm thick over its value for uniform motion, mean over bins of 0.2 THz. The interface is at z = 0. The box is periodic, so there is a second one at the ends. Gray: no modes. (b, d) Participation ratio of each mode. The color is the energy within 0.55 nm of an interface, where 17 % (Si/Ge) and 32 % (Si/SiC) of the atoms are.*
+
+- **Si/Ge has interface modes, but few.** Six modes at 12.55 and 12.58 THz have more than 99.8 % of their energy within 0.55 nm of an interface, and PR = 0.03. Gordiz and Henry [[9](#references)] also find six at 12 to 13 THz and attribute about 15 % of the interface conductance to them. Of all 5,184 modes, 118 have more than half of their energy there.
+- **Si/SiC has them in the gap of SiC**, between about 19 and 24.5 THz, where neither crystal has modes. In this structure 634 of 7,104 modes have more than half of their energy near an interface.
+- **Modes of Si/SiC above 40 THz are not physical.** No crystal here vibrates faster than 30 THz. These 125 modes have 98 % of their energy on the 7 % of the atoms that have a neighbor in the narrow range of distances where the Tersoff potential switches a bond off. The switching function is steep there and acts like a very stiff spring. With this range moved outward and the same positions, 9 such modes are left. Modes between 30 and 40 THz are affected in part.
+
+The structures are assumptions. Si/Ge is coherent and relaxed to one common lattice constant (5.558 Å in the plane). Si/SiC has 4 cells of Si on 5 cells of 3C-SiC, is annealed at 1500 K for 10 ps and cooled in another 10 ps, so its interface is disordered and only one sample of many. The modes are those that fit the box, not the whole range of wave vectors along the interface.
+
+The earlier figures of this section are below. Their structures and scripts are not known. The main bands agree with the new figure, and the modes of Si/SiC above 40 THz are there too.
+
+| Si/Ge, earlier | Si/SiC, earlier |
+| --- | --- |
+| ![Earlier local participation ratio of Si/Ge](figs/PR_ge.png) | ![Earlier local participation ratio of Si/SiC](figs/PR_sic.png) |
 
 ## Interface mismatch models
 
@@ -571,6 +603,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex3-Google-Colab-Ray-Tracing`](examples/Ex3-Google-Colab-Ray-Tracing) | Notebooks with pore-resolved, three-dimensional ray tracing. The parallel one reads and writes files in Google Drive. |
 | [`Ex4-Scattering-Models`](examples/Ex4-Scattering-Models) | Sweeps the four scattering models over α and Kn, as in Figs. 5 to 7 of [[2](#references)]. |
 | [`Ex5-Pore-Ray-Tracing`](examples/Ex5-Pore-Ray-Tracing) | Suppression by aligned and staggered pores against the fits of [[3](#references)]. |
+| [`Ex6-Participation-Ratio`](examples/Ex6-Participation-Ratio) | Participation ratio of all modes of a Si/Ge and a Si/SiC interface. About 20 minutes on one core. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -589,6 +622,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── hcacf_analysis.py         Dip, scattering strength and power law of an HCACF
 │   ├── autocorrelation_func.py   Autocorrelation, direct and by Fourier transform
 │   ├── dynam.py                  Modes, density of states and wavepackets
+│   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
 │   ├── mismatch_models.py        Acoustic and diffuse mismatch models
 │   ├── effective_medium.py       Earlier porous-medium formulas, see below
@@ -608,7 +642,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1. The transmission and participation ratio figures are not drawn by the script.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1 and `participation_ratio.png` from Example 6. The transmission figures and the earlier participation ratio figures have no script.
 
 ## References
 
@@ -620,3 +654,6 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 4. Q. Song, G. Chen. *Evaluation of diffuse mismatch model for phonon scattering at disordered interfaces.* [arXiv:2106.04745](https://arxiv.org/abs/2106.04745)
 5. C. Monachon, L. Weber, C. Dames. *Thermal boundary conductance: a materials science perspective.* Annual Review of Materials Research **46** (2016)
 6. R. R. Kakodkar, J. P. Feser. *Probing the validity of the diffuse mismatch model for phonons using atomistic simulations.* [arXiv:1607.08572](https://arxiv.org/abs/1607.08572)
+7. J. Yue, J. Zheng, J. Li, X. Shen, W. Ren, Y. Liu, T. Cui. *Hierarchical characterization of thermoelectric performance in copper-based chalcogenide CsCu3S2: unveiling the role of anharmonic lattice dynamics.* [arXiv:2405.04832](https://arxiv.org/abs/2405.04832)
+8. H. Mizuno, A. Ikeda. *Computational simulations of the vibrational properties of glasses.* [arXiv:2101.01371](https://arxiv.org/abs/2101.01371)
+9. K. Gordiz, A. Henry. *Phonon transport at crystalline Si/Ge interfaces: the role of interfacial modes of vibration.* Scientific Reports **6**, 23139 (2016). [doi:10.1038/srep23139](https://doi.org/10.1038/srep23139)

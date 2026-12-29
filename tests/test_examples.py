@@ -68,3 +68,17 @@ def test_pore_suppression():
     for kn, s, s_se, published in results.values():
         close = kn < 2
         assert np.all(np.abs(s - published)[close] < 4 * s_se[close] + 0.01)
+
+
+def test_participation_ratio_structures():
+    """Atom counts, and bond lengths close to those of the crystals in the unrelaxed structures"""
+    structure = load(EXAMPLES / 'Ex6-Participation-Ratio' / 'STRUCTURE.py')
+    for name, count, silicon, (low, high) in (('ge', 1728, 864, (2.3, 2.5)), ('sic', 2368, 768, (1.85, 2.36))):
+        types, positions, box = structure.build(name)
+        assert len(types) == len(positions) == count and structure.num_silicon(name) == silicon
+        assert np.all(types[:silicon] == 1)
+        delta = positions[:, None] - positions[None]
+        distance = np.linalg.norm(delta - box * np.round(delta / box), axis=2)
+        nearest = np.sort(distance, axis=1)[:, 1]
+        inside = np.abs(positions[:, 2] - box[2] / 4) < 5
+        assert nearest.min() > 1.2 and low < nearest[inside].min() and nearest[inside].max() < high

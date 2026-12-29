@@ -54,3 +54,7 @@ Run `python SWEEP.py sweep.npz` to sweep the four pore scattering models over th
 ## Ex5-Pore-Ray-Tracing
 
 Run `python SUPPRESSION.py` to compute the suppression of the conductivity by aligned and staggered pores and compare it with the fits of Greaney et al., Nanomaterials 14, 795 (2024). It takes less than a minute. This is the calculation of the parallel notebook in Ex3, without Google Drive. `--emission`, `--specularity` and `--thermalization` change what happens at the pores.
+
+## Ex6-Participation-Ratio
+
+Run `./run.sh` to build, relax and analyze a Si/Ge and a Si/SiC interface in the folder `run/`. It takes about 20 minutes on one core and 700 MB of disk, and needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works). STRUCTURE.py writes the structures, in.relax relaxes them and writes their hessians, and PARTICIPATION.py prints the interface modes and draws figs/participation_ratio.png. The Si/SiC structure is annealed, so its single modes change with the LAMMPS version and the number of processes.

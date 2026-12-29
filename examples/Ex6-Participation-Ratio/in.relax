@@ -1,0 +1,38 @@
+# Relax data.${s} and compute its mass weighted hessian
+#   lmp -in in.relax -var s ge  -var element Ge -var anneal 0
+#   lmp -in in.relax -var s sic -var element C  -var anneal 20000
+# "anneal" is the number of steps at 1500 K and again of the cooling to 10 K, for bonds to form at a mismatched interface
+# Writes dump.${s} (positions [angstrom]) and hessian.${s}.bin (doubles, in 1/ps^2, eigenvalues +omega^2)
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${s}
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) ${element}
+
+thermo          200
+thermo_style    custom step temp pe lx lz pxx pyy pzz fmax
+minimize        0 1e-4 5000 50000
+
+if "${anneal} > 0" then &
+    "velocity all create 3000 12345" &
+    "timestep 0.0005" &
+    "fix 1 all npt temp 1500 1500 0.1 x 0 0 1 y 0 0 1 z 0 0 1 couple xy" &
+    "run ${anneal}" &
+    "unfix 1" &
+    "fix 1 all npt temp 1500 10 0.1 x 0 0 1 y 0 0 1 z 0 0 1 couple xy" &
+    "run ${anneal}" &
+    "unfix 1"
+
+fix             relax all box/relax aniso 0 couple xy nreset 50
+minimize        0 1e-6 5000 50000
+unfix           relax
+minimize        0 1e-8 20000 200000
+min_style       fire
+minimize        0 1e-8 20000 200000
+
+write_dump      all custom dump.${s} id type xu yu zu modify sort id format float %.10f
+dynamical_matrix all eskm 1e-3 file hessian.${s}.bin binary yes
