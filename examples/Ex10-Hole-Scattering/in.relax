@@ -1,0 +1,27 @@
+# Relax the slab with holes in data.${s} at a fixed box, and write the positions to dump.${s}
+# The atoms near the holes first get random displacements, so that the surfaces do not stay at a saddle point
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${s}
+change_box      all ortho
+neighbor        0.5 bin
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) C Si(D) C
+
+variable        seed index 1
+variable        kick index 0.05
+group           surface type 3 4
+if "${kick} > 0" then "displace_atoms surface random ${kick} ${kick} ${kick} ${seed}"
+thermo_style    custom step pe fmax fnorm
+thermo_modify   format float %.12g
+thermo          200
+min_style       cg
+minimize        0 1e-6 5000 50000
+# The energy has too few digits to go on with cg
+min_style       fire
+minimize        0 1e-6 5000 50000
+write_dump      all custom dump.${s} id type xu yu zu modify sort id format float %.12f
