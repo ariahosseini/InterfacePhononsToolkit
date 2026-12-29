@@ -419,6 +419,45 @@ def _follow_bands(solve, path, origin, references, tolerance):
     return eig_value @ np.abs(rotation) ** 2, eig_vector @ rotation, clusters
 
 
+def _named_bands(blocks, vectors, basis, end, num_qpoints, tolerance):
+
+    """
+    Frequencies and eigenvectors of phonon_bands() at num_qpoints wave vectors from 0 to "end" [1/angstrom]
+
+    blocks are those of _force_blocks, vectors the lattice points of their cells and basis the atoms of one cell
+    """
+
+    end = end[:, np.newaxis]
+    num_atoms_unit_cell = len(basis)
+
+    def basis_phase(path):  # Of a plane wave at the atoms of the cell, shape (path, components, 1)
+        return np.repeat(np.exp(1j * basis @ (end * path)), 3, axis=0).T[:, :, np.newaxis]
+
+    def solve(path):  # Without the phase of the plane wave, the vectors change as little as possible with q
+        eig_value, eig_vector = _bloch_modes(blocks, vectors, end * path)
+        return eig_value, eig_vector * basis_phase(path).conj()
+
+    # Motion of the whole cell, then of its atoms one by one, along the two transverse axes and the path
+    axes = _polarizations(end[:, 0])
+    whole = np.tile(axes, num_atoms_unit_cell) / np.sqrt(num_atoms_unit_cell)
+    references = np.vstack([whole, np.kron(np.eye(num_atoms_unit_cell), axes)])
+
+    # At least 100 steps, so that no pair of crossings is stepped over. The modes get their names at 2 % of the path
+    wanted = np.linspace(0, 1, num_qpoints)
+    path = np.union1d(wanted, np.linspace(0, 1, 101))
+    largest = np.abs(solve(np.linspace(0, 1, 11))[0]).max()
+    name = np.searchsorted(path, 0.02)
+    eig_value, eig_vector, cluster = _follow_bands(solve, path, name, references, tolerance * largest)
+    _, acoustic = linear_sum_assignment(np.abs(whole @ eig_vector[name]) ** 2, maximize=True)
+    optical = [band for band in np.argsort(cluster[name], kind='stable') if band not in acoustic]
+    bands = np.concatenate([acoustic, optical]).astype(int)
+
+    kept = np.searchsorted(path, wanted)
+    eig_vector = eig_vector[kept] * basis_phase(wanted)
+
+    return np.sqrt(np.abs(eig_value[kept][:, bands].T)), eig_vector[:, :, bands].transpose(2, 1, 0)
+
+
 def phonon_bands(path_to_mass_weighted_hessian: str, path_to_atoms_positions: str, num_atoms: int,
                  num_atoms_unit_cell: int, central_unit_cell: int, lattice_parameter: float, BZ_path: list = None,
                  skip_lines: int = 16, num_qpoints: int = 1000, tolerance: float = 1e-6):
@@ -455,37 +494,12 @@ def phonon_bands(path_to_mass_weighted_hessian: str, path_to_atoms_positions: st
 
     BZ_path = BZ_path or [0, 0, 1]
     points = qpoints(num_qpoints=num_qpoints, lattice_parameter=lattice_parameter, BZ_path=BZ_path)
-    end = 2 * np.pi / lattice_parameter * np.asarray(BZ_path, dtype=float)[:, np.newaxis]
+    end = 2 * np.pi / lattice_parameter * np.asarray(BZ_path, dtype=float)
     _, vectors, basis = _structure(path_to_atoms_positions, num_atoms, num_atoms_unit_cell, central_unit_cell,
                                    skip_lines)
     blocks = _force_blocks(path_to_mass_weighted_hessian, len(vectors), num_atoms_unit_cell, central_unit_cell)
 
-    def basis_phase(path):  # Of a plane wave at the atoms of the cell, shape (path, components, 1)
-        return np.repeat(np.exp(1j * basis @ (end * path)), 3, axis=0).T[:, :, np.newaxis]
-
-    def solve(path):  # Without the phase of the plane wave, the vectors change as little as possible with q
-        eig_value, eig_vector = _bloch_modes(blocks, vectors, end * path)
-        return eig_value, eig_vector * basis_phase(path).conj()
-
-    # Motion of the whole cell, then of its atoms one by one, along the two transverse axes and the path
-    axes = _polarizations(BZ_path)
-    whole = np.tile(axes, num_atoms_unit_cell) / np.sqrt(num_atoms_unit_cell)
-    references = np.vstack([whole, np.kron(np.eye(num_atoms_unit_cell), axes)])
-
-    # At least 100 steps, so that no pair of crossings is stepped over. The modes get their names at 2 % of the path
-    wanted = np.linspace(0, 1, num_qpoints)
-    path = np.union1d(wanted, np.linspace(0, 1, 101))
-    largest = np.abs(solve(np.linspace(0, 1, 11))[0]).max()
-    name = np.searchsorted(path, 0.02)
-    eig_value, eig_vector, cluster = _follow_bands(solve, path, name, references, tolerance * largest)
-    _, acoustic = linear_sum_assignment(np.abs(whole @ eig_vector[name]) ** 2, maximize=True)
-    optical = [band for band in np.argsort(cluster[name], kind='stable') if band not in acoustic]
-    bands = np.concatenate([acoustic, optical]).astype(int)
-
-    kept = np.searchsorted(path, wanted)
-    eig_vector = eig_vector[kept] * basis_phase(wanted)
-
-    return np.sqrt(np.abs(eig_value[kept][:, bands].T)), eig_vector[:, :, bands].transpose(2, 1, 0), points
+    return *_named_bands(blocks, vectors, basis, end, num_qpoints, tolerance), points
 
 
 def acoustic_phonon(path_to_mass_weighted_hessian: str, path_to_atoms_positions: str, num_atoms: int,

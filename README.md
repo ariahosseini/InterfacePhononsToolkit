@@ -5,7 +5,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
-| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, and Gaussian wavepackets with positions and velocities for LAMMPS | `dynam`, `participation_ratio`, `lammps_io` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets with positions and velocities for LAMMPS, and transmission spectra | `dynam`, `transmission`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
 ![Autocorrelation and cumulative conductivity of the four scattering models](figs/hcacf.png)
@@ -483,13 +483,32 @@ Between 12 and 18 ps, 92 to 93 % of the kinetic energy is in the Ge half. Two li
 
 ### Transmission spectra
 
-One run for each wave vector gives the spectral transmission coefficient.
+The share of the kinetic energy that has passed the interface is the transmission, once both packets have left it. During the collision it is not, because energy moves between kinetic and potential. This gives one number for each run, averaged over the width of the packet.
 
-| Si/Ge | Si/SiC |
-| --- | --- |
-| ![Transmission of the Si/Ge interface](figs/Transmission_si_ge.png) | ![Transmission of the Si/SiC interface](figs/Transmission_si_sic.png) |
+A packet that is short in space holds a whole spectrum, and the modes tell its parts apart. With the mass-weighted displacements $`\mathbf{w}_l=\sqrt{m}\,\mathbf{u}_l`$ of the layers $`l`$ on one side of the interface, the amplitude and the energy of band $`\gamma`$ at the wave vector $`q`$ are
 
-*Transmission coefficient (circles, right axis) and phonon dispersion (dash-dotted, left axis). These are earlier results. They have not been recomputed with the present code, and the repository does not have the scripts that made them.*
+```math
+A_\gamma(q) = \frac{1}{2}\,\mathbf{e}_\gamma^\dagger(q)\sum_l\left(\mathbf{w}_l+\frac{i}{\omega_\gamma(q)}\,\dot{\mathbf{w}}_l\right)e^{-iqz_l},
+\qquad
+E_\gamma(q) \propto 2\,\omega_\gamma^2(q)\,|A_\gamma(q)|^2
+```
+
+The sign of the group velocity separates incoming, reflected and transmitted waves. The transmission is the ratio of the energies per frequency, $`E_\gamma(q)/|d\omega_\gamma/dq|`$, of the transmitted waves after the collision and the incoming ones before it. In [`util.transmission`](src/util/transmission.py):
+
+- `layer_bands` finds the bands of the crystal on each side from one hessian of the interface, `layer_packet` builds the packet, and `mode_energy` and `energy_spectrum` take it apart again, by band.
+- `green_transmission` is the reference without MD: the exact harmonic transmission of each mode through a flat interface, from its Green's function [[11](#references)].
+- Transmission and reflection must add up to 1. Waves that are too slow to leave the interface within the run show up there first.
+- The amplitude has to be small. In a test with a largest displacement of 0.02 Å, anharmonic forces moved energy between frequencies and the spectrum was wrong, although the total transmission was right. Example 7 uses 0.0002 Å. The structure then has to be relaxed to the same precision.
+
+![Transmission of the Si/Ge interface from packets and from the Green's function](figs/Transmission_si_ge.png)
+
+*From [Example 7](examples/Ex7-Transmission): relaxed Si/Ge interface, Tersoff potential, waves along [001]. Each set of symbols comes from one packet, the lines from the Green's function. They agree within 0.005. At the same frequency, both directions give the same transmission (b): exactly for longitudinal waves and for the sum of the two transverse bands, within 0.02 for the single transverse band shown. Transverse waves pass up to 4.8 THz and longitudinal ones up to 9.8 THz, where germanium has no more modes of that kind.*
+
+The waves here meet the interface at a right angle, and the interface is flat. Pores and rough interfaces scatter waves sideways, which needs the wave vectors in the plane as well.
+
+![Transmission of the Si/SiC interface](figs/Transmission_si_sic.png)
+
+*Si/SiC: transmission coefficient (circles, right axis) and phonon dispersion (dash-dotted, left axis). This is an earlier result, from one run for each wave vector. It has not been recomputed with the present code, and the repository does not have the script that made it.*
 
 ### Participation ratio
 
@@ -627,6 +646,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex4-Scattering-Models`](examples/Ex4-Scattering-Models) | Sweeps the four scattering models over α and Kn, as in Figs. 5 to 7 of [[2](#references)]. |
 | [`Ex5-Pore-Ray-Tracing`](examples/Ex5-Pore-Ray-Tracing) | Suppression by aligned and staggered pores against the fits of [[3](#references)]. |
 | [`Ex6-Participation-Ratio`](examples/Ex6-Participation-Ratio) | Participation ratio of all modes of a Si/Ge and a Si/SiC interface. About 7 minutes on one core, or 20 with the relaxation. Needs LAMMPS. |
+| [`Ex7-Transmission`](examples/Ex7-Transmission) | Transmission spectra of the Si/Ge interface from one packet for each band and side, against the Green's function. About 5 minutes on one core. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -645,6 +665,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── hcacf_analysis.py         Dip, scattering strength and power law of an HCACF
 │   ├── autocorrelation_func.py   Autocorrelation, direct and by Fourier transform
 │   ├── dynam.py                  Modes, density of states and wavepackets
+│   ├── transmission.py           Transmission spectra from packets and from the Green's function
 │   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
 │   ├── mismatch_models.py        Acoustic and diffuse mismatch models
@@ -681,3 +702,4 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 8. H. Mizuno, A. Ikeda. *Computational simulations of the vibrational properties of glasses.* [arXiv:2101.01371](https://arxiv.org/abs/2101.01371)
 9. K. Gordiz, A. Henry. *Phonon transport at crystalline Si/Ge interfaces: the role of interfacial modes of vibration.* Scientific Reports **6**, 23139 (2016). [doi:10.1038/srep23139](https://doi.org/10.1038/srep23139)
 10. F. Rellich. *Störungstheorie der Spektralzerlegung. I.* Mathematische Annalen **113**, 600 (1937)
+11. Z.-Y. Ong. *Tutorial: Concepts and numerical techniques for modeling individual phonon transmission at interfaces.* Journal of Applied Physics **124**, 151101 (2018). [arXiv:1809.10894](https://arxiv.org/abs/1809.10894)

@@ -1,0 +1,18 @@
+# Propagate the packet in data.${s}, which PACKETS.py writes, and keep the last frame
+
+units           metal
+boundary        p p p
+box             tilt large
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${s}
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) Ge
+
+variable        nrun index 17000
+timestep        0.002
+fix             NVE all nve
+thermo          1000
+run             ${nrun}
+write_dump      all custom final.${s} id type xu yu zu vx vy vz modify sort id format float %.15g

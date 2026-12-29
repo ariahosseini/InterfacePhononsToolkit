@@ -5,7 +5,8 @@ Draw the figures of README.md that come from the Python code of the toolkit
     python figs/make_figures.py emission mismatch     # only these
 
 kinetic_energy.png is not drawn here. It needs LAMMPS: run "run.sh 2" in examples/Ex1-Phonon-Wavepacket.
-participation_ratio.png is drawn by PLOT.py in examples/Ex6-Participation-Ratio, from stored tables.
+participation_ratio.png and Transmission_si_ge.png are drawn by PLOT.py in examples/Ex6-Participation-Ratio and
+examples/Ex7-Transmission, from stored tables.
 
 Nothing is fitted. Ray tracing is in units where the group velocity and the mean lifetime are 1; seeds are fixed.
 """
