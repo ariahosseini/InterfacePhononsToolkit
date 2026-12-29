@@ -1,862 +1,535 @@
-# InterfacePhononsToolkit — a Python Set of Libraries for Computing Phonons Behavior at the Interfaces
+# InterfacePhononsToolkit
 
-<div align="justify">
-  
-*InterfacePhononsToolkit* is a collection of tools for setting up, performing, analyzing molecular dynamic simulations of heat flow at the interfaces and computing thermodynamic properties of the boundaries. This collection includes a generic Monte Carlo ray tracing model to unveil anticorrelated heat current phenomenon in materials containing nanoscale pores (with a new rigorous mathematical implementation), A new analytical model to compute thermal conductivity of dielectrics containing nanoscale porosity, a set of libraries to generate phonon Gaussian wavepackets to compute phonon transmission matrices across solid-solid interfaces, a collection of tools to analyze lattice vibrational behavior in heterogeneous structures, and a Monte Carlo model to compute phonon lifetime in microstructures containing nanograins/ nanoscale pore
+Python tools for phonons that meet an interface or a pore. The toolkit has three parts:
 
-</div>
+| Part | What it computes | Modules in `util` |
+| --- | --- | --- |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, and Gaussian wavepackets with positions and velocities for LAMMPS | `dynam`, `lammps_io` |
+| [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
+![Autocorrelation and cumulative conductivity of the four scattering models](figs/hcacf.png)
 
-- [GETTING STARTED](#GETTING-STARTED)
-- [INSTALLATION](#INSTALLATION)
-- [RAY TRACING MODEL](#RAY-TRACING-MODEL)
-  * [Analytic Model of Uncorrelated Scattering](#Analytic-Model-of-Uncorrelated-Scattering)
-  * [Monte Carlo Ray Tracing Model of Correlated Scattering](#Monte-Carlo-Ray-Tracing-Model-of-Correlated-Scattering)
-  * [Pore Scattering Models](#Pore-Scattering-Models)
-    - [Diffuse and specular wall scattering models](#Diffuse-and-specular-wall-scattering-models)
-    - [Diffuse and specular palisade scattering models](#Diffuse-and-specular-palisade-scattering-models)
-- [EFFECTIVE THERMAL CONDUCTIVITY IN MATERIALS CONTAINING NANOSCALE POROSITY](#EFFECTIVE-THERMAL-CONDUCTIVITY-IN-MATERIALS-CONTAINING-NANOSCALE-POROSITY)
-  * [Descriptor](#Descriptor)
-  * [Descriptor for Lc](#Descriptor-for-Lc)
-  * [Model Prediction](#Model-Prediction)
-- [PHONON WAVEPACKET ANALYSIS](#PHONON-WAVEPACKET-ANALYSIS)
-  * [Model Development](#Model-Development)
-  * [Atomistic Decomposition of Partitioning Ratio](#Atomistic-Decomposition-of-Partitioning-Ratio)
-- [CITATION](#Citation)
+*Pores that send phonons back make the heat current anticorrelated: the HCACF (top) drops below zero, and part of the conductivity that has already accumulated (bottom) is undone. [Details below](#anticorrelated-heat-current).*
 
-# GETTING STARTED
+## Contents
 
-<div align="justify">
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Ray tracing](#ray-tracing)
+  - [Heat current fluctuations in a bulk crystal](#heat-current-fluctuations-in-a-bulk-crystal)
+  - [Correlated scattering](#correlated-scattering)
+  - [Pore scattering models](#pore-scattering-models)
+  - [Anticorrelated heat current](#anticorrelated-heat-current)
+  - [Thermal conductivity](#thermal-conductivity)
+  - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
+- [Phonon wavepackets](#phonon-wavepackets)
+  - [Modes from the hessian](#modes-from-the-hessian)
+  - [Gaussian wavepacket](#gaussian-wavepacket)
+  - [A wavepacket at a Si/Ge interface](#a-wavepacket-at-a-sige-interface)
+  - [Transmission spectra](#transmission-spectra)
+  - [Participation ratio](#participation-ratio)
+- [Interface mismatch models](#interface-mismatch-models)
+- [Examples](#examples)
+- [Repository layout](#repository-layout)
+- [Tests and figures](#tests-and-figures)
+- [References](#references)
 
-The overall structure of the repository is as below.
-    
-    ├── examples             # Tutorials, sanity and performance checks
-    ├── figs                 # List of figures used to generate README.md
-    ├── manual               # The pdf manual of InterfacePhononsToolkit
-    ├── src/util             # Python libraries of the project 
-    ├── tests                # Test suite
-    ├── pyproject.toml 
-    └── README.md
+## Installation
 
-The best place to start is the *examples* folder, where there are a couple of scripts available to get you started with the code. A quick description of the notebooks is as the following.
+Python 3.10 or later.
 
-    ├── Examples 
-    │   ├── Ex1-Phonon-Wavepacket    # Example of running simulation to model wavepacket, computing transmission coefficients and atomic partition ratio
-    │   ├── Ex2-Ray-Tracing          # A Example of running simulation to model anticorrelation effect in materials containing nanoscale porosity
-    │   ├── Ex4-Scattering-Models    # Sweep of the four pore scattering models, with both diffuse emission laws
-    │   ├── README.md            
-
-</div>
-
-# INSTALLATION
-
-Compatible with python 3.10 and upwards
 ```bash
 git clone https://github.com/ariahosseini/InterfacePhononsToolkit.git
-cd InterfacePhononsToolkit/
-pip install --upgrade pip
-pip install ".[plot]"
+cd InterfacePhononsToolkit
+pip install ".[plot]"      # without [plot], matplotlib is left out
 ```
 
-The modules are then available from the `util` package, for example `from util.ray_tracing import average_phonons`.
-
-# RAY TRACING MODEL
-
-<div align="justify">
-  
-  <p>
-  
-  It is difficult to infer the phonon scattering behavior that gives rise to the anticorrelation in HCACF directly from the shape of the HCACF curve. To circumvent this difficulty, we have developed a Monte Carlo phonon ray tracing model which allows us to test how different scattering behavior that could be occurring at pores would be manifest in the HCACF, allowing us to seek signatures of different scattering phenomena in the HCACF obtained from the MD simulations. Phonon ray tracing models have been used to great effect by several other researchers to identify signatures of ballistic transport in a variety of nanoscale geometries. What sets our use of the ray tracing model apart is that rather than using it to predict thermal transport, we use it to construct the heat current autocorrelation function. 
- </p>
- 
-## Analytic Model of Uncorrelated Scattering
-<p>
-  
-To begin, we lay out the theoretical basis for the ray tracing model by establishing that macroscopic thermal conductivity can be computed from the sum of the autocorrelation functions of the individual phonon modes’ occupancy fluctuations. 
- </p>
- 
- <p>
-  
-The Green Kubo equation gives the thermal conductivity tensor as the integral of the total heat current autocorrelation function:
- </p>
- 
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cmathbf%7B%5Ckappa%7D%20%3D%20%5Cfrac%7BV%7D%7Bk_BT%5E2%7D%5Cint_%7B0%7D%5E%7B%5Cinfty%20%7D%20d%5Ctau%20%5Cleft%5Clangle%20%5Cmathbf%7BJ%7D%28t%29%20%5Cbigotimes%20%5Cmathbf%7BJ%7D%28t&plus;%5Ctau%29%5Cright%5Crangle%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where J<sub>kp</sub>(t) is the total instantaneous heat flux at time t, in the volume of materials V that is at thermal equilibrium at temperature T. The autocorrelation function 〈J<sub>kp</sub>  (t)⊗J<sub>kp</sub>(t+τ)〉 is the time-averaged dyadic of the heat fluxes an interval τ apart. The contribution to the heat current from the mode with wave vector k and polarization p is
- </p>
- 
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%20%3D%20%5Cleft%28%20%5Cfrac%7B1%7D%7B2%7D&plus;n_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%5Cright%29%20%5Cfrac%7B%5Chbar%20%5Comega_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cnu_%7B%5Cmathbf%7Bk%7Dp%7D%7D%7BV%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where n<sub>kp</sub>(t) is the mode’s occupancy at time t. This can be rewritten in terms of the average flux and the instantaneous excursion from the average:
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%20%3D%20%5Cleft%5Clangle%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cright%5Crangle%20&plus;%20%5Cleft%28%20n_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%20-%20%5Cleft%5Clangle%20n_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cright%5Crangle%20%5Cright%29%20%5Cfrac%7B%5Chbar%20%5Comega_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cnu_%7B%5Cmathbf%7Bk%7Dp%7D%7D%7BV%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where 〈n<sub>kp</sub>〉 is the Bose-Einstein occupancy
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cleft%5Clangle%20n_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cright%5Crangle%20%3D%20%5Cfrac%7B1%7D%7Be%5E%7B%5Cwidetilde%7B%5Comega%7D_%7B%5Cmathbf%7Bk%7Dp%7D%7D-1%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-and ω ̃<sub>kp</sub> is the dimensionless mode frequency ω ̃<sub>kp</sub>= ℏω<sub>kp</sub>/(k<sub>B</sub>T). The total instantaneous heat flux is then the sum of contributions from all modes,
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cmathbf%7BJ%7D%28t%29%20%3D%20%5Csum_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%20%3D%20%5Csum_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cleft%28%20n_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%20-%20%5Cleft%5Clangle%20n_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cright%5Crangle%20%5Cright%29%20%5Cfrac%7B%5Chbar%20%5Comega_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cnu_%7B%5Cmathbf%7Bk%7Dp%7D%7D%7BV%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-where the mean flux from pairs of modes with opposite k has canceled one another so that the net flux only depends on the sum of occupancy excursions from the mean. If the occupancy fluctuations in one mode are uncorrelated with the fluctuations in the other modes then when expanding the product of the sum of modal fluxes, the cross-correlations between modes will be zero simplifying the total correlation function to the sum of autocorrelation functions for each mode individually:
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cleft%5Clangle%20%5Cmathbf%7BJ%7D%28t%29%20%5Cbigotimes%20%5Cmathbf%7BJ%7D%28t&plus;%5Ctau%29%5Cright%5Crangle%20%3D%20%5Csum_%7B%5Cmathbf%7Bk%27%7Dp%7D%5Csum_%7B%5Cmathbf%7Bk%7Dp%7D%5Cleft%5Clangle%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%27%7Dp%27%7D%28t%29%20%5Cbigotimes%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%5Cright%5Crangle%20%3D%20%5Csum_%7B%5Cmathbf%7Bk%7Dp%7D%5Cleft%5Clangle%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%20%5Cbigotimes%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%28t&plus;%5Ctau%29%5Cright%5Crangle." align="center" alt="drawing">
-</p>
-
-<p>
-  
-This, in turn, depends only on the autocorrelation of the occupancy fluctuations 
-</p> 
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cleft%5Clangle%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%20%5Cbigotimes%20%5Cmathbf%7BJ%7D_%7B%5Cmathbf%7Bk%7Dp%7D%28t&plus;%5Ctau%29%5Cright%5Crangle%20%3D%20%5Cleft%20%28%20%5Cfrac%7B%5Chbar%20%5Comega_%7B%5Cmathbf%7Bk%7Dp%7D%7D%7BV%7D%20%5Cright%20%29%5E2%20%5Cmathbf%7B%5Cnu%7D%20%5Cmathbf%7B%5Cnu%7D_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cleft%5Clangle%20%5Cleft%28%20n_%7B%5Cmathbf%7Bk%7Dp%7D%28t%29%20-%20%5Cleft%5Clangle%20n_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cright%5Crangle%20%5Cright%29%20%5Cleft%28%20n_%7B%5Cmathbf%7Bk%7Dp%7D%28t&plus;%5Ctau%29%20-%20%5Cleft%5Clangle%20n_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cright%5Crangle%20%5Cright%29%20%5Cright%5Crangle%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-Where the shorthand notation vv<sub>kp</sub> = (v<sub>kp</sub>⊗v<sub>kp</sub>) has been used for the tensor product of the group velocity. 
-</p>
-
-<p>
-  
-The occupancy n(t) of a phonon mode will be a random stepped function in time as shown in Figure below with phonon mode holding a constant excitation for some duration before anharmonic interactions with other phonon modes lead to scattering and a reset of the mode’s excitation. This function can be expressed as a sum of boxcar functions that represent the occupancy during the interval between successive scattering events 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20n%28t%29%20%3D%20%5Csum_%7Bi%3D1%7D%5E%7B%5Cinfty%7D%20n_i%20%5CPi_%7Bt_i%2C%20t_i&plus;%5Ctheta_i%7D%28t%29%2C" align="center" alt="drawing">
-</p>
-
-<p>
- 
-where Π<sub>(a,b)</sub>(t) is the boxcar function (plotted in blue in the top pane of Figure below) 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5CPi_%7Ba%2Cb%7D%28t%29%20%3D%20%5Cbegin%7Bcases%7D%201%20%26%20%5Ctext%7B%20for%20%7D%20a%20%5Cleq%20t%3C%20b%20%5C%5C%200%20%26%20%5Ctext%7B%20otherwise%20%7D%20%5Cend%7Bcases%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-and n<sub>i</sub> and θ<sub>i</sub> are the size and duration of the i-th occupancy fluctuation, and the fluctuations abut one another so that  θ<sub>i</sub>=t<sub>i+1</sub>-t<sub>i</sub>. 
-</p>
-
-<p>
-  
-If the probability of the i-th occupancy n<sub>i</sub>  and its duration θ<sub>i</sub> are independent from the fluctuations that proceeded it (as in the figure above), then the occupancy is only correlated during the intervals between scattering and so the occupancy correlation function reduces to simply the average of the correlation functions for each excursion with itself
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cleft%5Clangle%20%5Cleft%28%20n%28t%29%20-%20%5Cleft%5Clangle%20n%20%5Cright%5Crangle%20%5Cright%29%20%5Cleft%28%20n%28t&plus;%5Ctau%29%20-%20%5Cleft%5Clangle%20n%20%5Cright%5Crangle%20%5Cright%29%20%5Cright%5Crangle%20%3D%20%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7D%20%5Cint_%7B0%7D%5E%7B%5Cinfty%7D%20d%20%5Ctheta%27%20P_%7B%5Coverline%7B%5Ctheta%7D%7D%28%5Ctheta%27%29%20R_n%28n-%20%5Clangle%20n%20%5Crangle%29%5E2%20A%28%5Ctau%2C%20%5Ctheta%27%29%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where the subscripts have been dropped temporarily for clarity. Here R<sub>n</sub> is the average rate of scattering events that leave the mode with occupancy n, and P<sub>θ ̅</sub>(θ) is the probability that a fluctuation of occupancy n survives for time θ before scattering given that the average duration of fluctuations is θ ̅. The term A(τ,θ) is the autocorrelation function of a single boxcar function
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20A%28%5Ctau%2C%20%5Ctheta%29%20%3D%20%5Cint_%7B0%7D%5E%7B%5Cinfty%7D%20dt%27%20%5CPi_%7Ba%2C%20a&plus;%5Ctheta%7D%28t%27%29%20%5CPi_%7Ba%2C%20a&plus;%5Ctheta%7D%28t%27&plus;%5Ctau%29%20%3D%20%5Ctheta%20%5Cleft%28%201-%20%5Cfrac%7B%5Ctau%7D%7B%5Ctheta%7D%5Cright%29%20H%28%5Ctheta-%5Ctau%29%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-with H(x) is the Heaviside theta function. The integral of the boxcar’s autocorrelation function is 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20C%28%5Ctau%2C%20%5Ctheta%29%20%3D%20%5Cint_%7B0%7D%5E%7B%5Cinfty%7D%20d%5Ctau%27%20A%28%5Ctau%27%2C%20%5Ctheta%29%20%3D%20%5Cleft%28%20%5Ctheta%20%5Ctau%20-%20%5Cfrac%7B%5Ctau%5E2%7D%7B2%7D%5Cright%29%20H%28%5Ctheta-%5Ctau%29&plus;%5Ctheta%5E2%281-H%28%5Ctheta-%5Ctau%29%29." align="center" alt="drawing">
-</p>
-
-<p>
-  
-The upper pane of Figure below shows the boxcar function for a single fluctuation, with the lower pane showing its autocorrelation function and integral. The integrated ACF converges to 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20C%28%5Cinfty%2C%20%5Ctheta%29%20%3D%20%5Cfrac%7B1%7D%7B2%7D%20%5Ctheta%5E2." align="center" alt="drawing">
-</p>
-
-<p>
-  
-If the scattering processes that lead to the occupation fluctuations are random, then occupation times θ are drawn from the Poisson distribution of waiting times
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20P_%7B%5Coverline%7B%5Ctheta%7D%7D%28%5Ctheta%29%20%3D%20%5Cfrac%7B1%7D%7B%5Coverline%7B%5Ctheta%7D%7D%20e%5E%7B-%5Ctheta/%5Coverline%7B%5Ctheta%7D%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-The rate, R<sub>n</sub>, of scattering into occupancy n is related to the thermodynamic probability P<sub>n</sub> of finding the mode in its n-th state of occupancy by
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20R_n%20%3D%20%5Cfrac%7BP_n%7D%7B%5Coverline%7B%5Ctheta%7D%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where P<sub>n</sub> is the probability distribution for the canonical ensemble
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20P_n%20%3D%20e%5E%7B-n%5Cwidetilde%7B%5Comega%7D%7D%20%5Cleft%281%20-%20e%5E%7B-%5Cwidetilde%7B%5Comega%7D%7D%20%5Cright%29." align="center" alt="drawing">
-</p>
-
-<p>
-  
-Using Equations above and performing the integral over lifetimes and summing over n gives:
-</p>
-
-<p>
-  
-Performing the averaging over all possible occupancies gives
-</p>
-  
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cleft%5Clangle%20%5Cleft%28%20n%28t%29%20-%20%5Cleft%5Clangle%20n%20%5Cright%5Crangle%20%5Cright%29%20%5Cleft%28%20n%28t&plus;%5Ctau%29%20-%20%5Cleft%5Clangle%20n%20%5Cright%5Crangle%20%5Cright%29%20%5Cright%5Crangle%20%3D%20%5Cfrac%7B1%7D%7B%5Coverline%7B%5Ctheta%7D%7D%20%5Cfrac%7Be%5E%7B%5Cwidetilde%7B%5Comega%7D%7D%7D%7B%28e%5E%7B%5Cwidetilde%7B%5Comega%7D%7D-1%29%5E2%7D%5Cint_%7B0%7D%5E%7B%5Cinfty%7D%20d%5Ctheta%27A%28%5Ctau%2C%5Ctheta%29e%5E%7B-%5Ctheta%27/%5Coverline%7B%5Ctheta%7D%7D%2C" align="center" alt="drawing">
-</p> 
-
-<p>
-  
-and averaging over all possible fluctuation durations gives 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cleft%5Clangle%20%5Cleft%28%20n%28t%29%20-%20%5Cleft%5Clangle%20n%20%5Cright%5Crangle%20%5Cright%29%20%5Cleft%28%20n%28t&plus;%5Ctau%29%20-%20%5Cleft%5Clangle%20n%20%5Cright%5Crangle%20%5Cright%29%20%5Cright%5Crangle%20%3D%20%5Cfrac%7Be%5E%7B%5Cwidetilde%7B%5Comega%7D%7D%7D%7B%28e%5E%7B%5Cwidetilde%7B%5Comega%7D%7D-1%29%5E2%7D%20e%5E%7B-%5Ctheta%27/%5Coverline%7B%5Ctheta%7D%7D." align="center" alt="drawing">
-</p> 
-
-<p>
-  
-The cumulative thermal conductivity tensor is then
-  </p>
-  
-  <p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cmathbf%7B%5Ckappa%7D%28%5Ctau%29%3D%20%5Cfrac%7BV%7D%7Bk_B%20T%5E2%7D%20%5Csum_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cleft%28%20%5Cfrac%7B%5Chbar%20%5Comega_%7B%5Cmathbf%7Bk%7Dp%7D%7D%7BV%7D%20%5Cright%29%5E2%20%5Cfrac%7Be%5E%7B%5Cwidetilde%7B%5Comega%7D%7D%7D%7B%28e%5E%7B%5Cwidetilde%7B%5Comega%7D%7D-1%29%5E2%7D%20%5Cnu%20%5Cnu_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cint_%7B0%7D%5E%7B%5Ctau%7D%20d%5Ctau%27e%5E%7B-%5Ctau%27/%5Coverline%7B%5Ctheta%7D_%7B%5Cmathbf%7Bk%7Dp%7D%7D%2C" align="center" alt="drawing">
-</p> 
-
-<p>
-  
-which after some mathematical manipulation simplifies to
-</p> 
-
- <p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cmathbf%7B%5Ckappa%7D%28%5Ctau%29%3D%20%5Csum_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cleft%28%20%5Cfrac%7B%5Chbar%20%5Comega_%7B%5Cmathbf%7Bk%7Dp%7D%7D%7BV%7D%20%5Cfrac%7Bd%20%5Clangle%20n_%7B%5Cmathbf%7Bk%7Dp%7D%5Crangle%7D%7BdT%7D%20%5Cright%29%20%5Cnu%20%5Cnu_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Coverline%7B%5Ctheta%7D_%7B%5Cmathbf%7Bk%7Dp%7D%20%5Cleft%28%201%20-%20e%5E%7B-%5Ctau/%5Coverline%7B%5Ctheta%7D_%7B%5Cmathbf%7Bk%7Dp%7D%7D%20%5Cright%29." align="center" alt="drawing">
-</p>
-
-<p>
-  
-The first term in parenthesis is the mode’s volumetric specific heat. If the phonon modes all have the same scattering rate and group velocity and assuming cubic symmetry, the first element of the thermal conductivity tensor reduces to the well-known result from kinetic theory:
-  </p>
-  
-  <p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Ckappa_%7Bxx%7D%28%5Cinfty%29%20%3D%20%5Cfrac%7B1%7D%7B3%7D%20C_v%20%5Coverline%7B%5Cnu%7D_g%20%5Clambda." align="center" alt="drawing">
-</p>
-
-<p>
-  
-where C<sub>v</sub>, v ̅<sub>g</sub> and λ are the systems volumetric specific heat, group velocity, and mean free path.  This result shows that in order to understand the HCACF and the reduction in thermal conductivity we need only consider just the autocorrelation of individual occupancy fluctuation or phonon wavepackets by themselves, and thus provides the formal theoretical footing for the ray tracing model that follows. Before moving on to the ray tracing model, however, we make note of several insights that can be obtained from the analysis above. 
-</p>
-
-<p>
-  
-The correlation function in Equations above decays (and the cumulative conductivity saturates) exponentially over a correlation time equal to the mean phonon scattering time θ ̅, so is all modes have the same lifetime the cumulative thermal conductivity distribution over correlation time τ is
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cfrac%7B%5Ckappa%28%5Ctau%29%7D%7B%5Ckappa_%7B%5Cinfty%7D%7D%20%3D%201%20-%20e%5E%7B-%5Ctau/%5Coverline%7B%5Ctheta%7D%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-This masks the importance for the transport of heat of long-lived occupancy fluctuations in the tail of the Poisson distribution of lifetimes. The contribution that occupancy fluctuations make to the thermal conductivity is proportional to their lifetime squared, and so we can compute the cumulative thermal conductivity distribution over phonon lifetimes as 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cfrac%7B%5Ckappa%28%5Ctheta%29%7D%7B%5Ckappa_%7B%5Cinfty%7D%7D%20%3D%20%5Cfrac%7B%5Cint_%7B0%7D%5E%7B%5Ctheta%7Dd%5Ctheta%27%20%5Ctheta%27%5E2%20P_%7B%5Coverline%7B%5Ctheta%7D%7D%28%5Ctheta%27%29%7D%7B%5Cint_%7B0%7D%5E%7B%5Cinfty%7Dd%5Ctheta%27%20%5Ctheta%27%5E2%20P_%7B%5Coverline%7B%5Ctheta%7D%7D%28%5Ctheta%27%29%7D%20%3D%201-%20%5Cfrac%7B1%7D%7B2%7D%20%5Cleft%28%202%20&plus;%20%5Cfrac%7B%5Ctheta%7D%7B%5Coverline%7B%5Ctheta%7D%7D%20%5Cleft%28%202%20&plus;%20%5Cfrac%7B%5Ctheta%7D%7B%5Coverline%7B%5Ctheta%7D%7D%5Cright%29%20%5Cright%29e%5E%7B-%5Ctheta/%5Coverline%7B%5Ctheta%7D%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-These equations are plotted in figure below where it can be seen that the short-lived fluctuations (small θ) contribute very little to the thermal conductivity while the cumulative conductivity distribution in τ  rises rapidly at small correlation times. This illustrates the conceptual difference between fluctuation duration θ and correlation time τ; the change in κ(τ) at correlation time τ includes contributions from all fluctuations with θ>τ.  It is common in heat transport texts to see plots of the cumulative contribution to thermal conductivity over the distribution of phonon modes’ mean free paths in a crystal κ(λ), and so we take pains here to point out that the κ(θ) distribution in the figure is due to the shot noise in a mode with average scattering rate θ ̅, it is not from a distribution different θ ̅ over different modes. However, the effect of this noise is significant, with a large contribution to the total conductivity coming from a small number of phonons that travel ballistically over distances many times longer than the mean free path before scattering. This point is further emphasized by computing the cumulative conductivity distribution over the fraction ϕ of occupancy fluctuations ranked in ascending order of their longevity,
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cfrac%7B%5Ckappa%28%5Cphi%29%7D%7B%5Ckappa_%7B%5Cinfty%7D%7D%20%3D%20%5Cphi%20-%20%281-%5Cphi%29%20%5Cln%7B%281-%5Cphi%29%7D%5Cleft%28%201%20-%20%5Cfrac%7B1%7D%7B2%7D%20%5Cln%7B%281-%5Cphi%29%7D%5Cright%29%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-as is plotted in Figure below. In fact, more than 50% of the heat transported is carried by just 7% of phonons that survive for more than 2.7 times the average phonon lifetime θ ̅. It can also be seen that 80% of the heat current comes from fewer than 20% of the phonon mode occupancy fluctuations. This matches Pareto’s 80-20 rule that is a signature of Lévy flights, although in this case, the distribution of flight lengths is not fractal (power-law), and so this behavior is not a true Lévy flight. The outsized importance of the long-lived phonons is significant as it implied that ballistic effects for heat transport in nanoscale systems should become significant at system sizes significantly larger than the phonons’ nominal mean free path. This observation also has important ramifications for deterministic simulations of the Boltzmann transport equation (BTE) for phonons, implying that to correctly predict the heat conduction due to phonon transport in nanostructured material, one must smear the intrinsic distribution of average phonon lifetimes by the Poisson distribution — a practice that is often overlooked in frequency-dependent and multi-grey BTE simulation.
-</p>
-
-<p>
-  
-In addition to computing the contribution from different occupancy durations, it is also insightful to consider the cumulative distribution contribution from different occupancy
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cfrac%7B%5Ckappa%28n%29%7D%7B%5Ckappa_%7B%5Cinfty%7D%7D%20%3D%20%5Csum_%7Bn%27%3D0%7D%5E%7Bn%7D%20P_%7Bn%27%7D%28n%27-%5Clangle%20n%20%5Crangle%29%5E2/%5Csum_%7Bn%27%3D0%7D%5E%7B%5Cinfty%7D%20P_%7Bn%27%7D%28n%27-%5Clangle%20n%20%5Crangle%29%5E2%2C" align="center" alt="drawing">
-</p>
-  
-<p>
-  
-as plotted in Figure below with values for ω ̅ of 0.5, 1.0, and 1.5 (which corresponds to average occupancies of 〈n〉 of 0.16, 0.58, and 1.1). It can be seen that because of the (n-〈n〉)<sup>2</sup> dependence on the ACF infrequency multiple phonon excitations of the modes account for a large fraction of the heat carried, even at temperatures where 〈n〉~ 0.5. This suggests that scattering processes involving four or more phonons, although rare, will have a significant impact on the overall thermal conductivity, even at low temperatures.
-</p>
-
-## Monte Carlo Ray Tracing Model of Correlated Scattering 
-
-<p>
-  
-To isolate the effects that arise from correlated scattering we study a simpler model system consisting of a grey population of phonons in which we assume that all phonon modes have the same frequency ω, group velocity v<sub>g</sub>, and mean intrinsic scattering lifetime θ ̅.  The derivation above shows that the HCACF can be constructed by considering each correlated heat carrier event in isolation and then averaging their contribution to the total HCACF. For a wave packet scattered elastically from one mode (with wavevector k and polarization p) into another mode (k'p') by an interface, one must consider the flight of both the incident wavepacket and the scattered wavepacket together as the occupancy fluctuations in kp and k'p' modes are now (anti)correlated. This is true even in the case of diffuse scattering, where the choice of the scattered k' mode is independent of the incident mode, as after scattering the sign of the velocity component perpendicular to the interface is reversed, making heat flux in that direction after scattering anticorrelated with the flux before scattering. As we now have to consider the sequential occupancy of two or more modes, rather than compute the occupancy auto- and cross-correlations of the modes we instead consider the heat current from individual wavepackets of lattice vibration, starting from their birth, and following them as they are scattered elastically through a series of different phonon modes, up until the uncorrelated phonon-phonon scattering event that causes their annihilation. An example of such a trajectory is shown in the figure with the resulting heat flux along x and its autocorrelation function shown in Figure bellow.
-</p>
-
-<p>
-  
-In using this conceptually subtly different approach of following wavepackets rather than occupancy fluctuations, we can apply some of the insights from the derivation above to write the autocorrelation function of the heat current fluctuations along the x direction as the average of the heat flux autocorrelation functions of wavepackets with unit magnitude
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Clangle%20J_x%28t%29J_x%28t&plus;%5Ctau%29%20%3D%20%5Cfrac%7BD%7D%7BV%20%5Coverline%7B%5Ctheta%7D%7D%5Cfrac%7Be%5E%7B%5Cwidetilde%7B%5Comega%7D%7D%7D%7B%28e%5E%7B%5Cwidetilde%7B%5Comega%7D%7D-1%29%5E2%7D%28%5Chbar%20%5Comega%20%5Cnu_g%29%5E2%20%5Clangle%20A_%7Bxx%7D%28%5Ctau%2C%20%5Ctheta%2C%20%5Cmathbf%7Br%7D%2C%20%5Cwidehat%7B%5COmega%7D%29%20%5Crangle%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where D is the density of states (the number of phonon modes per unit volume), and A<sub>xx</sub>(τ,θ,r,Ω ̂ ) is the autocorrelation function of the heat flux along x created by a unit wavepacket that was born at location r, traveled initially along direction Ω ̂, and lived for duration θ, before being annihilation into the phonon bath. The total thermal conductivity reduction can thus be computed as: 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cfrac%7B%5Ckappa%28%5Ctau%29%7D%7B%5Ckappa_%7B%5Cmathrm%7Bbulk%7D%7D%7D%20%3D%20%5Cfrac%7B3%7D%7B%5Coverline%7B%5Ctheta%7D%5E2%7D%20%5Cint_0%5E%7B%5Ctau%7Dd%5Ctau%27%20%5Clangle%20A_%7Bxx%7D%28%5Ctau%27%2C%20%5Ctheta%2C%20%5Cmathbf%7Br%7D%2C%5Cwidehat%7B%5COmega%7D%29%20%5Crangle%20%3D%20%5Cfrac%7B3%7D%7B%5Coverline%7B%5Ctheta%7D%5E2%7D%20%5Clangle%20C_%7Bxx%7D%28%5Ctau%2C%5Ctheta%2C%20%5Cmathbf%7Br%7D%2C%5Cwidehat%7B%5COmega%7D%29%20%5Crangle." align="center" alt="drawing">
-</p>
-
-<p>
-  
-As this population phonons are in a volume that includes physical scattering centers such as pores and inclusions, in addition to averaging over the phonon lifetimes θ, the average 〈A<sub>xx</sub>(τ',θ,r,Ω ̂ )〉 is also taken over the spatial domain r, the phonon modes Ω ̂, and the various possibilities for the reflected wave packet at each correlated scattering events. 
-</p>
-
-<p>
-  
-Rather than perform the average analytically, we average using Monte Carlo sampling — tracing the trajectory of wavepackets as they collide with pores and are scattered off into new directions. In this scheme we took the average HCACF from 20,000 randomly sampled wavepacket trajectories; each beginning from a randomly selected starting point, with random initial direction, and with a lifetime drawn randomly from the Poisson distribution. The single wavepacket HCACFs in the x, y, and z directions were computed numerically out to a correlation time of 20 times the mean scattering time θ ̅ to prevent truncation of contributions from long-lived phonons in the tails of the Poisson distribution. This averaging was sufficient to reduce the uncertainty in the computed values of κ<sub>bulk</sub> to < 3%. The details of how the correlated scattering from pores was modeled are described in the next section.
-</p>
-
-## Pore Scattering Models
-
-<p>
-  
-The HCACF from the MD simulations of material containing cylindrical pores shows a single pronounced region of anticorrelation. The correlation time at which the HCACF is most negative changes with the distance d between the ranks of pores but is characterized by single effective velocity v<sub>dip</sub> which is found to be 0.6 of the averaged acoustic phonon velocity. Finally, the anti-correlation effect can be very large, with the final thermal conductivity of the material containing pores κ<sub>∞</sub> being as little as 20% of the peak cumulative thermal conductivity, κ<sub>peak</sub>. This implies that the motion of phonons after scattering, on average, undoes 80% of the heat conduction by the phonons before they were scattered from the pores. With the ray tracing model, we aim to understand what factors in the scattering of phonons from pores affect these three factors: single vs multiple anticorrelation, v<sub>dip</sub>, and κ<sub>peak</sub>/κ<sub>∞</sub>.  For this, we consider the effect on the HCACF from four phenomenological models of phonon scattering from scattering centers separated by distance d in the material. Two geometries of scattering centers are considered: an array of parallel permeable planer walls, and a series of palisades of cylindrical pores. For each geometry we examined the effect of both specular and diffuse phonon scattering by the obstacles, giving us four scattering models in total. The two geometries have a single geometric degree of freedom α that is related to the probability that phonons are not scattered when they encounter the wall/palisade. 
-</p>
-
-### Diffuse and specular wall scattering models  
-
-<p>
-  
-We represent the pores in MD simulation as a series of parallel planer interfaces perpendicular to the x-axis. The spacing, L<sub>p</sub>, between planes is described in terms of the Knudsen number Kn=(v<sub>g</sub> θ ̅)/L<sub>p</sub>. When a phonon encounters an interface there is a finite probability 1-α that it will pass through with its trajectory unaltered, otherwise, the phonon is reflected. For the specular model, reflection involves only flipping the direction of the x-component of the velocity. In the diffuse model, a new random directory is chosen in the half-space perpendicular to the reflection plane, so that the x-component of the velocity of the scattered phonon has the opposite sign from the incident phonon.  Simulations were performed sweeping α from 0 to 1 and log⁡(Kn) from -1 to 1. Although we refer to this model as the interface model, it is a reasonable representation of scattering from rectangular pores.
-
-### Diffuse and specular palisade scattering models 
-
-<p>
-  
-With the palisade model we aim to more closely mimic the pore geometry simulate in the MD simulations. We assume that the material contains rows of cylindrical pores, each with radius r and aligned with their axis parallel to the y-direction. The pores are arrayed in the z-direction with spacing L to form a palisade fence. The geometry of the palisade is parameterized the parameter α=2r/L which is the scattering probability for phonons that meeting the palisade head-on. In general, the probability that phonons are scattered by the pores rather than passing between them is a function of incidence angle, χ, of the phonon trajectory in the x-z plane with the x-axis. The transmission probability depends on the gap between cylinders that is visible to the phonons as they travel towards the palisade, given by
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20T%28%5Cchi%29%20%3D%201%20-%20%5Cfrac%7B%5Calpha%7D%7B%7C%5Ccos%20%5Cchi%7C%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-Here tan⁡χ=v<sub>z</sub>/v<sub>x</sub>. The probability of transmission drops to zero at grazing angles of incidence where the shadow of the cylinder one another. Rather than models the location of cylinders explicitly we consider the probability that an incident phonon strikes a cylinder at a position with normal vector at an angle of β relative to the phonon direction. This probability is given by P(β)=cos⁡β/(sin⁡(β<sub>max</sub>)-sin⁡(β<sub>min</sub>)), where β<sub>min</sub> and β<sub>max</sub> are the limits to the possible incident angles that a phonon could strike the surface of a cylinder. If there is no shadowing β<sub>min</sub>=-π/2, and β<sub>max</sub>=π/2. Shadowing occurs at angles when T(χ)<0, and in these cases: 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cbeta_%7Bmin%7D%20%3D%20%5Cbegin%7Bcases%7D%20%5Carcsin%20%5Cleft%28%201-%5Cfrac%7B2%20%5Ccos%20%5Cchi%7D%7B%5Calpha%7D%20%5Cright%20%29%20%26%20%5Ctext%7B%20for%7D%20%5Ccos%20%5Cchi%20%5Csin%20%5Cchi%20%3E%200%5C%5C%20-%5Cfrac%7B%5Cpi%7D%7B2%7D%26%20%5Ctext%7B%20otherwise%20%7D%20%5Cend%7Bcases%7D%2C" align="center" alt="drawing">
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cbeta_%7Bmax%7D%20%3D%20%5Cbegin%7Bcases%7D%20-%5Carcsin%20%5Cleft%28%201-%5Cfrac%7B2%20%5Ccos%20%5Cchi%7D%7B%5Calpha%7D%20%5Cright%20%29%20%26%20%5Ctext%7B%20for%7D%20%5Ccos%20%5Cchi%20%5Csin%20%5Cchi%20%3C%200%5C%5C%20%5Cfrac%7B%5Cpi%7D%7B2%7D%26%20%5Ctext%7B%20otherwise%20%7D%20%5Cend%7Bcases%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-For the specular scattering model, when a phonon’s x position lies on a palisade a pseudorandom number generator is used to decide if the phonon passed through the barrier unscattered or if it struck on of the pillars. If scattering occurs the incidence of a random incidence angle is selected from P(β) and the phonon is set on a new trajectory with a new angle 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Cchi%27%20%3D%20%5Cchi&plus;%5Cpi-2%5Cbeta." align="center" alt="drawing">
-</p>
-
-<p>
-  
-Note that this mean-field model of scattering does not resolve the physical size of the pores and the possibility of multiple scattering between neighboring cylinders within a palisade is not considered. 
-</p>
-
-<p>
-  
-The model for diffuse scattering from cylindrical pores uses the same procedure to stochastically select the normal at the point on the surface of the cylinder that the phonon strikes (this has an angle χ'=χ+π-β).  A new random direction is then selected for the phonon in the half-space defined by this normal vector. 
-</p>
-
-<p align="center">
-<img src="figs/ray_tracing.png" align="center" alt="drawing" width="700px"> 
-</p>
-
-### Diffuse emission law
-
-"A new random direction in the half-space" does not say how that direction is distributed. The diffuse models take the law as an argument, `emission`:
-
-- `"uniform"` (default): uniform over the solid angle.
-- `"cosine"`: Lambert's law, which keeps an isotropic phonon gas isotropic at a diffuse wall.
-
-`util.ray_tracing` follows one phonon along a time grid. `util.phonon_ensemble.simulate_ensemble` runs the same four models for many phonons at once, and `util.scattering_limits` holds the analytic limits both are tested against.
-
-# EFFECTIVE THERMAL CONDUCTIVITY IN MATERIALS CONTAINING NANOSCALE POROSITY
-
-## Descriptor
-
-<p>
-
-The effective thermal conductivity materials containing nanoscale pores is given by
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Ckappa_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Cint_0%5E%7B%5Cinfty%7D%20%5Cmathbb%7BK%7D%28%5CLambda%29%20S%28%5CLambda%2CL_c%29%20d%5CLambda%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where S(Λ) is the phonon suppression function describing the scattering events at the interface of the pores for the phonon with mean free path of Λ and K(Λ) is the mean free path dependent thermal conductivity of the bulk material. In diffusive regime, for gray phonons, S(Λ→0,L_c )≈(1-ϕ)/(1+ϕ), which is in agreement with Maxwell-Garnett prediction, while in ballistic regime, S(Λ→ ∞,L<sub>c</sub> )≈L<sub>c</sub><sup>-1</sup>. We remark that for a given porosity of ϕ, the specific heat and group velocity of the porous materials change as C(ϕ) = (1-ϕ) C<sub>bulk</sub> and ν(ϕ)=1/(1-ϕ) ν_bulk, and thereby the 1-ϕ term in C(ϕ) and 1/(1-ϕ) term in ν(ϕ) are canceled out in kinetic theory expression of thermal conductivity (κ≈1/3 CνΛ), leaving Λ the only parameter that S(Λ,L<sub>c</sub>) relies on.
-</p>
-
-<p>
-  
-Let's integrate by parts
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Ckappa_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Ckappa_%7B%5Cmathrm%7Bbulk%7D%7D%20%5Cleft%5B%20S%28%5Cinfty%29%20-%20%5Cint_0%5E%7B%5Cinfty%7D%20%5Calpha%28%5CLambda%29%20g%28%5CLambda%29%20d%5CLambda%20%5Cright%5D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-where the normalized cumulative thermal conductivity, α(Λ), is defined as
-  
- </p>
- 
- <p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Calpha%28%5CLambda%29%20%3D%20%5Cfrac%7B1%7D%7B%5Ckappa_%7B%5Cmathrm%7Bbulk%7D%7D%7D%5Cint_0%5E%7B%5CLambda%7D%20%5Cmathbb%7BK%7D%28%5Clambda%29%20d%5Clambda%2C" align="center" alt="drawing">
-</p>
-
-<p>
-
-and
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20g%28%5CLambda%29%20%3D%20%5Cfrac%7B%5Cpartial%20S%28%5CLambda%2CL_c%29%7D%7B%5Cpartial%20%5CLambda%7D." align="center" alt="drawing">
-</p>
-
-<p>
-
-We note that
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S%28%5Cinfty%29%20%3D%20S%280%29%20&plus;%20%5Cint_0%5E%7B%5Cinfty%7D%20g%28%5CLambda%29%20d%5CLambda%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-therefore, we will have
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Ckappa_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Ckappa_%7B%5Cmathrm%7Bbulk%7D%7D%20%5Cleft%5B%20S%280%29%20&plus;%20%5Cint_0%5E%7B%5Cinfty%7D%20g%28%5CLambda%29%5Cleft%281%20-%20%5Calpha%28%5CLambda%29%20%5Cright%29%20d%5CLambda%20%5Cright%5D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-The cumulative thermal conductivity is often approximated by a logistic function in logarithmic abscissa as
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Calpha%28%5CLambda%29%20%3D%20%5Cfrac%7B1%7D%7B1&plus;%5Cfrac%7B%5CLambda_o%7D%7B%5CLambda%7D%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-Here Λ<sub>o</sub> is a uniparameter used to fit the logistic function to the cumulative thermal conductivity. We use following form for the suppression function
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S%28%5CLambda%29%20%3D%20%5Cfrac%7BS%280%29%7D%7B1&plus;%5Cfrac%7B%5CLambda%7D%7BL_c%7D%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-where L<sub>c</sub> is the mean distance phonons travel before being scattered by pores. In derivation of this equation, it is assumed that phonon-pore scattering happens independent from the phonon-phonon scattering and therefor Λ<sub>p</sub><sup>-1</sup> = Λ<sub>o</sub>+L<sub>c</sub><sup>-1</sup>. Here, S(0) is normalized diffusive thermal conductivity as S(0)=κ<sub>fourier</sub>/κ<sub>bulk</sub>. Thereby, we will have
-  
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Ckappa_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Ckappa_%7B%5Cmathrm%7Bbulk%7D%7D%20S%280%29%20%5Cleft%5B1%20-%20%5CLambda_o%20L_c%20%5Cint_0%5E%7B%5Cinfty%7D%20%5Cfrac%7B1%7D%7B%5Cleft%28%5CLambda%20&plus;%20%5CLambda_o%5Cright%29%20%5Cleft%28%5CLambda%20&plus;%20L_c%5Cright%29%5E2%20%7D%20d%5CLambda%20%5Cright%5D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-which leads to 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Ckappa_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Ckappa_%7B%5Cmathrm%7Bbulk%7D%7D%20S%280%29%20%5CXi%28Kn%29%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where Ξ(Kn)=(1+Kn(Ln(Kn)-1))/(Kn-1)<sup>2</sup>. In this equation, Kn=Λ<sub>o</sub>/L<sub>c</sub> is the Knudsen number. This equation relates the effective thermal conductivity of porous materials and Knudsen number of Kn to bulk lattice thermal conductivity. Note that in diffusive regime where Kn << 1, this equation simplify to the diffusive heat conduction equation through κ<sub>bulk</sub>S(0)=κ<sub>fourier</sub>. In the remaining of this section, we describe the best descriptors for L<sub>c</sub> and S(0). 
-</p>
-
-## Descriptor for Lc
-
-<p>
-  
-The L<sub>c</sub> shows the average interval for a free-flying phonon to collide with a boundary. Minnich and Chen defined L<sub>c</sub> as
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20L_c%20%3D%20%5Cfrac%7B1%7D%7B%5Cmbox%7BNumber%20density%20of%20collisions%7D%20%5Ctimes%20%5Cmbox%7BArea%20of%20collision%7D%7D%5C%20." align="center" alt="drawing">
-</p>
-
-<p>
-  
-For cylindrical pores, equation this equation leads to
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20L_c%20%3D%20%5Cfrac%7B1%7D%7B%5Csqrt%7B%5Cfrac%7B4%5Cphi%7D%7B%5Cpi%7D%7D%7DL_p%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-where L<sub>p</sub> is the distance between the pores. In the limit of high porosity, the mean free path of the phonons colliding with pores is expected to tend to zero, thereby Machrafi and Lebon proposed
-
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20L_c%20%3D%20%5Cfrac%7B1-%5Cphi%7D%7B%5Csqrt%7B%5Cfrac%7B4%5Cphi%7D%7B%5Cpi%7D%7D%7DL_p%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-that differs from equation above by a factor of 1-ϕ in the numerator. Liu and Huang proposed 
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20L_c%20%3D%20%281-%5Cphi%29%5Clambda_i&plus;%5Cphi%5Clambda_%7Bii%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-in which, λ<sub>i</sub> is the geometric average of phonon’s flying distance per number of collisions with the pores - proposed by Minnich in equation - and the inter-pore distance, and λ<sub>ii</sub> is the hydraulic diameter of the pore. For the aligned cylindrical pores, the inter-pore distance is L<sub>p</sub>-2r, where r is the radius of the pore, λ<sub>i</sub> = √ (L<sub>p</sub><sup>2</sup>)/2r(L<sub>p</sub>-2r) = L<sub>p</sub> √(1/√(ϕ/π)-1), and λ<sub>ii</sub> = 2r = 2L<sub>p</sub> √(ϕ/π). We refer to their original paper for the complete list of equations for L<sub>c</sub> in materials containing pores with different shapes. 
-</p>
-
-## Descriptor for S(0)
-
-<p>
-  
-The term S(Λ→0,L<sub>c</sub> ) is a dimensionless figure shows the effect of pores on thermal conductivity in the diffusive regime (note that in this definition we neglect ballistic effects). In this manuscript, we briefly describe three models of S(0) and refer to literature for other available expressions.
-</p>
-
-<p>
-  
-The Maxwell-Garnett's model is simply
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S%280%29%20%3D%20%5Cfrac%7B1-%5Cphi%7D%7B1&plus;%5Cphi%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-This is the value obtained by diffusive heat conduction using Fourier’s law. Similar equation can be derived by performing angular average of the polar suppression for gray phonons.
-</p>
-
-<p>
-  
-The Maxwell-Eucken's model is
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S%280%29%20%3D%20%5Cfrac%7B2-2%5Cphi%7D%7B2&plus;%5Cphi%7D." align="center" alt="drawing">
-</p>
-
-<p>
-We remark that, Nan's equation for multiphase structures reduced to the same equation for the porous materials. 
-</p>
-
-<p>
-  
-For cylindrical pore extended along **k** direction in Cartesian coordinates, the Rayleigh's model gives
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S_k%280%29%20%3D%20%281-%5Cphi%29%2C" align="center" alt="drawing">
-</p>
-
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S_i%280%29%20%3D%20S_j%280%29%20%5Capprox%201-%5Cfrac%7B2%5Cphi%7D%7B1&plus;%5Cphi&plus;0.3%5Cphi%5E4&plus;...%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-and, thereby, the effective suppression function for cubic crystal structures, is S(0)=1/3 ∑S<sub>i</sub>(0) ≈ 3-ϕ-4ϕ/(1+ϕ+0.3ϕ<sup>4</sup>). Note that the Maxwell-Eucken's and Rayleigh's models give quite similar value for S(0). 
-</p>
-
-<p>
-  
-Using these equations, we will have
-</p>
- 
- <p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Ckappa_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Cfrac%7B1-%5Cphi%7D%7B1&plus;%5Cphi%7D%20%5Ckappa_%7B%5Cmathrm%7Bbulk%7D%7D%5CXi%28Kn%29." align="center" alt="drawing">
-</p>
-
-<p>
-  
-Similar equations can be used for structures with extended cubic and discrete spherical pores but with different L<sub>c</sub> terms of 1/√ϕ L<sub>p</sub> and 4/3 L<sub>p</sub> ∛(3/(4πϕ^2), respectively. Finally, we remark that for prism pores with equilateral triangle base, a better approximation for S(0) and L<sub>c</sub> are -4.37ϕ<sup>3</sup>+3.47ϕ<sup>2</sup>-2.67ϕ+1$ and √(ϕ√3)L<sub>p</sub>, respectively.
-</p>
-
-## Model Prediction
-
-<p>
-  
-The cumulative thermal conductivity and suppression function for GaAs at 300 K are plotted in figures bellow. The blue line is mean free path thermal conductivity computed from first principles in *AlmaBTE*. The red line shows the logistic function fitted to cumulative thermal conductivity computed using DFT. Therefore, when the feature size in GaAs-based porous materials is less than roughly 183 nm, the phonon-pore scattering dominates over the anharmonic scattering. The logistic curve predicts Λ<sub>0</sub> = 183 nm. At the same temperature, the model prediction for Λ<sub>0</sub> in AlAs, InP, Ge is Λ<sub>0</sub> = 236 nm, Λ<sub>0</sub> = 803 nm, and Λ<sub>0</sub> = 296 nm, respectively. The blue curve second pane shows the suppression function computed from BTE simulation using *OpenBTE*. The green plot shows the logistic curve fitted to blue curve assuming that the suppression function converges to Maxwell-Garnett’s diffusive model when Λ→0. The curve predicts L<sub>c</sub> = 1.25 μm.  The red line shows the model prediction for the suppression function. This model predicts L<sub>c</sub> = 0.89 μm, slightly underestimating the feature size. We remark that, the model predictions of Machrafi and Liu  estimate L<sub>c</sub> = 0.66 μm and L<sub>c</sub> = 0.67 μm, respectively. In overall, the model prediction for cumulative thermal conductivity and the line-of-sight is in good agreement with first principles' prediction.
-</p>
-
-<p align="center">
-<img src="figs/GaAs_300K.png" align="center" alt="drawing" width="700px"> 
-</p>
-<p align="center">
-<img src="figs/S.png" align="center" alt="drawing" width="700px"> 
-</p>
-  
-<p>
-  
-Figures bellow show the model and BTE predictions of lattice thermal conductivity for Si, GaAs, InAs, and Sn at 300 K for different pore-pore spacing of L<sub>p</sub> but fixed porosity of 0.25 and 0.55, respectively. The model prediction is marked with open circle while BTE simulation is marked with open triangle. The model prediction is in excellent agreement with BTE prediction for pore-pore spacing as short as 10 nm up up to macro-level spacing and for porosity up to  ~0.6. For highly porous structures, the model slightly overestimates the thermal conductivity. 
-
-
-
-<p align="center">
-<img src="figs/p025.png" align="center" alt="drawing" width="700px"> 
-</p>
-
-<p align="center">
-<img src="figs/p055.png" align="center" alt="drawing" width="700px"> 
-</p>
-
-Figure bellow shows the variation of thermal conductivity normalized with the bulk thermal conductivity with temperature for InP with 0.15 and 0.40 porosity plotted in blue and red, respectively. The pore spacing is fixed at L<sub>p</sub> = 500 nm. The model prediction is marked with open circle and BTE prediction is marked with triangle. The figure suggests the accuracy of the model for a wide range of temperature.
-</p>
-
-<p align="center">
-<img src="figs/InP.png" align="center" alt="drawing" width="700px"> 
-</p>
-
-
-<p>
-  
-In the following section, we use our model to predict the effect of porosity on thermoelectric (TE) performance of dielectrics. The energy performance of TE materials at a given temperature, T, is quantified by the dimensionless figure of merit, ZT = σS<sup>2</sup>/(κ<sub>e</sub> + κ<sub>l</sub>)T. Here, σ, S, κ<sub>e</sub> and κ<sub>l</sub> are electrical conductivity, thermopower, electrical thermal conductivity and lattice thermal conductivity, respectively. In dielectric TEs, electrical thermal conductivity is negligible and therefore we neglect κ<sub>e</sub> term in ZT. We remark that, in general, the charge carrier's (electron or hole) mean free path is much shorter than phonon mean free path so that in most cases, charge carrier transport is diffusive for pore-pore spacing much shorter than the spacing in which phonons start behave diffusively. In a recent work, we have developed a fast algorithm to compute electron-pore scattering rate from solving Fermi's golden rule. The model shows how careful tuning the carrier concentration can mitigate the effect of nanoscale pores on electrical conductivity through enhancing thermopower via selective electron energy filtering. Here, we consider two cases: discrete spherical pores and extended cylindrical pores, we also limit our study to diffusive regime (Kn≤1). We *emphasize* that the effective medium theory does not account for interface effects such as filtering effect and therefore the proposed model for TE ZT should be used by caution. In case of spherical pores, the effective medium theory formula for the electrical conductivity is
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Csigma_%7B%5Cmathrm%7Beff%7D%7D%20%3D%20%5Cleft%28%20%5Cfrac%7B2-3%5Cphi%7D%7B2%7D%5Cright%29%5Csigma_%7B%5Cmathrm%7Bbulk%7D%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-We use following equation for thermopower
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S_%7B%5Cmathrm%7Beff%7D%7D%20%3D%20%5Cleft%28%20%5Cfrac%7B2%7D%7B2-3%5Cphi%7D%5Cright%29%5Cfrac%7B%5Ckappa_%7B%5Cmathrm%7Beff%7D%7D%7D%7B%5Ckappa_%7B%5Cmathrm%7Bbulk%7D%7D%7DS_%7B%5Cmathrm%7Bbulk%7D%7D%2C" align="center" alt="drawing">
-</p>
-
-<p>
-  
-This equation is valid when the phase grains are spherical without preferred orientations and arranged in a symmetrical fashion.  Using the model prediction for κ<sub>eff</sub>, we will have
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Cfrac%7B2%281-%5Cphi%29%7D%7B2-3%5Cphi%5E2-%5Cphi%7D%20S_%7B%5Cmathrm%7Bbulk%7D%7D%20%5CXi%28Kn%29." align="center" alt="drawing">
-</p>
-
-<p>
-  
-This equation relates thermopower in dielectrics containing spherical pores to bulk thermopower. We can derive the equation for ZT<sub>eff</sub> in this class of porous materials by substituting equations abouve in ZT formula as
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20ZT_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Cfrac%7B2%281-%5Cphi%29%7D%7B2-3%5Cphi%5E2-%5Cphi%7D%20ZT_%7B%5Cmathrm%7Bbulk%7D%7D%20%5CXi%28Kn%29." align="center" alt="drawing">
-</p>
-
-<p>
-  
-We remark that this equation is *only* valid materials with spherical pores (L<sub>c</sub> = 4/3 L<sub>p</sub> ∛3/(4πϕ^2)) in diffusive regime where Kn << 1. In case of extended cylindrical pores, the rate of electron scattering is dramatically less than discrete due to the limited number of states that are available to accept scattered electrons. Therefore changes in the electrical conductivity of dielectrics containing extended cylindrical pore is due to changes in volume-averaged electron density as
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20%5Csigma_%7B%5Cmathrm%7Beff%7D%7D%20%3D%20%5Cleft%28%201%20-%20%5Cphi%20%5Cright%29%5Csigma_%7B%5Cmathrm%7Bbulk%7D%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-The density of state exists in both denominator and numerator of thermopower so that the effect of volume averaging is canceled out. This is in agreement with Webman-Jortner-Cohen (WJC) model for the thermopower
-
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20S_%7B%5Cmathrm%7Beff%7D%7D%20%3D%20S_%7B%5Cmathrm%7Bbulk%7D%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-Finally, the TE ZT for materials containing extended cylindrical pores will be
-</p>
-
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20ZT_%7B%5Cmathrm%7Beff%7D%7D%28L_c%29%20%3D%20%5Cfrac%7B1&plus;%5Cphi%7D%7B%5CXi%28Kn%29%7D%20ZT_%7B%5Cmathrm%7Bbulk%7D%7D." align="center" alt="drawing">
-</p>
-
-<p>
-  
-It is notable that, in general, the electron filtering effect in extended pores is negligible and therefore equation above does not suffer from the erroneous in previous equation and can be used for a wider range of Knudsen number.  
-</p>
-
-
-<p>
-  
-The variation of ZT<sub>eff</sub>/ZT<sub>ibulk</sub> with porosity and Knudsen number for discrete spherical pore and extended cylinder are shown in figures bellow, respectively. The model predicts that spherical pores detriment ZT for Kn≈1 while for Kn<1 it predicts enhancement in ZT. We *reemphasize* that the energy filtering effect is neglected in derivation of equation for S which by no means acceptable when Kn→1; However the model predicts improvement in ZT in all range of Kn with the largest enhancement in Knudsen regime for TEs with extended cylindrical pores - note that there is no filtering effect in materials with extended pore. 
-</p>
-
-<p align="center">
-<img src="figs/ZT_sp.png" align="center" alt="drawing" width="700px"> 
-</p>
+The modules are imported from the package `util`. The wavepacket simulations also need [LAMMPS](https://www.lammps.org) with the MANYBODY package; `pip install lammps mpich` is enough.
 
-<p align="center">
-<img src="figs/ZT_cy.png" align="center" alt="drawing" width="700px"> 
-</p>
-  
-# PHONON WAVEPACKET ANALYSIS
+## Quick start
 
-## Model Development
+**Conductivity between rows of pores.** Rows of cylindrical pores, 120 nm apart, block 80 % of the line of sight. Phonons travel at 6 nm/ps and live for 50 ps on average.
 
-<p>
-  
-A phonon wavepacket is described as a localized wave function with well-defined position and momentum of constructive superposition of phonon in the vicinity of the localization eigenstate and destructive superposition away from the region of localization, formed by linear superposition of plane waves with different wavevectors and eigenmodes. The Gaussian phonon wavepacket in reciprocal space defines as
-</p>
+```python
+from util.hcacf_analysis import find_dip
+from util.phonon_ensemble import simulate_ensemble
 
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20u_%7Bl%20j%20%5Cmu%20%5Cgamma%7D%20%3D%20%5Csum_q%20A_o%20%5Cleft%28%20%5Cfrac%7B1%7D%7B%5Csigma%20%5Csqrt%7B2%5Cpi%7D%7D%20%5Cright%29%5E2%20e%5E%7B%5Cleft%28%20%5Cfrac%7Bq-q_o%7D%7B%5Csigma%20%5Csqrt%7B2%7D%7D%5Cright%29%5E2%7D%20%5Cepsilon_%7Bj%20%5Cmu%7D%20e%5E%20%7B-i%5Cleft%28r_l%20q&plus;%5Comega_%5Cgamma%20t%20%5Cright%29%7D." align="center" alt="drawing">
-</p>
+v_g, tau_mean, d = 6.0, 50.0, 120.0  # nm/ps, ps, nm: Kn = v_g*tau_mean/d = 2.5
+result = simulate_ensemble("DiffCyli", v_g, tau_mean, d, alpha=0.8, rng=1)
 
-<p>
-  
-Here, u<sub>ljζγ</sub> is the displacement of j<sup>th</sup> atom in l<sup>th</sup> unitcell along ζ<sup>th</sup> direction (x, y or z) of γ<sup>th</sup> mode. A<sub>o</sub> is an amplitude tuned to desired phononic temperature for each wavevector of k<sub>o</sub>, σ shows phonon uncertainty width in momentum space, ϵ<sub>jζ</sub> is j<sup>th</sup> phonon eigenmode along ζ, r<sub>l</sub> is pointing vector to l<sup>th</sup> lattice point, ω<sub>γ</sub> is the γ<sup>th</sup> mode of frequency for each wavevector and t is the time.
-</p>
+kappa_bulk = v_g**2*tau_mean/3
+print("kappa/kappa_bulk along x, y, z:", result.kappa/kappa_bulk)      # 0.093, 0.68, 0.51
+print("standard errors:               ", result.kappa_se/kappa_bulk)   # 0.001, 0.02, 0.01
+print("time and depth of the dip:     ", find_dip(result.time, result.acf, result.acf_se))
+```
 
-<p>
-  
-The sum over q is performed for all wave vectors in the first Brillouin zone that are commensurate with the compute cell. The phonon wave packet simulations are centered at wave vectors q<sub>o</sub> nm<sup>-1</sup> along the 〈 1 0 0 〉 crystal direction for both the longitudinal and transverse acoustic modes γ. Large simulation cells is needed to precisely model the wave packets with very fine uncertainty in momentum space(σ). The initial position of the atoms in the MD simulation is computed using Equation above and the initial velocity is computed from the derivative of u<sub>ljζγ</sub> with respect to time (v<sub>ljζγ</sub> = d/dt u<sub>ljζγ</sub>). The system is initially at 0 K and the wave packets are added with A<sub>o</sub> for each wave packet tuned so that it raises the temperature of the system by a few Kelvin, rather than adding one phonon, ℏω, of energy. The reason for this is that, in the system sizes modeled, ℏω for wave packets near the Brillouin zone center is too small to be resolved above the numerical noise, while a single ℏω would raise the system temperature by hundreds of Kelvin for wave packets near the Brillouin zone edge. Performing the wave packet simulations at lower energy help keep phonon thermalization at bay, such that the acoustic frequencies selected for the packets don’t easily decay into other modes/ frequencies due to anharmonicity.
-</p>
+`result.kappa` is the conductivity divided by the volumetric heat capacity, in nm²/ps here. Any consistent set of units works.
 
-<p align="center">
-<img src="figs/KE-04.png" align="center" alt="drawing" width="700px"> 
-</p>
+**Dispersion of silicon** from the hessian that comes with Example 1:
 
-<p align="center">
-<img src="figs/KE-08.png" align="center" alt="drawing" width="700px"> 
-</p>
+```python
+import numpy as np
+from util.dynam import acoustic_phonon
 
-<p align="center">
-<img src="figs/Transmission_si_ge.png" align="center" alt="drawing" width="700px"> 
-</p>
+data = "examples/Ex1-Phonon-Wavepacket/Datafiles/"
+omega, vectors, q = acoustic_phonon(data + "Si-hessian-mass-weighted-hessian.d", data + "data.Si-unwrapped",
+                                    num_atoms=54, num_atoms_unit_cell=2, central_unit_cell=14,
+                                    lattice_parameter=5.432, skip_lines=9)
+speed = np.gradient(omega, q[2], axis=1)*1e-10  # rad/s times angstrom -> m/s
+print("speeds at q = 0.93 1/nm (two transverse, longitudinal):", speed[:, 80])  # 5400, 5400, 7800 m/s
+```
 
-<p align="center">
-<img src="figs/Transmission_si_sic.png" align="center" alt="drawing" width="700px"> 
-</p>
+**Transmission across an interface** with the acoustic mismatch model:
 
-## Atomistic Decomposition of Partitioning Ratio
+```python
+import numpy as np
+from util.mismatch_models import acoustic_mismatch
 
-<p>
-The importance of the interfacial atoms can be shown by the degree of participation in different phonon modes using participation ratio (PR). AAtomistic decomposition of partitioning ratio (APR) shows the contribution of each atom to the lattice dynamics for a given frequency. These parameters are described as
-</p>  
-  
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20PR%28%5Comega_i%29%20%3D%20%5Cfrac%7B%5Cleft%28%20%5Csum_%7Bn%7D%5Cfrac%7Be_n%5Ei%5E2%7D%7BM_n%7D%5Cright%29%5E2%7D%7BN%5Csum_%7Bn%7D%5Cfrac%7Be_n%5Ei%5E4%7D%7BM_n%5E2%7D%7D" align="center" alt="drawing">
-</p>
+speed, density = np.array([8433.0, 5400.0]), np.array([2329.0, 5323.0])  # m/s and kg/m^3
+result = acoustic_mismatch(speed, density)
+print(result["angle_independent_transmission_coeff"])  # 0.856
+```
 
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20APR%28%5Comega_i%29%20%3D%20%5Cfrac%7B%5Cfrac%7Be_n%5Ei%5E2%7D%7BM_n%7D%7D%7B%5Cleft%28N%5Csum_%7Bn%7D%5Cfrac%7Be_n%5Ei%5E4%7D%7BM_n%5E2%7D%20%5Cright%20%29%5E%5Cfrac%7B1%7D%7B2%7D%7D" align="center" alt="drawing">
-</p>
+## Ray tracing
 
-<p>
-Here we proposed local partition ration (LPR) as the sum of APR for the atoms at a local neighborhood of atoms.
-</p>
+In molecular dynamics (MD) simulations of silicon with closely spaced pores, the heat current becomes *anticorrelated*: heat that has moved forward comes back [[1](#references), [2](#references)]. The shape of the HCACF alone does not tell which kind of scattering causes this. The ray tracing model answers the reverse question: given a scattering rule at the pores, what does the HCACF look like?
 
+The model does not impose a temperature gradient. It follows phonons in a system at equilibrium from birth to annihilation, builds the HCACF from their flux, and gets the conductivity from the Green-Kubo relation, as an equilibrium MD simulation does. Equation numbers below refer to the arXiv version of [[2](#references)], unless they say otherwise.
 
-<p align="center">
-<img src="https://latex.codecogs.com/png.latex?%5Cdpi%7B300%7D%20%5Ctiny%20LPR%28%5Comega_i%29%20%3D%20%5Csum_%7Bn%7DAPR_n%28%5Comega_i%29" align="center" alt="drawing">
-</p>
+### Heat current fluctuations in a bulk crystal
 
-<p>
-The local partition ration of (a) Si/Ge and (b) Si/SiC are plotted in figure (4). The interfacial modes and local characteristic of phonons in Si/SiC interface is distinguishable in this figure. On the contrary, atoms at the interface of Si/Ge behaves similar to atoms far from the interface.
-</p>
+**Green-Kubo.** The thermal conductivity tensor is the time integral of the HCACF (Eq. 4):
 
+```math
+\boldsymbol{\kappa} = \frac{V}{k_B T^2}\int_0^\infty d\tau\,\langle \mathbf{J}(t)\otimes\mathbf{J}(t+\tau)\rangle
+```
 
-<p align="center">
-<img src="figs/PR_ge.png" align="center" alt="drawing" width="700px"> 
-</p>
+Here $`\mathbf{J}`$ is the heat flux in the volume $`V`$ at temperature $`T`$. Three times must be kept apart: the clock time $`t`$, the correlation time $`\tau`$, and the lifetime $`\theta`$ of one phonon, whose mean is $`\bar\theta`$.
 
-<p align="center">
-<img src="figs/PR_sic.png" align="center" alt="drawing" width="700px"> 
-</p>
+**Sum over modes.** A mode with wave vector $`\mathbf{k}`$, polarization $`p`$, angular frequency $`\omega`$ and group velocity $`\mathbf{v}`$ carries heat in proportion to its occupancy $`n(t)`$. The mean fluxes of opposite wave vectors cancel, so only the deviations from the mean count (Eq. 5):
 
-# CITATION
+```math
+\mathbf{J}(t) = \sum_{\mathbf{k}p}\left(n_{\mathbf{k}p}(t)-\langle n_{\mathbf{k}p}\rangle\right)\frac{\hbar\omega_{\mathbf{k}p}\mathbf{v}_{\mathbf{k}p}}{V},
+\qquad
+\langle n_{\mathbf{k}p}\rangle = \frac{1}{e^{\tilde\omega_{\mathbf{k}p}}-1},
+\qquad
+\tilde\omega_{\mathbf{k}p} = \frac{\hbar\omega_{\mathbf{k}p}}{k_B T}
+```
 
+If the fluctuations of different modes are independent, the cross terms vanish and the HCACF is a sum of the autocorrelations of single modes (Eq. 6):
 
+```math
+\langle \mathbf{J}(t)\otimes\mathbf{J}(t+\tau)\rangle = \sum_{\mathbf{k}p}\left(\frac{\hbar\omega_{\mathbf{k}p}}{V}\right)^2 \mathbf{v}_{\mathbf{k}p}\otimes\mathbf{v}_{\mathbf{k}p}\,\left\langle\left(n_{\mathbf{k}p}(t)-\langle n_{\mathbf{k}p}\rangle\right)\left(n_{\mathbf{k}p}(t+\tau)-\langle n_{\mathbf{k}p}\rangle\right)\right\rangle
+```
 
+**One fluctuation.** The occupancy is a random step function (panel a below). It keeps a value for a time $`\theta`$, until anharmonic scattering resets it. One such step is a boxcar of duration $`\theta`$ (panel b), with this autocorrelation and running integral (panel c; Eqs. 26 to 28):
 
-[1] S. A. Hosseini; A. Davies; I. Dickey; N. Neophytou; P. A. Greaney; L. de Sousa Oliveira. Super-suppression of Long Phonon Mean-Free-Paths in Nano-engineered Si due to Heat Current Anticorrelations, Materials Today Physics, 2022, Volume 27, 2022, 100719, ISSN 2542-5293. https://doi.org/10.1016/j.mtphys.2022.100719.
+```math
+A(\tau,\theta) = (\theta-\tau)\,H(\theta-\tau),
+\qquad
+C(\tau,\theta) = \int_0^\tau d\tau' A(\tau',\theta) =
+\begin{cases} \theta\tau-\tau^2/2 & \tau<\theta \\ \theta^2/2 & \tau\ge\theta \end{cases}
+```
 
-[2] L. de Sousa Oliveira; S. A. Hosseini; P. A. Greaney; N. Neophytou. Heat Current Anticorrelation Effects Leading to Thermal Conductivity Reduction in Nanoporous Si. Physical Review B, 2020, 102(20), 205405. https://journals.aps.org/prb/abstract/10.1103/PhysRevB.102.205405.
+$`H`$ is the Heaviside step function. The contribution to the conductivity therefore grows with the *square* of the lifetime.
 
-[3] P. A. Greaney; S. A. Hosseini; L. de Sousa Oliveira; A. Davies; N. Neophytou. Super-Suppression of Long-Wavelength Phonons in Constricted Nanoporous Geometries. Nanomaterials 2024, 14, 795. https://doi.org/10.3390/nano14090795.
+**Average over fluctuations.** The occupancies follow the canonical distribution, and random scattering at a constant rate gives exponentially distributed lifetimes (Eqs. 7 and 29):
 
+```math
+P_n = e^{-n\tilde\omega}\left(1-e^{-\tilde\omega}\right),
+\qquad
+P_{\bar\theta}(\theta) = \frac{1}{\bar\theta}\,e^{-\theta/\bar\theta}
+```
 
+The average over both (Eqs. 25, 32 and 33) is
 
+```math
+\left\langle\left(n(t)-\langle n\rangle\right)\left(n(t+\tau)-\langle n\rangle\right)\right\rangle
+= \sum_{n=0}^{\infty}\frac{P_n}{\bar\theta}\left(n-\langle n\rangle\right)^2\int_0^\infty d\theta\,P_{\bar\theta}(\theta)\,A(\tau,\theta)
+= \frac{e^{\tilde\omega}}{\left(e^{\tilde\omega}-1\right)^2}\,e^{-\tau/\bar\theta}
+```
 
+and the conductivity accumulated up to the correlation time $`\tau`$ follows (Eq. 8):
 
+```math
+\boldsymbol{\kappa}(\tau) = \sum_{\mathbf{k}p}\left(\frac{\hbar\omega_{\mathbf{k}p}}{V}\frac{d\langle n_{\mathbf{k}p}\rangle}{dT}\right)\mathbf{v}_{\mathbf{k}p}\otimes\mathbf{v}_{\mathbf{k}p}\,\bar\theta_{\mathbf{k}p}\left(1-e^{-\tau/\bar\theta_{\mathbf{k}p}}\right)
+```
 
+The first bracket is the volumetric heat capacity of the mode. With one group velocity and one lifetime for all modes, and cubic symmetry, this is the kinetic theory result (Eq. 9), with the mean free path $`\lambda=v_g\bar\theta`$:
 
+```math
+\kappa_{xx}(\infty) = \tfrac{1}{3}\,C_v\,v_g\,\lambda
+```
 
+**Who carries the heat.** Three cumulative distributions answer this for phonons that all have the same mean lifetime. Over the correlation time (Eq. 10), over the lifetime (Eq. 11), and over the fraction $`f`$ of fluctuations, ranked from the shortest to the longest (Eq. 12):
+
+```math
+\frac{\kappa(\tau)}{\kappa_\infty} = 1-e^{-\tau/\bar\theta}
+```
+
+```math
+\frac{\kappa(\theta)}{\kappa_\infty} = \frac{\int_0^\theta d\theta'\,\theta'^2 P_{\bar\theta}(\theta')}{\int_0^\infty d\theta'\,\theta'^2 P_{\bar\theta}(\theta')} = 1-\frac{1}{2}\left[2+\frac{\theta}{\bar\theta}\left(2+\frac{\theta}{\bar\theta}\right)\right]e^{-\theta/\bar\theta}
+```
+
+```math
+\frac{\kappa(f)}{\kappa_\infty} = f+(1-f)\ln(1-f)\left[1-\tfrac{1}{2}\ln(1-f)\right]
+```
+
+![Fluctuations of one mode and the cumulative conductivity distributions](figs/fluctuations.png)
+
+*(a) Random occupancy of a mode. (b, c) One fluctuation, its autocorrelation and the integral of it. (d) Cumulative conductivity over correlation time and over lifetime. (e) Cumulative conductivity over the fraction of fluctuations. (f) Cumulative conductivity over the occupancy.*
+
+- Short-lived fluctuations contribute very little, although $`\kappa(\tau)`$ rises fast: every fluctuation with $`\theta\gt \tau`$ contributes at the correlation time $`\tau`$ (panel d).
+- The longest-lived 7 % of the phonons, which survive for more than about 2.7 mean lifetimes, carry half of the heat. The longest-lived 20 % carry 78 % (panel e).
+- So phonons that fly much farther than the mean free path matter, and pores spaced more widely than the mean free path still affect the conductivity. A deterministic Boltzmann transport calculation has to include this spread of lifetimes around each mean.
+- The same average can be split by occupancy (panel f):
+
+```math
+\frac{\kappa(n)}{\kappa_\infty} = \frac{\sum_{n'=0}^{n}P_{n'}\left(n'-\langle n\rangle\right)^2}{\sum_{n'=0}^{\infty}P_{n'}\left(n'-\langle n\rangle\right)^2}
+```
+
+  At $`\tilde\omega=1`$ the mean occupancy is only 0.58, yet occupancies of two and more account for 72 % of the conductivity.
+
+### Correlated scattering
+
+A pore scatters a phonon elastically from one mode into another. The flux before and after the event is then correlated, and the modes can no longer be treated one by one. Instead, the model follows the *energy packet* from its birth, through all elastic collisions, to the phonon-phonon scattering event that annihilates it. Even a diffuse collision reverses the velocity component normal to the surface, so it also produces anticorrelation.
+
+For a gray population with $`D`$ modes per unit volume, the HCACF along x is an average over unit packets (Eq. 13):
+
+```math
+\langle J_x(t)J_x(t+\tau)\rangle = \frac{D}{V\bar\theta}\,\frac{e^{\tilde\omega}}{\left(e^{\tilde\omega}-1\right)^2}\left(\hbar\omega v_g\right)^2\left\langle A_{xx}(\tau,\theta,\mathbf{r},\hat\Omega)\right\rangle
+```
+
+and the conductivity relative to the bulk is (Eq. 14)
+
+```math
+\frac{\kappa(\tau)}{\kappa_\mathrm{bulk}} = \frac{3}{\bar\theta^2}\int_0^\tau d\tau'\left\langle A_{xx}(\tau',\theta,\mathbf{r},\hat\Omega)\right\rangle = \frac{3}{\bar\theta^2}\left\langle C_{xx}(\tau,\theta,\mathbf{r},\hat\Omega)\right\rangle
+```
+
+$`A_{xx}`$ is the autocorrelation of $`v_x(t)/v_g`$ of one packet, born at $`\mathbf{r}`$ in the direction $`\hat\Omega`$ with lifetime $`\theta`$. The average also runs over the possible outcomes of every collision. The code takes it by Monte Carlo sampling, with 20,000 packets by default.
+
+![Path of one phonon between walls, its flux and its autocorrelation](figs/trajectory.png)
+
+*One phonon between specular walls at Kn = 2.5. Each reflection reverses its flux, which makes its autocorrelation negative and undoes part of the integral.*
+
+The integral over all correlation times is half the squared displacement $`\Delta x`$ between birth and annihilation. `simulate_ensemble` uses this for the final conductivity, which therefore has no time-step error:
+
+```math
+\frac{\kappa_x}{\kappa_\mathrm{bulk}} = \frac{3}{2}\,\frac{\langle\Delta x^2\rangle}{\left(v_g\bar\theta\right)^2}
+```
+
+### Pore scattering models
+
+Rows of scatterers lie normal to x at a distance $`d`$. Two numbers describe the geometry: the Knudsen number and the blocked fraction $`\alpha`$.
+
+```math
+\mathrm{Kn} = \frac{v_g\bar\theta}{d}
+```
+
+| `mode` | Row of scatterers | Meaning of $`\alpha`$ | After a collision |
+| --- | --- | --- | --- |
+| `SpecWall` | Permeable plane | Probability of reflection | $`v_x`$ changes sign |
+| `DiffWall` | Permeable plane | Probability of reflection | New random direction on the side the phonon came from |
+| `SpecCyli` | Palisade of cylindrical pores along y | Pore diameter over pore spacing, $`2r/L`$ | Mirror reflection at the point of impact |
+| `DiffCyli` | Palisade of cylindrical pores along y | Pore diameter over pore spacing, $`2r/L`$ | New random direction about the normal at the point of impact |
+
+**Palisades.** Let $`\chi`$ be the angle of the path to the x axis in the x-z plane, $`\tan\chi=v_z/v_x`$. The gaps that such a phonon sees let it pass with the probability (Eq. 36)
+
+```math
+T(\chi) = 1-\frac{\alpha}{|\cos\chi|}
+```
+
+At grazing angles $`T(\chi)\lt 0`$: the cylinders shadow each other and nothing passes. A phonon that is not transmitted strikes a cylinder at an angle $`\beta`$ to the surface normal, drawn from
+
+```math
+P(\beta) = \frac{\cos\beta}{\sin\beta_\mathrm{max}-\sin\beta_\mathrm{min}}
+```
+
+Without shadowing, $`\beta_\mathrm{min}=-\pi/2`$ and $`\beta_\mathrm{max}=\pi/2`$. With shadowing (Eqs. 37 and 38, written with $`|\cos\chi|`$ so that they also hold for phonons that move towards −x):
+
+```math
+\beta_\mathrm{min} = \begin{cases}\arcsin\left(1-\dfrac{2|\cos\chi|}{\alpha}\right) & \cos\chi\sin\chi>0 \\ -\dfrac{\pi}{2} & \text{otherwise}\end{cases}
+\qquad
+\beta_\mathrm{max} = \begin{cases}-\arcsin\left(1-\dfrac{2|\cos\chi|}{\alpha}\right) & \cos\chi\sin\chi<0 \\ \dfrac{\pi}{2} & \text{otherwise}\end{cases}
+```
+
+A specular cylinder turns the path to a new angle and leaves $`v_y`$ unchanged (Eq. 39):
+
+```math
+\chi' = \chi+\pi-2\beta
+```
+
+A diffuse cylinder has its surface normal at the angle $`\chi+\pi-\beta`$ in the x-z plane. The phonon leaves in a random three-dimensional direction about that normal, so $`v_y`$ changes too.
+
+**Emission law of diffuse surfaces.** "A random direction in the half-space" does not fix how the directions are distributed. The argument `emission` selects the law, in terms of the cosine $`\mu_n`$ to the surface normal:
+
+```math
+p_\mathrm{uniform}(\mu_n) = 1,
+\qquad
+p_\mathrm{cosine}(\mu_n) = 2\mu_n
+```
+
+- `"uniform"` (default) is uniform over the solid angle.
+- `"cosine"` is Lambert's law. It keeps an isotropic phonon gas isotropic at a diffuse wall; the uniform law does not.
+
+![Transmission of a palisade, angle of incidence and emission laws](figs/emission.png)
+
+*(a) Transmission of a palisade. (b) Density of the angle of incidence, without and with shadowing. (c) The two emission laws: sampled by the code (bars) and exact (lines).*
+
+**Limits of the palisade models.** They are mean-field models: the position of the pores along z is not resolved, and a second collision with a neighboring pore of the same row is neglected.
+
+### Anticorrelated heat current
+
+The [figure at the top](#interfacephononstoolkit) shows the four models at Kn = 2.5 with the uniform emission law, relative to the bulk value $`A_\mathrm{bulk}(0)`$. At $`\alpha=1`$ (20,000 phonons, ± one standard error):
+
+| Model | Depth of the dip | Time of the dip $`\tau/\bar\theta`$ | $`\kappa_x/\kappa_\mathrm{bulk}`$ |
+| --- | --- | --- | --- |
+| Specular wall | −0.392 ± 0.008 | 0.46 | 0.0322 ± 0.0003 |
+| Diffuse wall | −0.157 ± 0.003 | 0.53 | 0.0349 ± 0.0003 |
+| Specular palisade | −0.133 ± 0.003 | 0.53 | 0.0646 ± 0.0009 |
+| Diffuse palisade | −0.107 ± 0.003 | 0.54 | 0.0635 ± 0.0009 |
+
+Only the specular wall rings, with several dips one after the other. In the other models a phonon forgets its direction after about two collisions, and a single dip is left. MD simulations of porous silicon also show a single dip [[2](#references)]. There, the loss after the peak of the cumulative conductivity reaches about 80 % when the necks between pores are narrow [[1](#references)].
+
+The HCACF of the specular wall is known exactly. This and the next formula were derived for the tests of this toolkit and are not in the papers. A phonon with direction cosine $`\mu`$ crosses $`u=\mu\,\mathrm{Kn}\,\tau/\bar\theta`$ wall spacings in the time $`\tau`$, and each wall multiplies its mean velocity by $`1-2\alpha`$:
+
+```math
+\frac{A_{xx}(\tau)}{A_\mathrm{bulk}(0)} = 3\,e^{-\tau/\bar\theta}\int_0^1 d\mu\,\mu^2\,(1-2\alpha)^{\lfloor u\rfloor}\left[1-2\alpha\left(u-\lfloor u\rfloor\right)\right]
+```
+
+### Thermal conductivity
+
+The integral of that HCACF gives the conductivity across specular walls:
+
+```math
+\frac{\kappa_x}{\kappa_\mathrm{bulk}} = 3\int_0^1 d\mu\,\mu^2\left[1-\frac{2\alpha\,\mu\,\mathrm{Kn}\left(1-e^{-1/(\mu\,\mathrm{Kn})}\right)}{1-(1-2\alpha)\,e^{-1/(\mu\,\mathrm{Kn})}}\right]
+\;\xrightarrow{\;\mathrm{Kn}\to\infty\;}\;
+\frac{3}{4\,\mathrm{Kn}}\left(\frac{1}{\alpha}-1\right)
+```
+
+`util.scattering_limits` has these results, the exact conductivity of diffuse walls for both emission laws, and the palisades in the dilute limit $`\alpha\to0`$.
+
+![Conductivity against the Knudsen number](figs/conductivity.png)
+
+*Conductivity at α = 0.5, across (top) and along (bottom) the scatterers. Points: Monte Carlo, 20,000 phonons each, with standard errors that are mostly smaller than the markers. Lines: exact.*
+
+- Specular scatterers leave the transport along y unchanged. Diffuse ones reduce it.
+- For walls, diffuse scattering suppresses $`\kappa_x`$ more than specular scattering only with the uniform emission law. With the cosine law the two nearly coincide.
+
+### Super-suppression of the mean free path
+
+A phonon that starts at a random place between two rows travels, on average, this far along x before a row stops it (Eq. 2):
+
+```math
+\Lambda_\mathrm{eff} = \sum_{n=0}^{\infty} d\left(\tfrac{1}{2}+n\right)(1-\alpha)^n\alpha = d\left(\frac{1}{\alpha}-\frac{1}{2}\right)
+```
+
+If the scattering is uncorrelated, this distance is also the mean free path that limits the conductivity. If the phonon is sent back, it undoes part of its own transport, and the effective length is shorter than the geometry suggests (Eq. 3):
+
+```math
+\Lambda_\mathrm{eff} = \sum_{n=0}^{\infty} d\,n\,(1-\alpha)^n\alpha = d\left(\frac{1}{\alpha}-1\right)
+```
+
+This is *super-suppression*. The scattering strength $`C=d/\Lambda_\mathrm{eff}`$ measures it, through Matthiessen's rule for phonons with the mean free path $`\lambda`$ (Eq. 1):
+
+```math
+\frac{1}{\kappa(\lambda)} = \frac{1}{\kappa_\mathrm{bulk}(\lambda)}\left(1+\lambda\,\frac{C}{d}\right)
+```
+
+![Exact and sampled autocorrelation, and the scattering strength](figs/super_suppression.png)
+
+*(a) HCACF between specular walls: the ray tracing agrees with the exact result. (b) Inverse scattering strength at Kn = 10 from `scattering_strength`. All four models lie below the uncorrelated line.*
+
+The dotted line, $`\tfrac{3}{4}(1/\alpha-1)`$, is the large-Kn limit of the specular wall from the previous section.
+
+The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analysis`. Suppression functions for a full phonon spectrum in constricted geometries are discussed in [[3](#references)]; the toolkit does not compute them yet.
+
+## Phonon wavepackets
+
+A wavepacket is a group of plane waves of one phonon branch that is localized in space. Sent at an interface in an MD simulation, it shows directly how much energy is transmitted and reflected at one wave vector.
+
+### Modes from the hessian
+
+The input is the mass-weighted hessian of a small supercell, $`H=\partial F/\partial x/m`$ in 1/s². Example 1 has the LAMMPS scripts that compute it. The dynamical matrix is a sum over the unit cells $`l`$ at the lattice points $`\mathbf{r}_l`$:
+
+```math
+D(\mathbf{q}) = \sum_l H_{l0}\,e^{-i\mathbf{q}\cdot\mathbf{r}_l},
+\qquad
+-D(\mathbf{q})\,\mathbf{e}_\gamma(\mathbf{q}) = \omega_\gamma^2(\mathbf{q})\,\mathbf{e}_\gamma(\mathbf{q})
+```
+
+`acoustic_phonon` separates the three acoustic branches $`\gamma`$ by polarization: 0 and 1 are transverse, 2 is longitudinal. `vibrational_density_state` returns the density of states in modes per rad/s, with a Gaussian of width $`\varepsilon`$ (`eps_o`) for each of the $`3N`$ modes:
+
+```math
+g(\omega) = \sum_{i=1}^{3N}\frac{1}{\varepsilon\sqrt{\pi}}\,e^{-(\omega-\omega_i)^2/\varepsilon^2}
+```
+
+### Gaussian wavepacket
+
+The displacement of atom $`j`$ in cell $`l`$ along the direction $`\mu`$ is
+
+```math
+u_{lj\mu\gamma}(t) = \mathrm{Re}\sum_q \frac{A_o}{\sigma\sqrt{2\pi}}\,\exp\left[-\left(\frac{q-q_o}{\sigma\sqrt{2}}\right)^2\right]\epsilon_{j\mu}(q)\,e^{i\left(\mathbf{q}\cdot\mathbf{r}_l-\omega_\gamma(q)t\right)}
+```
+
+with the central wave vector $`q_o`$, the width $`\sigma`$ in reciprocal space and the amplitude $`A_o`$. The initial velocities are the time derivative, $`v_{lj\mu\gamma}=du_{lj\mu\gamma}/dt`$. This is Eq. 2 of [[1](#references)] with two signs changed: the Gaussian decays away from $`q_o`$, and the packet travels towards $`+q`$.
+
+- With `box_length`, the sum runs over the wave vectors that fit the periodic box, $`q=2\pi n/L_\mathrm{box}`$.
+- The crystal is at 0 K at the start. The amplitude is chosen so that the packet raises its temperature by about 5 K. One quantum $`\hbar\omega`$ would be lost in numerical noise near the zone center and would heat the crystal by hundreds of kelvin near the zone edge [[1](#references)].
+- All atoms of the unit cell must have the same mass.
+
+![Dispersion of Si and a wavepacket at two times](figs/silicon_packet.png)
+
+*(a) Acoustic branches of Si along [001] from the hessian of Example 1 (Tersoff potential). The gray band marks the packet. (b) A longitudinal packet with q = 0.925 nm⁻¹ and σ = 0.05 nm⁻¹ from the equation above. Its center moves 78.0 nm in 10 ps, which is the group velocity of 7.80 nm/ps from panel (a).*
+
+### A wavepacket at a Si/Ge interface
+
+Example 1 relaxes a Si/Ge structure, starts the packet in the silicon half and lets LAMMPS propagate it:
+
+![Kinetic energy of the layers against time](figs/kinetic_energy.png)
+
+*Kinetic energy of the atoms in layers along z, from `run.sh 2` (6,400 atoms, 40 ps). The packet reaches the interface at 111 nm after about 7 ps. Most of it continues into Ge, more slowly. A weak reflected part returns through Si.*
+
+Between 12 and 18 ps, 92 to 93 % of the kinetic energy is in the Ge half. Two limits apply. The box is periodic, so the reflected part enters the Ge half from the far side after about 20 ps, and the transmitted part has to be read before that. And the silicon is strained to fit germanium, while the hessian is that of unstrained silicon.
+
+### Transmission spectra
+
+One run for each wave vector gives the spectral transmission coefficient.
+
+| Si/Ge | Si/SiC |
+| --- | --- |
+| ![Transmission of the Si/Ge interface](figs/Transmission_si_ge.png) | ![Transmission of the Si/SiC interface](figs/Transmission_si_sic.png) |
+
+*Transmission coefficient (circles, right axis) and phonon dispersion (dash-dotted, left axis). These are earlier results. They have not been recomputed with the present code, and the repository does not have the scripts that made them.*
+
+### Participation ratio
+
+The participation ratio tells how many atoms take part in a mode. For mode $`i`$ with the eigenvector components $`\mathbf{e}_n^i`$ of atom $`n`$ and the masses $`M_n`$, in a system of $`N`$ atoms:
+
+```math
+\mathrm{PR}(\omega_i) = \frac{\left(\sum_n |\mathbf{e}_n^i|^2/M_n\right)^2}{N\sum_n |\mathbf{e}_n^i|^4/M_n^2}
+```
+
+It is 1 if all atoms move with the same amplitude and $`1/N`$ if only one atom moves. The share of each atom is the atomic participation ratio, and its sum over a neighborhood $`\mathcal{N}`$ is the local participation ratio:
+
+```math
+\mathrm{APR}_n(\omega_i) = \frac{|\mathbf{e}_n^i|^2/M_n}{\left(N\sum_m |\mathbf{e}_m^i|^4/M_m^2\right)^{1/2}},
+\qquad
+\mathrm{PR}(\omega_i) = \left(\sum_n \mathrm{APR}_n(\omega_i)\right)^2,
+\qquad
+\mathrm{LPR}(\omega_i) = \sum_{n\in\mathcal{N}}\mathrm{APR}_n(\omega_i)
+```
+
+| Si/Ge | Si/SiC |
+| --- | --- |
+| ![Local participation ratio of Si/Ge](figs/PR_ge.png) | ![Local participation ratio of Si/SiC](figs/PR_sic.png) |
+
+*Local participation ratio against frequency and position across the interface. The Si/SiC interface has modes of its own, localized around it. At the Si/Ge interface the atoms behave like those far from it. These are earlier results too, and `util` has no function for the participation ratio yet.*
+
+## Interface mismatch models
+
+Both models give the probability $`t_{ij}`$ that a phonon passes from material $`i`$ to material $`j`$. They stand for two extremes: a perfectly smooth interface, and one that scatters so strongly that the phonon forgets where it came from.
+
+**Acoustic mismatch** (`acoustic_mismatch`). Phonons refract like sound waves. With the impedance $`Z=\rho v`$ and the cosine $`\mu`$ of the angle to the interface normal (Eq. A48 of [[4](#references)]):
+
+```math
+t_{ij}(\mu_i) = \frac{4Z_iZ_j\,\mu_i\mu_j}{\left(Z_i\mu_i+Z_j\mu_j\right)^2},
+\qquad
+\mu_j = \sqrt{1-\left(\frac{v_j}{v_i}\right)^2\left(1-\mu_i^2\right)}
+```
+
+If $`v_j\gt v_i`$, nothing passes beyond the critical angle, $`\mu_i\lt \mu_c=\sqrt{1-(v_i/v_j)^2}`$. The mean over the incident hemisphere is weighted by the incident heat flux, which is proportional to $`\mu_i`$ (Eqs. 1 and 3 of [[5](#references)]):
+
+```math
+\langle t_{ij}\rangle = \int_0^1 2\mu_i\,t_{ij}(\mu_i)\,d\mu_i
+```
+
+**Diffuse mismatch** (`diffuse_mismatch`). The transmission depends only on the states available on each side. With the density of states per unit volume $`D(\omega)`$ from two hessians and one speed of sound per material (Eq. 4 of [[4](#references)]):
+
+```math
+t_{ij}(\omega) = \frac{v_jD_j(\omega)}{v_iD_i(\omega)+v_jD_j(\omega)}
+```
+
+In the Debye limit $`D\propto\omega^2/v^3`$, and this becomes $`t_{ij}=1/\left[1+(v_j/v_i)^2\right]`$.
+
+**Detailed balance.** At equilibrium the two directions must carry the same heat flux:
+
+```math
+\frac{\langle t_{ij}\rangle}{v_i^2} = \frac{\langle t_{ji}\rangle}{v_j^2}\ \text{(acoustic)},
+\qquad
+v_iD_i\,t_{ij} = v_jD_j\,t_{ji}\ \text{(diffuse)}
+```
+
+The tests check both, and that the diffuse model gives ½ for identical materials while the acoustic model gives 1.
+
+![Transmission of the mismatch models](figs/mismatch.png)
+
+*(a) Acoustic transmission against the angle of incidence, with speeds of 8433 and 5400 m/s and densities of 2329 and 5323 kg/m³, close to those of Si and Ge. The means are 0.856 from Si to Ge and 0.351 back. (b) Mean transmission against the ratio of the speeds of sound: acoustic model for equal densities, and diffuse model in the Debye limit.*
+
+```python
+from util.mismatch_models import diffuse_mismatch
+
+hessian = "examples/Ex1-Phonon-Wavepacket/Datafiles/Si-hessian-mass-weighted-hessian.d"
+volume = 27*5.432**3/4  # 27 primitive cells [angstrom^3]
+pairs = diffuse_mismatch([hessian, hessian], speed_of_sound=[8433.0, 8433.0], eps_o=[3e12, 3e12],
+                         num_qpoints=[20000, 20000], frq_sampling=5, volume=[volume, volume])
+print(pairs)  # (omega [rad/s], transmission): 0.5 at every frequency for identical materials
+```
+
+Limits: one speed of sound per material, no conversion between polarizations in the acoustic model, and no meaning of the diffuse result near zero frequency, where a finite box has no acoustic modes.
+
+## Examples
+
+| Folder | What it does |
+| --- | --- |
+| [`Ex1-Phonon-Wavepacket`](examples/Ex1-Phonon-Wavepacket) | From the Si hessian to a wavepacket at a Si/Ge interface and its kinetic energy map. `./run.sh 2` takes about 10 minutes, the full 160,000 atoms about 4 hours on one core. Needs LAMMPS. |
+| [`Ex2-Ray-Tracing`](examples/Ex2-Ray-Tracing) | Steps single phonons along a time grid and compares two ways to compute the autocorrelation. |
+| [`Ex3-Google-Colab-Ray-Tracing`](examples/Ex3-Google-Colab-Ray-Tracing) | Notebooks with pore-resolved, three-dimensional ray tracing. The parallel one reads and writes files in Google Drive. |
+| [`Ex4-Scattering-Models`](examples/Ex4-Scattering-Models) | Sweeps the four scattering models over α and Kn, as in Figs. 5 to 7 of [[2](#references)]. |
+
+The [user guide](examples/README.md) describes the steps.
+
+## Repository layout
+
+```text
+├── examples/            Example scripts, input files and notebooks
+├── figs/                Figures of this page, and make_figures.py that draws them
+├── manual/              PDF manual (2021). It describes an earlier version of the code
+├── src/util/
+│   ├── phonon_ensemble.py        Ray tracing of many phonons at once, exact flight times
+│   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
+│   ├── scattering_limits.py      Exact and limiting results for the scattering models
+│   ├── hcacf_analysis.py         Dip, scattering strength and power law of an HCACF
+│   ├── autocorrelation_func.py   Autocorrelation, direct and by Fourier transform
+│   ├── dynam.py                  Modes, density of states and wavepackets
+│   ├── lammps_io.py              LAMMPS dumps, hessian and data files
+│   ├── mismatch_models.py        Acoustic and diffuse mismatch models
+│   ├── effective_medium.py       Earlier porous-medium formulas, see below
+│   └── generate_figs.py          Plotting helpers of Example 2
+└── tests/
+```
+
+For the effective conductivity of porous materials, use [Universal-Effective-Medium-Theory](https://github.com/ariahosseini/Universal-Effective-Medium-Theory).
+
+## Tests and figures
+
+```bash
+pip install -e ".[dev]"
+pytest                                  # compares with analytic limits, runs the code on this page
+ruff check .
+python figs/make_figures.py             # draws the figures again, a few minutes on 4 cores
+python figs/make_figures.py mismatch    # only one of them
+```
+
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1. The transmission and participation ratio figures are not drawn by the script.
+
+## References
+
+If you use the toolkit, please cite the papers on the method, [1] to [3].
+
+1. L. de Sousa Oliveira, S. A. Hosseini, A. Greaney, N. Neophytou. *Heat current anticorrelation effects leading to thermal conductivity reduction in nanoporous Si.* Physical Review B **102**, 205405 (2020). [doi:10.1103/PhysRevB.102.205405](https://doi.org/10.1103/PhysRevB.102.205405), [arXiv:2011.03404](https://arxiv.org/abs/2011.03404)
+2. S. A. Hosseini, A. Davies, I. Dickey, N. Neophytou, P. A. Greaney, L. de Sousa Oliveira. *Super-suppression of long phonon mean-free-paths in nano-engineered Si due to heat current anticorrelations.* Materials Today Physics **27**, 100719 (2022). [doi:10.1016/j.mtphys.2022.100719](https://doi.org/10.1016/j.mtphys.2022.100719), [arXiv:2110.11566](https://arxiv.org/abs/2110.11566)
+3. P. A. Greaney, S. A. Hosseini, L. de Sousa Oliveira, A. Davies, N. Neophytou. *Super-suppression of long-wavelength phonons in constricted nanoporous geometries.* Nanomaterials **14**, 795 (2024). [doi:10.3390/nano14090795](https://doi.org/10.3390/nano14090795)
+4. Q. Song, G. Chen. *Evaluation of diffuse mismatch model for phonon scattering at disordered interfaces.* [arXiv:2106.04745](https://arxiv.org/abs/2106.04745)
+5. C. Monachon, L. Weber, C. Dames. *Thermal boundary conductance: a materials science perspective.* Annual Review of Materials Research **46** (2016)
