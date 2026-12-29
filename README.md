@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, and Gaussian wavepackets with positions and velocities for LAMMPS | `dynam`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
@@ -23,6 +23,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
   - [Anticorrelated heat current](#anticorrelated-heat-current)
   - [Thermal conductivity](#thermal-conductivity)
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
+  - [Phonon spectrum](#phonon-spectrum)
 - [Phonon wavepackets](#phonon-wavepackets)
   - [Modes from the hessian](#modes-from-the-hessian)
   - [Gaussian wavepacket](#gaussian-wavepacket)
@@ -343,7 +344,38 @@ This is *super-suppression*. The scattering strength $`C=d/\Lambda_\mathrm{eff}`
 
 The dotted line, $`\tfrac{3}{4}(1/\alpha-1)`$, is the large-Kn limit of the specular wall from the previous section.
 
-The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analysis`. Suppression functions for a full phonon spectrum in constricted geometries are discussed in [[3](#references)]; the toolkit does not compute them yet.
+The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analysis`. The next section applies the suppression to a full phonon spectrum.
+
+### Phonon spectrum
+
+Everything above is for a gray gas, in which all phonons have one speed and one mean lifetime. In a real crystal the mean free paths span several orders of magnitude. The multi-gray model of [[3](#references)] treats each mode $`i`$ as a gray gas of its own, with the heat capacity $`C_i`$, the speed $`v_i`$ and the mean lifetime $`\bar\theta_i`$. The result for a gray gas depends only on its Knudsen number, so the ray tracing runs once per Knudsen number, and each mode is looked up in that table:
+
+```math
+\kappa_x = \frac{1}{3}\sum_i C_i v_i^2\bar\theta_i\,S(\mathrm{Kn}_i),
+\qquad
+\mathrm{Kn}_i = \frac{v_i\bar\theta_i}{d}
+```
+
+$`S=\kappa_x/\kappa_\mathrm{bulk}`$ is the suppression of a gray gas. The HCACF of the spectrum follows in the same way, from Eq. 9 of [[3](#references)].
+
+```python
+import numpy as np
+from util.phonon_spectrum import PhononSpectrum, multigray_acf, multigray_conductivity, suppression_table
+
+# Two modes with made-up values, only to show the call: J/(m^3 K), m/s, s
+spectrum = PhononSpectrum(heat_capacity=[1.0e6, 0.2e6], speed=[5000.0, 8000.0], lifetime=[5e-12, 100e-12])
+table = suppression_table("DiffCyli", alpha=0.8, kn=[0.1, 0.3, 1, 3, 10], num_phonons=2000, rng=1)
+kappa, kappa_se = multigray_conductivity(spectrum, table, spacing=120e-9)
+print(spectrum.kappa.sum(), kappa, kappa_se)  # bulk, between the pores, standard error [W/(m K)]
+time = np.linspace(0, 50e-12, 101)
+acf, acf_se = multigray_acf(spectrum, table, 120e-9, time)
+```
+
+- `load_phono3py("kappa-m111111.hdf5", 300)` reads a spectrum that [phono3py](https://phonopy.github.io/phono3py/) computed. It needs `pip install ".[phono3py]"`, which installs only `h5py`. Any other source works through `PhononSpectrum`.
+- The default table has 41 Knudsen numbers from 0.01 to 1000 and takes a few minutes. `correlation=False` leaves out the HCACF and is much faster.
+- `cumulative_conductivity` gives the conductivity against the mean free path, and `fit_matthiessen` the fits of Eqs. 11 and 12 of [[3](#references)].
+- Phonon-phonon scattering enters only through the lifetimes. The energy that it redistributes is taken as uncorrelated (relaxation time approximation). Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low.
+- The volume of the pores is not included. For pores with the volume fraction $`\phi`$, multiply by $`1-\phi`$. Eq. 10 of [[3](#references)] prints $`\phi`$ there, but Eq. 11 and Fig. 7 need $`1-\phi`$.
 
 ## Phonon wavepackets
 
@@ -498,6 +530,7 @@ The [user guide](examples/README.md) describes the steps.
 ├── manual/              PDF manual (2021). It describes an earlier version of the code
 ├── src/util/
 │   ├── phonon_ensemble.py        Ray tracing of many phonons at once, exact flight times
+│   ├── phonon_spectrum.py        Sum of the ray tracing over a phonon spectrum
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
 │   ├── hcacf_analysis.py         Dip, scattering strength and power law of an HCACF
