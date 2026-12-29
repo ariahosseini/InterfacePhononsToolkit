@@ -1,0 +1,21 @@
+# Propagate the relaxed structure in data.${s}-rest without a packet, and keep the frames when the packets end, so that
+# SPECTRA.py can take the motion from the last small forces off. packets and times are lists, sorted by time
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${s}-rest
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff ${elements}
+
+variable        dt index 0.001
+timestep        ${dt}
+fix             NVE all nve
+thermo          1000
+label           next
+run             $(ceil(v_times/v_dt)) upto
+write_dump      all custom rest.${packets} id type xu yu zu vx vy vz modify sort id format float %.15g
+next            packets times
+jump            SELF next

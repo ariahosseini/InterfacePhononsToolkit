@@ -138,3 +138,82 @@ def test_transmission_data(tmp_path):
         assert one == pytest.approx(other, abs=tolerance)
     load(folder / 'PLOT.py').main(figure=tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
+
+
+@pytest.fixture
+def interface_scripts(monkeypatch):
+    """The scripts of Example 8 import each other"""
+    folder = EXAMPLES / 'Ex8-Interface-Resistance'
+    monkeypatch.syspath_prepend(folder)
+    return folder
+
+
+@pytest.mark.parametrize('direction', ['001', '110', '111'])
+def test_interface_crystals(interface_scripts, direction):
+    """Every atom has four neighbors at the right distance, all of the other sublattice"""
+    crystals = load(interface_scripts / 'CRYSTALS.py')
+    cell, a, layers = crystals.CELLS[direction], 4.32, 6
+    plane = np.array(cell['plane']) * a
+    positions, types, _ = crystals.crystal(direction, 4, layers, plane, a * cell['shift'][2], (2, 1))
+    box = np.zeros((3, 3))
+    box[:2, :2], box[2, 2] = 4 * plane, layers * a * cell['shift'][2]
+    assert len(positions) / np.linalg.det(box) == pytest.approx(8 / a ** 3)
+    away = (positions[:, None] - positions) @ np.linalg.inv(box)
+    distance = np.linalg.norm((away - np.round(away)) @ box, axis=2)
+    bonds = np.abs(distance - np.sqrt(3) / 4 * a) < 1e-6
+    assert np.all(bonds.sum(axis=1) == 4) and np.sort(distance, axis=1)[:, 1].min() > 0.43 * a
+    assert not np.any(bonds & (types[:, None] == types))
+
+
+def test_interface_boxes(interface_scripts, tmp_path):
+    """The boxes hold 4 cells of Si on 5 of SiC, and the lengthened ones have the same interfaces and tilts"""
+    crystals = load(interface_scripts / 'CRYSTALS.py')
+    lengthen = load(interface_scripts / 'LENGTHEN.py')
+    for direction, silicon, other in (('001', 512, 1000), ('110', 768, 1400), ('111', 480, 900)):
+        positions, types, box, count = crystals.build('sic', direction)
+        assert (count, len(types)) == (silicon, silicon + other)
+        assert np.sum(types == 2) == other / 2
+        (width, depth, height), xy, xz, yz = np.diag(box), box[1, 0], -0.3, 0.17
+        bounds = (f'{xz:.10f} {width + xy:.10f} {xy:.10f}\n0 {depth + yz:.10f} {xz:.10f}\n'
+                  f'0 {height:.10f} {yz:.10f}\n')
+        rows = '\n'.join('{} {} {:.10f} {:.10f} {:.10f}'.format(i, t, *xyz)
+                         for i, (t, xyz) in enumerate(zip(types, positions), 1))
+        case = f'sic-{direction}-1'
+        (tmp_path / f'dump.{case}').write_text(
+            f'ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n{len(types)}\nITEM: BOX BOUNDS xy xz yz pp pp pp\n{bounds}'
+            f'ITEM: ATOMS id type xu yu zu\n{rows}\n')
+        layers = lengthen.main(case, (100, 120), tmp_path)
+        text = (tmp_path / f'data.{case}-long').read_text()
+        tilts = next(line for line in text.splitlines() if 'xy xz yz' in line).split()[:3]
+        assert np.array(tilts, dtype=float) == pytest.approx([xy, xz, yz], abs=1e-6)
+        text = text.split('# atomic\n\n')[1].split('\n\nVel')[0]
+        long = np.array([row.split() for row in text.splitlines()], dtype=float)
+        sizes = silicon // crystals.SYSTEMS['sic']['layers'][direction][0], other // crystals.SYSTEMS['sic']['layers'][
+            direction][1]
+        assert len(long) == layers[0] * sizes[0] + layers[1] * sizes[1]
+        first = layers[0] * sizes[0]
+        near = slice(first - 3 * sizes[0], first + 3 * sizes[1])
+        same = slice(silicon - 3 * sizes[0], silicon + 3 * sizes[1])
+        assert long[near, 2:] - long[first, 2:] == pytest.approx(positions[same] - positions[silicon], abs=1e-6)
+        assert np.ptp(long[:first, 4]) > 95 and np.ptp(long[first:, 4]) > 115
+
+
+def test_interface_data(interface_scripts, tmp_path):
+    """In the stored tables, energy is conserved, packets agree with the Green's function and no limit is broken"""
+    plot = load(interface_scripts / 'PLOT.py')
+    folder = interface_scripts / 'Datafiles'
+    packets, total, values = (plot.table(folder, name) for name in ('packets.csv.gz', 'total.csv.gz', 'resistance.csv'))
+    for system, count, largest, typical in (('ge', 18, 0.03, 0.005), ('sic', 14, 0.05, 0.015)):
+        own = packets['system'] == system
+        cases = set(zip(packets['direction'][own], packets['side'][own], packets['band'][own]))
+        assert len(cases) == count
+        difference = packets['transmission'][own] - packets['transmission_green'][own]
+        assert np.abs(difference).max() < largest and np.sqrt(np.mean(difference ** 2)) < typical
+    assert np.all(total['transmission_1/nm2'] <= 1.001 * np.minimum(
+        total['modes_silicon_1/nm2'], total['modes_other_1/nm2']) + 1e-3)
+    # At high temperature, quantum statistics give the classical conductance
+    hot = values['temperature_K'] == 1000
+    assert values['h_MW/m2/K'][hot] == pytest.approx(values['h_classical'][hot], rel=0.03)
+    assert np.all(values['R_interface_m2K/GW'] < values['R_m2K/GW']) and np.all(values['R_interface_m2K/GW'] > 0)
+    plot.main(folder, tmp_path)
+    assert len(list(tmp_path.glob('*.png'))) == 3

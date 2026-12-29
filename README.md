@@ -5,7 +5,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
-| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets with positions and velocities for LAMMPS, and transmission spectra | `dynam`, `transmission`, `participation_ratio`, `lammps_io` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets with positions and velocities for LAMMPS, transmission spectra, and the thermal resistance of an interface | `dynam`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
 ![Autocorrelation and cumulative conductivity of the four scattering models](figs/hcacf.png)
@@ -31,6 +31,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
   - [Gaussian wavepacket](#gaussian-wavepacket)
   - [A wavepacket at a Si/Ge interface](#a-wavepacket-at-a-sige-interface)
   - [Transmission spectra](#transmission-spectra)
+  - [Thermal resistance of an interface](#thermal-resistance-of-an-interface)
   - [Participation ratio](#participation-ratio)
 - [Interface mismatch models](#interface-mismatch-models)
 - [Examples](#examples)
@@ -504,11 +505,56 @@ The sign of the group velocity separates incoming, reflected and transmitted wav
 
 *From [Example 7](examples/Ex7-Transmission): relaxed Si/Ge interface, Tersoff potential, waves along [001]. Each set of symbols comes from one packet, the lines from the Green's function. They agree within 0.005. At the same frequency, both directions give the same transmission (b): exactly for longitudinal waves and for the sum of the two transverse bands, within 0.02 for the single transverse band shown. Transverse waves pass up to 4.8 THz and longitudinal ones up to 9.8 THz, where germanium has no more modes of that kind.*
 
-The waves here meet the interface at a right angle, and the interface is flat. Pores and rough interfaces scatter waves sideways, which needs the wave vectors in the plane as well.
+The waves here meet the interface at a right angle, and both crystals have the same cell. The next section takes any wave vector and crystals with different lattice constants.
 
-![Transmission of the Si/SiC interface](figs/Transmission_si_sic.png)
+### Thermal resistance of an interface
 
-*Si/SiC: transmission coefficient (circles, right axis) and phonon dispersion (dash-dotted, left axis). This is an earlier result, from one run for each wave vector. It has not been recomputed with the present code, and the repository does not have the script that made it.*
+A packet is one wave vector, and a thermal conductance needs all of them. [`util.interface_conductance`](src/util/interface_conductance.py) computes the transmission of all modes together, $`\mathcal{T}(\omega,\mathbf{k})`$, from the harmonic Green's function of the interface [[11](#references)], for any wave vector $`\mathbf{k}`$ in the plane. The Landauer formula adds them up:
+
+```math
+h(T)=\frac{1}{2\pi A}\int_0^\infty\hbar\omega\,\frac{\partial n}{\partial T}\,\big\langle\mathcal{T}(\omega,\mathbf{k})\big\rangle_{\mathbf{k}}\,d\omega
+```
+
+$`A`$ is the area of the cell of the interface, $`n`$ the Bose-Einstein occupation and $`\langle\ldots\rangle_{\mathbf{k}}`$ the mean over the zone of this cell. The formula is the same from both sides, because $`\mathcal{T}`$ is.
+
+**Which temperatures.** $`h`$ belongs to the temperatures of the phonons that travel towards the interface. A perfect crystal then has a finite conductance too, $`h_1`$ and $`h_2`$. Between the equilibrium temperatures right beside the interface, half of that resistance belongs to each crystal, and the interface alone has
+
+```math
+R=\frac{1}{h}-\frac{1}{2h_1}-\frac{1}{2h_2}
+```
+
+`landauer_conductance` gives the first and `interface_resistance` the second. They differ by a factor of 1.3 to 1.6 here, so check which one a published value is.
+
+[Example 8](examples/Ex8-Interface-Resistance) does this for Si/Ge and Si/3C-SiC along [001], [110] and [111], with packets in LAMMPS to check the transmission at a right angle, from both sides.
+
+![Transmission of Si/Ge along three directions, from both sides](figs/transmission_directions_ge.png)
+
+*Si/Ge, Tersoff potential, Ge strained to the cell of the relaxed box. Symbols: wavepackets in LAMMPS. Lines: Green's function. The root mean square difference is 0.002.*
+
+![Transmission of Si/SiC along three directions, from both sides](figs/transmission_directions_sic.png)
+
+*Si/3C-SiC, 4 cells of Si on 5 of SiC, annealed. Lines and bands: mean and range of three annealed samples. Symbols: packets in the first sample (root mean square difference to its own Green's function 0.003).*
+
+![Transmission of all modes and thermal resistance](figs/interface_resistance.png)
+
+*(a, b) Transmission of all modes per area, and the smaller of the two numbers of modes, which is the most that could pass at the same wave vector and frequency. (c, d) Thermal resistance 1/h, and the interface alone (dotted). For Si/SiC, the bands are the range of three annealed samples with two interfaces each. Diamonds: measured at room temperature, [[12](#references)] and [[13](#references)].*
+
+At 300 K:
+
+| Interface | $`h`$ (MW/m²/K) | $`1/h`$ (m²K/GW) | Interface alone, $`R`$ (m²K/GW) |
+| --- | --- | --- | --- |
+| Si/Ge [001] | 307 | 3.25 | 2.20 |
+| Si/Ge [110] | 346 | 2.89 | 1.83 |
+| Si/Ge [111] | 331 | 3.02 | 2.00 |
+| Si/3C-SiC [001] | 361 (347 to 378) | 2.77 (2.64 to 2.89) | 2.09 (1.96 to 2.20) |
+| Si/3C-SiC [110] | 396 (391 to 408) | 2.52 (2.45 to 2.56) | 1.83 (1.76 to 1.87) |
+| Si/3C-SiC [111] | 385 (358 to 403) | 2.61 (2.48 to 2.79) | 1.95 (1.82 to 2.13) |
+
+- **Annealing matters.** Si and SiC differ by 20 % in lattice constant, so the bonds across the interface do not fit. 50 ps at 1800 K and 50 ps of cooling lower the energy of the box of 1400 to 2200 atoms by 26 eV for [001], 30 eV for [110] and 13 eV for [111]. Temperatures of 1200 and 2200 K, or 400 ps, give the same energy within 1.3 eV (checked along [001]). Along [001] and [110] the conductance hardly depends on it. Along [111], the interface with Si-C bonds conducts 86 MW/m²/K without annealing and 358 to 387 with it. Si/Ge fits and needs no annealing.
+- **Energy.** With a time step of 1 fs, Si/SiC gains 0.1 eV/ps (1512 atoms, 300 K, no thermostat). With 0.5 fs it does not drift, so all its runs use that. Si/Ge is fine with 1 fs.
+- **Against measurements.** An experiment extrapolates the temperatures of the crystals to the interface, so $`R`$ is the one to compare. Si/SiC along [111] comes out at 1.95 m²K/GW, and 1.6 (1.3 to 2.0) was measured [[13](#references)]. Si/Ge comes out at about 2, half of the measured 4.1 (2.9 to 5.6) [[12](#references)].
+- **Limits.** The calculation is harmonic, the crystals are strained to share a cell, and the interfaces are flat, without mixing of the elements or defects. Nothing is fitted.
+- **Tersoff.** With this potential, Si/SiC has modes at 40 to 90 THz that are not physical ([Example 6](examples/Ex6-Participation-Ratio)). They lie above the modes of silicon, which end at 16.3 THz, so no heat passes through them here.
 
 ### Participation ratio
 
@@ -647,6 +693,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex5-Pore-Ray-Tracing`](examples/Ex5-Pore-Ray-Tracing) | Suppression by aligned and staggered pores against the fits of [[3](#references)]. |
 | [`Ex6-Participation-Ratio`](examples/Ex6-Participation-Ratio) | Participation ratio of all modes of a Si/Ge and a Si/SiC interface. About 7 minutes on one core, or 20 with the relaxation. Needs LAMMPS. |
 | [`Ex7-Transmission`](examples/Ex7-Transmission) | Transmission spectra of the Si/Ge interface from one packet for each band and side, against the Green's function. About 5 minutes on one core. Needs LAMMPS. |
+| [`Ex8-Interface-Resistance`](examples/Ex8-Interface-Resistance) | Transmission and thermal resistance of Si/Ge and annealed Si/3C-SiC interfaces along [001], [110] and [111]. About a day on one core for everything. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -666,6 +713,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── autocorrelation_func.py   Autocorrelation, direct and by Fourier transform
 │   ├── dynam.py                  Modes, density of states and wavepackets
 │   ├── transmission.py           Transmission spectra from packets and from the Green's function
+│   ├── interface_conductance.py  Transmission of any flat or annealed interface, Landauer conductance
 │   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
 │   ├── mismatch_models.py        Acoustic and diffuse mismatch models
@@ -686,7 +734,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1 and `participation_ratio.png` from Example 6. The transmission figures have no script.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, and `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8.
 
 ## References
 
@@ -703,3 +751,5 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 9. K. Gordiz, A. Henry. *Phonon transport at crystalline Si/Ge interfaces: the role of interfacial modes of vibration.* Scientific Reports **6**, 23139 (2016). [doi:10.1038/srep23139](https://doi.org/10.1038/srep23139)
 10. F. Rellich. *Störungstheorie der Spektralzerlegung. I.* Mathematische Annalen **113**, 600 (1937)
 11. Z.-Y. Ong. *Tutorial: Concepts and numerical techniques for modeling individual phonon transmission at interfaces.* Journal of Applied Physics **124**, 151101 (2018). [arXiv:1809.10894](https://arxiv.org/abs/1809.10894)
+12. Z. Cheng, R. Li, X. Yan, G. Jernigan, J. Shi, M. E. Liao, N. J. Hines, C. A. Gadre, J. C. Idrobo, E. Lee, K. D. Hobart, M. S. Goorsky, X. Pan, T. Luo, S. Graham. *Experimental observation of localized interfacial phonon modes.* Nature Communications **12**, 6901 (2021). [doi:10.1038/s41467-021-27250-3](https://doi.org/10.1038/s41467-021-27250-3), [arXiv:2105.14415](https://arxiv.org/abs/2105.14415)
+13. Z. Cheng, J. Liang, K. Kawamura, H. Zhou, H. Asamura, H. Uratani, J. Tiwari, S. Graham, Y. Ohno, Y. Nagai, T. Feng, N. Shigekawa, D. G. Cahill. *High thermal conductivity in wafer-scale cubic silicon carbide crystals.* Nature Communications **13**, 7201 (2022). [doi:10.1038/s41467-022-34943-w](https://doi.org/10.1038/s41467-022-34943-w). The error bar is the one that [arXiv:2401.09212](https://arxiv.org/abs/2401.09212) gives for it

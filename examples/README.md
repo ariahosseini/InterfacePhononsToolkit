@@ -80,3 +80,19 @@ Run `./run.sh` to compute the transmission of the Si/Ge interface against freque
 [4] TRANSMISSION.py projects the last frame on the bands and writes transmission.csv, and green.csv with the Green's function. Its docstring describes the columns.
 
 [5] PLOT.py draws the figure. `python PLOT.py` alone draws figs/Transmission_si_ge.png from the tables in Datafiles, without LAMMPS.
+
+## Ex8-Interface-Resistance
+
+Run `./run.sh` to compute the transmission and the thermal resistance of Si/Ge and Si/3C-SiC interfaces along [001], [110] and [111] in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works). `./run.sh ge 001` does one case. Everything takes about a day on one core; `JOBS` cases run at the same time, 4 by default.
+
+[1] CRYSTALS.py builds a box with half of each crystal, and in.relax relaxes it. For Si/SiC, 4 cells of Si lie on 5 of SiC, and in.relax first anneals the box at 1800 K and cools it down. This is done for three samples with different random velocities, and once without annealing ("cold").
+
+[2] INTERFACE.py cuts out the region around an interface and a piece of each crystal, and in.hessian writes their mass weighted hessians. The box is periodic, so it has two interfaces: 0 with silicon below, 1 with silicon above.
+
+[3] GREEN.py computes the transmission of all modes on a mesh of wave vectors, and of single bands at a right angle to the interface. Its docstring describes the tables. RESISTANCE.py makes the thermal resistance of them.
+
+[4] LENGTHEN.py makes both crystals 70 to 160 nm thick and in.long relaxes this structure. PACKETS.py writes one data file for each packet and in.packet propagates them without a thermostat. For Si/SiC, small forces of 1e-7 eV/Å are left, so in.rest also propagates the structure without a packet, and SPECTRA.py takes this motion off. SPECTRA.py takes the last frame apart into modes, and prints how well the energy is conserved. For Si/SiC, the first annealed sample is used.
+
+[5] COLLECT.py puts the tables together and PLOT.py draws the figures. `python PLOT.py` alone draws them in figs/ from the tables in Datafiles, without LAMMPS. `python PLOT.py Datafiles . pdf` writes PDFs.
+
+BONDS.py counts the bonds across the interface.
