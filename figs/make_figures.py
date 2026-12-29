@@ -363,6 +363,63 @@ def pores():
     return fig
 
 
+def trace(job):
+
+    """
+    Conductivity across over the bulk, its error, and the HCACF of one point, "job" is (kind, alpha, kn, re_emission,
+    phonons, seed). "kind" is a wall or palisade model, or a layout of the pores of P3 Fig. 7. Diffuse, uniform emission
+    """
+
+    kind, alpha, kn, re_emission, phonons, seed = job
+    step = 0.02
+    if alpha is None:
+        lattice = PoreLattice(1/kn, 13.03/54.3/kn, 0.1/kn, kind)
+        time = np.arange(151)*step if kn == 1 else []
+        run = simulate_pores(lattice, 1.0, 1.0, phonons, rng=seed, time=time, re_emission=re_emission)
+        acf = run.acf[:, 0]
+    else:
+        run = simulate_ensemble(kind, 1.0, 1.0, 1/kn, alpha, phonons, rng=seed, time_step=0.5, re_emission=re_emission)
+        acf = run.acf
+    return 3*run.kappa_cv[0], 3*run.kappa_cv_se[0], 3*acf
+
+
+def re_emission():
+
+    """
+    Paths that end where a phonon scatters in the crystal, against paths that go on from there
+    """
+
+    kns, alphas, layouts = np.logspace(-1, 2, 7), (0.5, 0.85, 1.0), ("aligned", "staggered")
+    cases = [("DiffCyli", alpha, kn) for alpha in alphas for kn in kns[:5]]
+    cases += [(layout, None, kn) for layout in layouts for kn in kns]
+    # Paths that end are short, so there are more of them
+    jobs = [(*case, again, 10000 if again else 100000, 2*i + again) for i, case in enumerate(cases)
+            for again in (False, True)]
+    with ProcessPoolExecutor() as pool:
+        results = dict(zip([job[:4] for job in jobs], pool.map(trace, jobs)))
+
+    fig, (ax_p, ax_r, ax_t) = plt.subplots(1, 3, figsize=(10.5, 3.9))
+    groups = [(ax_p, "DiffCyli", alpha, kns[:5], color, marker, rf"$\alpha={alpha}$")
+              for alpha, color, marker in zip(alphas, (BLUE, ORANGE, AQUA), "os^")]
+    groups += [(ax_r, layout, None, kns, color, marker, layout.capitalize())
+               for layout, color, marker in zip(layouts, (BLUE, ORANGE), "os")]
+    for ax, kind, alpha, points, color, marker, label in groups:
+        for again, style, fill in ((False, "--", "white"), (True, "-", color)):
+            rows = [results[kind, alpha, kn, again] for kn in points]
+            ax.errorbar(points, [row[0] for row in rows], [row[1] for row in rows], fmt=marker + style, color=color,
+                        linewidth=1.4, markersize=6, markerfacecolor=fill, label=label if again else None)
+    for again, style, label in ((False, "--", "Path ends"), (True, "-", "Emitted again")):
+        ax_t.plot(np.arange(151)*0.02, results["aligned", None, 1.0, again][2], style, color=BLUE, label=label)
+    ax_t.axhline(0, color=MUTED, linewidth=0.8)
+    for ax, title in ((ax_p, "(a) Diffuse palisades"), (ax_r, "(b) Resolved pores")):
+        ax.set(title=title, xlabel="Kn", ylabel=r"$\kappa_x/\kappa_\mathrm{bulk}$", xscale="log", yscale="log")
+        ax.legend(loc="lower left")
+    ax_t.set(title="(c) HCACF, aligned pores, Kn = 1", xlabel=r"Correlation time $\tau/\bar\theta$",
+             ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$")
+    ax_t.legend()
+    return fig
+
+
 def confined():
 
     """
@@ -595,8 +652,8 @@ def mismatch_full_band():
 
 
 FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, hcacf=hcacf,
-               conductivity=conductivity, super_suppression=super_suppression, pores=pores, confined=confined,
-               silicon_packet=silicon_packet, band_crossing=band_crossing, mismatch=mismatch,
+               conductivity=conductivity, super_suppression=super_suppression, pores=pores, re_emission=re_emission,
+               confined=confined, silicon_packet=silicon_packet, band_crossing=band_crossing, mismatch=mismatch,
                mismatch_full_band=mismatch_full_band)
 
 

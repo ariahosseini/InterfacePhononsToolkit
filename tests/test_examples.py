@@ -1,6 +1,7 @@
 """The example scripts run, with small settings"""
 
 import importlib.util
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -351,3 +352,16 @@ def test_confined_conductivity(capsys):
         assert values[-1] == pytest.approx(bulk, rel=0.01)
     assert np.all(result['film, along'] > result['square wire'])
     assert 'round wire' in capsys.readouterr().out
+
+
+def test_re_emission_comparison(capsys, monkeypatch):
+    """Dense rows of pores let less heat through if the energy is emitted again, and the dip gets deeper"""
+    script = load(EXAMPLES / 'Ex12-Re-emission' / 'COMPARE.py')
+    for case in (('DiffCyli', 1.0, 1.0), ('aligned', None, 1.0)):
+        ends, again = (script.simulate((*case, flag, 1000, 1)) for flag in (False, True))
+        assert again[0] < 0.7 * ends[0]
+        assert again[2] < -0.1
+    monkeypatch.setattr(script, 'ProcessPoolExecutor', ThreadPoolExecutor)  # Other processes cannot import the script
+    cases = [('SpecCyli', 0.5, 2.5)]
+    assert script.main(20, 0, cases, []).keys() == set(cases)
+    assert 'SpecCyli' in capsys.readouterr().out

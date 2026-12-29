@@ -128,3 +128,7 @@ Run `./run.sh` to send packets that are localized in all three directions at one
 Run `python CONDUCTIVITY.py` to compute the thermal conductivity of silicon films and wires between 10 nm and 10 µm at 300 K, in a few seconds. `--specularity 0.5` makes half of the reflections at the surfaces mirror-like, and `--file` reads the spectrum of another crystal from phono3py.
 
 Datafiles/silicon-300K.csv.gz comes from the example Si-PBEsol of phono3py 4.16 (in its source package on PyPI, BSD license; phono3py needs Python 3.11): `phono3py-load --mesh 31 31 31 --br --ts 300 --isotope`, with natural isotopes, then the columns of `load_phono3py("kappa-m313131.hdf5", 300)`. It gives 123.9 W/(m K) for the bulk in the relaxation time approximation. The measured value is about 148 W/(m K).
+
+## Ex12-Re-emission
+
+Run `python COMPARE.py` to compare paths that end where a phonon scatters inside the crystal with energy that is emitted again there, for the palisade models of P2 and the resolved pores of P3, Fig. 7. The table has the conductivity across the pores and the dip of the autocorrelation. It takes a few minutes on 4 cores; `--phonons 1000` gives a quick look.
