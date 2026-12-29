@@ -506,7 +506,17 @@ If $`v_j\gt v_i`$, nothing passes beyond the critical angle, $`\mu_i\lt \mu_c=\s
 \langle t_{ij}\rangle = \int_0^1 2\mu_i\,t_{ij}(\mu_i)\,d\mu_i
 ```
 
-**Diffuse mismatch** (`diffuse_mismatch`). The transmission depends only on the states available on each side. With the density of states per unit volume $`D(\omega)`$ from two hessians and one speed of sound per material (Eq. 4 of [[4](#references)]):
+**Diffuse mismatch** (`full_band_diffuse_mismatch`). The transmission depends only on the modes available on each side. With the flux $`I(\omega)`$ of all modes that travel towards the interface, along its normal $`\mathbf{n}`$ (Eq. 4 of [[4](#references)], Eqs. 2 and 3 of [[6](#references)]):
+
+```math
+t_{ij}(\omega) = \frac{I_j(\omega)}{I_i(\omega)+I_j(\omega)},
+\qquad
+I(\omega) = \frac{1}{NV}\sum_{\mathbf{v}\cdot\mathbf{n}\gt 0}\mathbf{v}\cdot\mathbf{n}\;\delta(\omega-\omega_{\mathbf{k}p})
+```
+
+The sum runs over $`N`$ wave vectors in the whole Brillouin zone, and $`V`$ is the volume of the unit cell. `dynam.brillouin_zone_modes` computes the frequencies and velocities from the hessian of a small box.
+
+**Diffuse mismatch with one speed per material** (`diffuse_mismatch`). A simpler form with the density of states per unit volume $`D(\omega)`$ of the box itself. It needs a large box, and warns if the box is too small:
 
 ```math
 t_{ij}(\omega) = \frac{v_jD_j(\omega)}{v_iD_i(\omega)+v_jD_j(\omega)}
@@ -519,7 +529,7 @@ In the Debye limit $`D\propto\omega^2/v^3`$, and this becomes $`t_{ij}=1/\left[1
 ```math
 \frac{\langle t_{ij}\rangle}{v_i^2} = \frac{\langle t_{ji}\rangle}{v_j^2}\ \text{(acoustic)},
 \qquad
-v_iD_i\,t_{ij} = v_jD_j\,t_{ji}\ \text{(diffuse)}
+I_i\,t_{ij} = I_j\,t_{ji}\ \text{(diffuse)}
 ```
 
 The tests check both, and that the diffuse model gives ½ for identical materials while the acoustic model gives 1.
@@ -529,16 +539,24 @@ The tests check both, and that the diffuse model gives ½ for identical material
 *(a) Acoustic transmission against the angle of incidence, with speeds of 8433 and 5400 m/s and densities of 2329 and 5323 kg/m³, close to those of Si and Ge. The means are 0.856 from Si to Ge and 0.351 back. (b) Mean transmission against the ratio of the speeds of sound: acoustic model for equal densities, and diffuse model in the Debye limit.*
 
 ```python
-from util.mismatch_models import diffuse_mismatch
+import numpy as np
+from util.dynam import brillouin_zone_modes
+from util.mismatch_models import full_band_diffuse_mismatch
 
-hessian = "examples/Ex1-Phonon-Wavepacket/Datafiles/Si-hessian-mass-weighted-hessian.d"
-volume = 27*5.432**3/4  # 27 primitive cells [angstrom^3]
-pairs = diffuse_mismatch([hessian, hessian], speed_of_sound=[8433.0, 8433.0], eps_o=[3e12, 3e12],
-                         num_qpoints=[20000, 20000], frq_sampling=5, volume=[volume, volume])
-print(pairs)  # (omega [rad/s], transmission): 0.5 at every frequency for identical materials
+data = "examples/Ex1-Phonon-Wavepacket/Datafiles/"
+modes = []
+for hessian, positions, a in [("Si-hessian-mass-weighted-hessian.d", "data.Si-unwrapped", 5.432),
+                              ("Ge-hessian-mass-weighted-hessian.d.gz", "data.Ge-unwrapped", 5.6567)]:
+    cell = a/2*np.array([[1, 1, 0], [1, 0, 1], [0, 1, 1]])  # primitive vectors [angstrom]
+    modes.append(brillouin_zone_modes(data + hessian, data + positions, num_atoms=54, num_atoms_unit_cell=2,
+                                      central_unit_cell=14, lattice_vectors=cell, skip_lines=9))
+frequency, velocity, volume = zip(*modes)
+result = full_band_diffuse_mismatch(frequency, velocity, volume, normal=[0, 0, 1])
+for thz in [1, 5, 9]:
+    print(thz, np.interp(2e12*np.pi*thz, result["omg"], result["transmission_coeff"]))  # 0.67, 0.48, 0.65
 ```
 
-Limits: one speed of sound per material, no conversion between polarizations in the acoustic model, and no meaning of the diffuse result near zero frequency, where a finite box has no acoustic modes.
+Limits: the acoustic model has one speed of sound per material and no conversion between polarizations. Both models know only the two bulk crystals, not the structure of the interface, and leave out inelastic scattering. `diffuse_mismatch` has no meaning near zero frequency, where a finite box has no acoustic modes.
 
 ## Examples
 
@@ -597,3 +615,4 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 3. P. A. Greaney, S. A. Hosseini, L. de Sousa Oliveira, A. Davies, N. Neophytou. *Super-suppression of long-wavelength phonons in constricted nanoporous geometries.* Nanomaterials **14**, 795 (2024). [doi:10.3390/nano14090795](https://doi.org/10.3390/nano14090795)
 4. Q. Song, G. Chen. *Evaluation of diffuse mismatch model for phonon scattering at disordered interfaces.* [arXiv:2106.04745](https://arxiv.org/abs/2106.04745)
 5. C. Monachon, L. Weber, C. Dames. *Thermal boundary conductance: a materials science perspective.* Annual Review of Materials Research **46** (2016)
+6. R. R. Kakodkar, J. P. Feser. *Probing the validity of the diffuse mismatch model for phonons using atomistic simulations.* [arXiv:1607.08572](https://arxiv.org/abs/1607.08572)

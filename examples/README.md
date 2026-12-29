@@ -13,7 +13,7 @@ Following examples show how to use *InterfacePhononsToolkit* librarier to model 
 <p>  
   `./run.sh` runs all the steps below in the folder `run/`. It needs LAMMPS with the MANYBODY package (`pip install lammps mpich` works) and matplotlib. The full 10 x 10 cross section has 160,000 atoms and 80,000 time steps, which is about 4 hours on one core, so use several: `LMP="mpirun -np 8 lmp" ./run.sh`. A wave along z does not depend on the cross section, so `./run.sh 2` gives the same picture with 6,400 atoms in about 10 minutes on one core.
   
-  [1] Run in.Si-hessian. in.hessian, SiCGe.tersoff, data.Si and forcedump2hessian.py should be in the directory where LAMMPS runs. This generates Si-hessian-mass-weighted-hessian.d and data.Si-unwrapped, the two input files of WAVEPACKET.py. Both are also in Datafiles, and WAVEPACKET.py reads them from there.
+  [1] Run in.Si-hessian. in.hessian, SiCGe.tersoff, data.Si and forcedump2hessian.py should be in the directory where LAMMPS runs. This generates Si-hessian-mass-weighted-hessian.d and data.Si-unwrapped, the two input files of WAVEPACKET.py. Both are also in Datafiles, and WAVEPACKET.py reads them from there. Datafiles also has the hessian of Ge (compressed) and data.Ge-unwrapped, for the diffuse mismatch model. They come from the same scripts with the element Ge of SiCGe.tersoff, the mass 72.61 and a relaxed lattice constant of 5.6567 angstrom.
   
   [2] Run STRUCTURE.py, which writes the Si/Ge structure as data.structure, and relax it with in.relax. This writes data.relaxed.
   

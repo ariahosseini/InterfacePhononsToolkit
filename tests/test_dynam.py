@@ -125,3 +125,32 @@ def test_density_of_states_integrates_to_the_number_of_modes(tmp_path, nq):
     np.savetxt(tmp_path / 'hessian.d', np.diag(-frequency ** 2))
     _, _, density_state, omg = dynam.vibrational_density_state(tmp_path / 'hessian.d', eps_o=3e12, nq=nq)
     assert np.sum((density_state[0, 1:] + density_state[0, :-1]) / 2 * np.diff(omg[0])) == pytest.approx(21)
+
+
+def test_brillouin_zone_modes_of_a_rotated_simple_cubic_crystal(tmp_path):
+    # Closed form: branch a has omega^2 = 4 sum_b w2_ab sin^2(k_b A / 2). The rotation takes away the luck that the
+    # eigenvectors of crossing branches are the Cartesian axes
+    rotation = np.linalg.qr(np.array([[1.0, 2.0, 0.5], [-1.0, 0.3, 2.0], [0.7, -1.0, 1.0]]))[0]
+    hessian, positions = simple_cubic(3)
+    turn = np.kron(np.eye(27), rotation)
+    np.savetxt(tmp_path / 'hessian.d', turn @ hessian @ turn.T)
+    positions[:, 2:] = positions[:, 2:] @ rotation.T
+    np.savetxt(tmp_path / 'positions', positions)
+    mesh = 6
+    frequency, velocity, volume = dynam.brillouin_zone_modes(
+        tmp_path / 'hessian.d', tmp_path / 'positions', 27, 1, 14, A * rotation.T, mesh, normal=rotation[:, 2],
+        skip_lines=0)
+
+    k = 2 * np.pi / A * (np.arange(mesh) + 0.5) / mesh
+    k = np.stack(np.meshgrid(k, k, k, indexing='ij'), axis=-1).reshape(-1, 3)
+    w2 = np.where(np.eye(3) == 1, W2_L, W2_T)
+    expected = np.sqrt(4 * np.sin(k * A / 2) ** 2 @ w2)
+    along_normal = w2[2] * np.sin(k[:, 2:] * A) * A / expected * 1e-10  # d omega / d k_z [m/s]
+    assert np.sort(frequency) == pytest.approx(np.sort(expected), rel=1e-5)
+    assert np.sort(velocity @ rotation[:, 2]) == pytest.approx(np.sort(along_normal), abs=0.1)
+    assert volume == pytest.approx(27e-30)
+
+
+def test_brillouin_zone_modes_rejects_wrong_lattice_vectors(cubic_files):
+    with pytest.raises(ValueError, match='lattice'):
+        dynam.brillouin_zone_modes(*cubic_files, 27, 1, 14, 1.1 * A * np.eye(3), skip_lines=0)
