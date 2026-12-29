@@ -1,10 +1,11 @@
 # InterfacePhononsToolkit
 
-Python tools for phonons that meet an interface or a pore. The toolkit has three parts:
+Python tools for phonons that meet an interface or a pore. The toolkit has four parts:
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
@@ -25,6 +26,10 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
   - [Resolved pores](#resolved-pores)
   - [Phonon spectrum](#phonon-spectrum)
+- [Films, wires and spheres](#films-wires-and-spheres)
+  - [Heat flow along the surfaces](#heat-flow-along-the-surfaces)
+  - [Heat flow through the surfaces](#heat-flow-through-the-surfaces)
+  - [Conductivity of a real crystal](#conductivity-of-a-real-crystal)
 - [Phonon wavepackets](#phonon-wavepackets)
   - [Modes from the hessian](#modes-from-the-hessian)
   - [Bands that cross](#bands-that-cross)
@@ -410,6 +415,145 @@ acf, acf_se = multigray_acf(spectrum, table, 120e-9, time)
 - `cumulative_conductivity` gives the conductivity against the mean free path, and `fit_matthiessen` the fits of Eqs. 11 and 12 of [[3](#references)].
 - Phonon-phonon scattering enters only through the lifetimes. The energy that it redistributes is taken as uncorrelated (relaxation time approximation). Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low.
 - The volume of the pores is not included. For pores with the volume fraction $`\phi`$, multiply by $`1-\phi`$. Eq. 10 of [[3](#references)] prints $`\phi`$ there, but Eq. 11 and Fig. 7 need $`1-\phi`$.
+
+## Films, wires and spheres
+
+For simple shapes the conductivity needs no simulation. `util.confined_conductivity` has it in closed form, for phonons with the bulk mean free path $`\Lambda`$, as the suppression $`S=\kappa/\kappa_\mathrm{bulk}`$. The starting point is the manuscript [[15](#references)].
+
+| Function | Shape and heat flow | $`S`$ for short $`\Lambda`$ | $`S`$ for long $`\Lambda`$ | Accuracy |
+| --- | --- | --- | --- | --- |
+| `film_in_plane` | Film of thickness $`w`$, along | $`1-\frac{3}{8}\frac{\Lambda}{w}`$ | $`\frac{3w}{4\Lambda}\left(\ln\frac{\Lambda}{w}+0.42\right)`$ | exact |
+| `wire_circular` | Wire of diameter $`D`$, along | $`1-\frac{3}{4}\frac{\Lambda}{D}`$ | $`\frac{D}{\Lambda}`$ | exact |
+| `wire_rectangular` | Wire of $`w\times h`$, along | $`1-\frac{3}{8}\left(\frac{\Lambda}{w}+\frac{\Lambda}{h}\right)`$ | $`\frac{L}{\Lambda}`$, $`L`$ from `casimir_length` | exact, integrated numerically |
+| `film_cross_plane` | Film between two contacts, through | $`1-1.42\frac{\Lambda}{w}`$ | $`\frac{3w}{4\Lambda}`$ | 0.3 % |
+| `stack_cross_plane` | Planes a distance $`d`$ apart that reflect the fraction $`R`$, through | $`1-\frac{4}{3}\frac{R}{1-R}\frac{\Lambda}{d}`$ | $`\frac{3d}{4\Lambda}\frac{1-R}{R}`$ | 5 % |
+| `sphere` | Grain of diameter $`D`$, free flights only | $`1-\frac{3}{2}\frac{\Lambda}{D}`$ | $`\frac{3D}{8\Lambda}`$ | exact |
+
+"Exact" means exact for the model: a gray, isotropic phonon gas in the relaxation time approximation, with diffuse surfaces that emit by the cosine law. The limits of `film_cross_plane` are for contacts that let all phonons through.
+
+```python
+from util.confined_conductivity import film_cross_plane, film_in_plane, wire_circular, wire_rectangular
+
+mfp = 100.0  # nm, and so are the sizes
+print(film_in_plane(mfp, 50), film_cross_plane(mfp, 50))                  # 0.52, 0.26
+print(wire_circular(mfp, 50), wire_rectangular(mfp, 50, 50))              # 0.32, 0.34
+print(film_in_plane(mfp, 50, specularity=0.5), film_cross_plane(mfp, 50, transmission=0.5))  # 0.71, 0.11
+```
+
+![Closed forms against the ray tracing, and silicon films and wires](figs/confined.png)
+
+*(a) The closed forms, and the ray tracing for a film with closed diffuse walls. (b) Mirror planes: the closed form and the exact result of the ray tracing model, which differ, see below. (c) Silicon from a first-principles spectrum, and measured films. Nothing is fitted.*
+
+### Heat flow along the surfaces
+
+A phonon at a distance $`\ell`$ from the surface, along its path, flies $`\Lambda(1-e^{-\ell/\Lambda})`$ on average before it scatters inside or at the surface. A diffuse surface parallel to the heat flow sends it on with zero mean velocity along the flow. So nothing that happens later counts, and the conductivity is an average over random points and directions, with $`\theta`$ measured from the heat flow:
+
+```math
+S = 3\left\langle\cos^2\theta\left(1-e^{-\ell/\Lambda}\right)\right\rangle
+```
+
+**Film.** With $`K=\Lambda/w`$ and the exponential integrals $`E_n`$ this is the Fuchs-Sondheimer result:
+
+```math
+S = 1-\frac{3K}{8}+\frac{3K}{2}\left[E_3\left(\tfrac{1}{K}\right)-E_5\left(\tfrac{1}{K}\right)\right]
+```
+
+**Round wire.** The average is usually left as an integral (Dingle's; [[16](#references)], Eq. 6). It can be done. With $`x=D/(2\Lambda)`$ and the modified Bessel functions $`I_n(x)`$ and $`K_n(x)`$:
+
+```math
+S = 1+2x-\frac{16x^3}{15}+\frac{4x^2}{15}\left(4x^2-9\right)I_0K_0+\frac{2}{15}\left(8x^4-14x^2-3\right)I_1K_1+\frac{4x}{15}\left(2x^2-3\right)\left(I_0K_1-I_1K_0\right)
+```
+
+**Rectangular wire.** A phonon that has flown $`s`$ mean free paths in the direction $`\hat{\mathbf{o}}`$ is still inside with the probability $`(1-as)_+`$ in x and, independently, $`(1-bs)_+`$ in y, where $`a=|o_x|\Lambda/w`$, $`b=|o_y|\Lambda/h`$, and $`(\cdot)_+`$ is zero for negative arguments:
+
+```math
+S = 3\left\langle o_z^2\int_0^{\infty}ds\,e^{-s}\,(1-as)_+\,(1-bs)_+\right\rangle
+```
+
+The code integrates over $`s`$ by hand and over the directions numerically. The mean free path that the surfaces alone would allow has a closed form (`casimir_length`):
+
+```math
+L = \frac{3}{8wh}\left\{2wh\left[w\sinh^{-1}\frac{h}{w}+h\sinh^{-1}\frac{w}{h}\right]+\frac{2}{3}\left[w^3+h^3-\left(w^2+h^2\right)^{3/2}\right]\right\}
+```
+
+A round wire of diameter $`L`$ then replaces the rectangular one in closed form, with an error below 1.1 % for a square and 2.4 % up to $`h=2w`$. Matthiessen's rule, $`1/(1+\Lambda/L)`$, is off by up to 5 % for a round or square wire.
+
+**Mirror reflections.** If a surface reflects like a mirror with the probability $`p`$ (`specularity`), $`n-1`$ reflections make a film or a round wire $`n`$ times as thick:
+
+```math
+S_p(\Lambda) = (1-p)^2\sum_{n=1}^{\infty}n\,p^{n-1}\,S_0\left(\frac{\Lambda}{n}\right)
+```
+
+**Short mean free paths.** For any shape, only the surface counts. With the volume $`V`$ and the component $`n_z`$ of the surface normal along the heat flow,
+
+```math
+S\to 1-\frac{3\Lambda}{16V}\oint dA\left(1+n_z^2\right)
+```
+
+**Autocorrelation.** Surfaces along the heat flow shorten the HCACF but never make it negative. For a film (`film_in_plane_acf`), with $`u=(\tau/\bar\theta)\,\Lambda/w`$ and $`m=\min(1,1/u)`$:
+
+```math
+\frac{A(\tau)}{A(0)} = \frac{3}{2}\,e^{-\tau/\bar\theta}\left[m-\frac{m^3}{3}-u\left(\frac{m^2}{2}-\frac{m^4}{4}\right)\right]
+```
+
+### Heat flow through the surfaces
+
+Here free flights are not enough. A phonon that scatters inside the film passes on its energy, which starts again from the same place in a random direction. Close to a surface, part of it goes straight back. The formula with free flights only, $`1-\frac{3}{4}K+3K\,E_5(1/K)`$ ([[15](#references)], Eq. 26, and [[17](#references)], Eq. 29), is therefore up to 12 % too high for a film between two contacts.
+
+**Film between contacts.** The contacts have a fixed temperature, and let the fraction $`T`$ of the phonons pass (`transmission`). The film and the contacts are resistances in series:
+
+```math
+\frac{1}{S} = 1+\frac{4}{3}K\left(\frac{2}{T}-1\right)+\frac{cK}{1+3cK},
+\qquad
+c = 2\times0.71045-\frac{4}{3} = 0.0876
+```
+
+The common formula $`1/(1+\frac{4}{3}K)`$ is this one for $`T=1`$ without the last term, and up to 3.4 % too high. The last term gives $`1/S`$ its exact slope at small $`K`$ (Milne's problem) and its exact value, $`\frac{4}{3}K+\frac{4}{3}`$, at large $`K`$. A film with closed surfaces conducts nothing: $`S=0`$ for $`T=0`$.
+
+**Planes in a crystal**, a distance $`d`$ apart, that reflect the fraction $`R`$:
+
+```math
+S = \left(1+\frac{4}{3}\frac{\Lambda}{d}\frac{R}{1-R}\right)^{-1}
+```
+
+**Where the ray tracing differs.** In the [ray tracing](#ray-tracing) a phonon that scatters inside the crystal is gone, and the energy that it passes on is taken as uncorrelated. Along the surfaces this makes no difference, but across them too much heat passes:
+
+| Mirror planes | $`\Lambda/d`$ | Ray tracing model | Energy emitted again (simulation) | Closed form |
+| --- | --- | --- | --- | --- |
+| $`R=0.5`$ | 1 | 0.461 | 0.415 ± 0.003 | 0.429 |
+| $`R=0.9`$ | 0.3 | 0.608 | 0.217 ± 0.002 | 0.217 |
+| $`R=0.9`$ | 1 | 0.202 | 0.078 ± 0.001 | 0.077 |
+| $`R=0.9`$ | 3 | 0.048 | 0.027 ± 0.0002 | 0.027 |
+| $`R=1`$ | 0.3 | 0.566 | 0 | 0 |
+
+The two agree when the mean free path is much longer than the distance. Walls that let nothing through must have $`\kappa_x=0`$.
+
+### Conductivity of a real crystal
+
+As in the [phonon spectrum](#phonon-spectrum), each mode is a gray gas of its own, and $`\kappa=\sum_i\kappa_i\,S(\Lambda_i)`$:
+
+```python
+import numpy as np
+from util.confined_conductivity import film_in_plane, wire_circular
+from util.phonon_spectrum import PhononSpectrum
+
+data = "examples/Ex11-Confined-Conductivity/Datafiles/silicon-300K.csv.gz"
+silicon = PhononSpectrum(*np.loadtxt(data, delimiter=",", unpack=True))  # or load_phono3py(...)
+for shape in film_in_plane, wire_circular:
+    print(shape.__name__, np.sum(silicon.kappa*shape(silicon.mean_free_path, 100e-9)))  # 52.3 and 37.4 W/(m K)
+```
+
+[Example 11](examples/Ex11-Confined-Conductivity) prints silicon at 300 K for sizes from 10 nm to 10 µm. The spectrum is from first principles (phono3py) and gives 124 W/(m K) for the bulk. For films, along the film and relative to the bulk:
+
+| Thickness | Closed form | Measured |
+| --- | --- | --- |
+| 1518 nm | 0.77 | 0.74 [[19](#references)] |
+| 15 nm | 0.19 | 0.13 [[19](#references)] |
+| 9 nm | 0.14 | 0.06 ± 0.01 [[18](#references)] |
+
+The closed form is close for thick films and too high for the thinnest ones, by a factor of 2.3 at 9 nm. The surfaces are already fully diffuse here, so less mirror-like reflection cannot explain this. The model keeps the bulk spectrum and lifetimes, takes the crystal as isotropic, and does not include an oxide layer; which of these matters most was not tested.
+
+For one characteristic mean free path instead of a spectrum, and for porous films, see the reduced-order model [[16](#references)] in [Universal-Effective-Medium-Theory](https://github.com/ariahosseini/Universal-Effective-Medium-Theory).
 
 ## Phonon wavepackets
 
@@ -877,6 +1021,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex8-Interface-Resistance`](examples/Ex8-Interface-Resistance) | Transmission and thermal resistance of Si/Ge and annealed Si/3C-SiC interfaces along [001], [110] and [111]. About a day on one core for everything. Needs LAMMPS. |
 | [`Ex9-Wavepacket-3D`](examples/Ex9-Wavepacket-3D) | Packets localized in all three directions, in silicon and at a Si/Ge interface, at a right angle and at 35°. About 40 minutes on 4 cores. Needs LAMMPS. |
 | [`Ex10-Hole-Scattering`](examples/Ex10-Hole-Scattering) | Packets at one and two cylindrical holes in 3C-SiC: reflection, transmission and the energy that stays between the holes. About two hours on 4 cores. Needs LAMMPS. |
+| [`Ex11-Confined-Conductivity`](examples/Ex11-Confined-Conductivity) | Silicon films and wires at 300 K from the closed forms and a first-principles spectrum. A few seconds. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -892,6 +1037,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── pore_ray_tracing.py       Ray tracing between resolved cylindrical pores
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
+│   ├── confined_conductivity.py  Films, wires and spheres in closed form
 │   ├── hcacf_analysis.py         Dip, scattering strength and power law of an HCACF
 │   ├── autocorrelation_func.py   Autocorrelation, direct and by Fourier transform
 │   ├── dynam.py                  Modes, density of states and wavepackets
@@ -939,3 +1085,8 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 12. Z. Cheng, R. Li, X. Yan, G. Jernigan, J. Shi, M. E. Liao, N. J. Hines, C. A. Gadre, J. C. Idrobo, E. Lee, K. D. Hobart, M. S. Goorsky, X. Pan, T. Luo, S. Graham. *Experimental observation of localized interfacial phonon modes.* Nature Communications **12**, 6901 (2021). [doi:10.1038/s41467-021-27250-3](https://doi.org/10.1038/s41467-021-27250-3), [arXiv:2105.14415](https://arxiv.org/abs/2105.14415)
 13. Z. Cheng, J. Liang, K. Kawamura, H. Zhou, H. Asamura, H. Uratani, J. Tiwari, S. Graham, Y. Ohno, Y. Nagai, T. Feng, N. Shigekawa, D. G. Cahill. *High thermal conductivity in wafer-scale cubic silicon carbide crystals.* Nature Communications **13**, 7201 (2022). [doi:10.1038/s41467-022-34943-w](https://doi.org/10.1038/s41467-022-34943-w). The error bar is the one that [arXiv:2401.09212](https://arxiv.org/abs/2401.09212) gives for it
 14. J.-S. Wang, J. Wang, J. T. Lü. *Quantum thermal transport in nanostructures.* European Physical Journal B **62**, 381 (2008). [doi:10.1140/epjb/e2008-00195-8](https://doi.org/10.1140/epjb/e2008-00195-8), [arXiv:0802.2761](https://arxiv.org/abs/0802.2761)
+15. S. A. Hosseini, P. A. Greaney. *Stochastic model of phonon mean-free-path suppression in confined materials.* Manuscript
+16. S. A. Hosseini, P. A. Greaney, G. Romano. *Reduced-order model to predict thermal conductivity of dimensionally-confined materials.* [arXiv:2308.00981](https://arxiv.org/abs/2308.00981)
+17. C. Hua, A. J. Minnich. *Cross-plane heat conduction in thin solid films.* [arXiv:1410.2845](https://arxiv.org/abs/1410.2845)
+18. E. Chávez-Ángel et al. *Reduction of the thermal conductivity in free-standing silicon nano-membranes investigated by non-invasive Raman thermometry.* APL Materials **2** (2014). [Full text](https://ddd.uab.cat/record/204830?ln=en). The point is their 9 ± 2 W/(m K) at 9 nm over 148 W/(m K)
+19. J. Cuffe et al. *Reconstructing phonon mean-free-path contributions to thermal conductivity using nanoscale membranes.* Physical Review B **91**, 245423 (2015). [arXiv:1408.6747](https://arxiv.org/abs/1408.6747). The points are the 13 % and 74 % of the bulk value that the abstract gives for the range of 15 nm to 1.5 µm

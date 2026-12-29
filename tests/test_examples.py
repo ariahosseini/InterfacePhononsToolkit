@@ -339,3 +339,15 @@ def test_hole_data(tmp_path):
     assert reflected == sorted(reflected)
     plot.main(folder / 'Datafiles', tmp_path)
     assert len(list(tmp_path.glob('hole_scattering*.png'))) == 3
+
+
+def test_confined_conductivity(capsys):
+    script = load(EXAMPLES / 'Ex11-Confined-Conductivity' / 'CONDUCTIVITY.py')
+    result = script.main(sizes=np.array([1e-8, 1e-6, 1e-2]))
+    bulk = script.load_silicon().kappa.sum()
+    assert 100 < bulk < 160
+    for values in result.values():
+        assert np.all(np.diff(values) > 0)
+        assert values[-1] == pytest.approx(bulk, rel=0.01)
+    assert np.all(result['film, along'] > result['square wire'])
+    assert 'round wire' in capsys.readouterr().out

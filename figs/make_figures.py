@@ -25,16 +25,24 @@ import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
 from util.autocorrelation_func import acf_fft
+from util.confined_conductivity import (
+    film_cross_plane,
+    film_in_plane,
+    sphere,
+    stack_cross_plane,
+    wire_circular,
+)
 from util.dynam import acoustic_phonon, brillouin_zone_modes, dynamical_matrix, phonon_bands, wavepacket
 from util.hcacf_analysis import scattering_strength
 from util.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
 from util.phonon_ensemble import scatter, simulate_ensemble
-from util.phonon_spectrum import matthiessen_suppression
+from util.phonon_spectrum import PhononSpectrum, matthiessen_suppression
 from util.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
 from util.ray_tracing import PT, random_half_space_direction
 from util.scattering_limits import specular_wall_acf, wall_conductivity
 
 HERE = Path(__file__).parent
+SILICON = HERE.parent / "examples" / "Ex11-Confined-Conductivity" / "Datafiles" / "silicon-300K.csv.gz"
 DATA = HERE.parent / "examples" / "Ex1-Phonon-Wavepacket" / "Datafiles"
 
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
@@ -355,6 +363,49 @@ def pores():
     return fig
 
 
+def confined():
+
+    """
+    Closed forms for films, wires and spheres. Measured silicon films: refs. [18] and [19] of README.md
+    """
+
+    fig, (ax_shape, ax_plane, ax_si) = plt.subplots(1, 3, figsize=(10.5, 3.9))
+    shapes = [("Film, along", film_in_plane, BLUE), ("Film, across", film_cross_plane, ORANGE),
+              ("Round wire", wire_circular, AQUA), ("Sphere", sphere, YELLOW)]
+    kn = np.logspace(-2, 2, 300)
+    for label, function, color in shapes:
+        ax_shape.plot(kn, function(kn, 1), color=color, label=label)
+    points = np.logspace(-1, 1, 7)
+    runs = run([("DiffWall", "cosine", 1.0, k, 20000, 0.05, 50 + i) for i, k in enumerate(points)])
+    values, errors = (np.array([r[key][1] for r in runs]) for key in ("kappa", "kappa_se"))
+    ax_shape.errorbar(points, values, errors, fmt="o", color=BLUE, markersize=6, markeredgecolor="white",
+                      label="Ray tracing, film")
+    print(f"  ray tracing: largest deviation {np.abs((values - film_in_plane(points, 1))/errors).max():.1f} s.e.")
+    ax_shape.set(title="(a) One mean free path", xlabel="Mean free path / size", xscale="log", yscale="log",
+                 ylabel=r"$\kappa/\kappa_\mathrm{bulk}$", ylim=(3e-3, 1.3))
+    ax_shape.legend(loc="lower left")
+
+    for reflection, color in ((0.5, BLUE), (0.9, ORANGE)):
+        ax_plane.plot(kn, stack_cross_plane(kn, 1, reflection), color=color, label=f"Closed form, R = {reflection}")
+        model = [wall_conductivity(k, reflection, "specular")[0] for k in kn]
+        ax_plane.plot(kn, model, "--", color=color, label=f"Ray tracing model, R = {reflection}")
+    ax_plane.set(title="(b) Mirror planes, across", xlabel="Mean free path / distance", xscale="log", yscale="log",
+                 ylabel=r"$\kappa/\kappa_\mathrm{bulk}$", ylim=(3e-4, 1.3))
+    ax_plane.legend(loc="lower left")
+
+    silicon = PhononSpectrum(*np.loadtxt(SILICON, delimiter=",", unpack=True))
+    sizes = np.logspace(0.7, 4.3, 60)
+    for label, function, color in shapes[:3]:
+        ratio = [np.sum(silicon.kappa*function(silicon.mean_free_path, d*1e-9))/silicon.kappa.sum() for d in sizes]
+        ax_si.plot(sizes, ratio, color=color, label=label)
+    ax_si.errorbar([9], [9/148], [2/148], fmt="s", color=INK, markersize=6, label="Measured, along [18]")
+    ax_si.plot([15, 1518], [0.13, 0.74], "D", color=INK, markersize=6, label="Measured, along [19]")
+    ax_si.set(title="(c) Silicon, 300 K", xlabel="Thickness or diameter [nm]", xscale="log", ylim=(0, 1),
+              ylabel=r"$\kappa/\kappa_\mathrm{bulk}$")
+    ax_si.legend(loc="upper left")
+    return fig
+
+
 def silicon_packet():
 
     a, cells = 5.432, 1200  # Lattice parameter of the hessian [angstrom], and cells of the chain along z
@@ -544,8 +595,9 @@ def mismatch_full_band():
 
 
 FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, hcacf=hcacf,
-               conductivity=conductivity, super_suppression=super_suppression, pores=pores, silicon_packet=silicon_packet,
-               band_crossing=band_crossing, mismatch=mismatch, mismatch_full_band=mismatch_full_band)
+               conductivity=conductivity, super_suppression=super_suppression, pores=pores, confined=confined,
+               silicon_packet=silicon_packet, band_crossing=band_crossing, mismatch=mismatch,
+               mismatch_full_band=mismatch_full_band)
 
 
 def main():
