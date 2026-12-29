@@ -13,7 +13,8 @@ dependencies = ["numpy>=1.21", "scipy>=1.7"]
 
 [project.optional-dependencies]
 plot = ["matplotlib"]
-dev = ["pytest", "ruff", "matplotlib"]
+phono3py = ["h5py"]
+dev = ["pytest", "ruff", "matplotlib", "h5py"]
 
 [project.urls]
 Repository = "https://github.com/ariahosseini/InterfacePhononsToolkit"

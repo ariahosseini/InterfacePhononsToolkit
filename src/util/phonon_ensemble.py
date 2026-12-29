@@ -32,6 +32,8 @@ class EnsembleResult:
     kappa_time: integral of acf from 0 to time [velocity^2 * time], shape (n,)
     kappa, kappa_se: thermal conductivity over volumetric heat capacity along x, y, z [velocity^2 * time], shape (3,).
         The bulk value is v_g^2 tau_mean / 3
+    kappa_cv, kappa_cv_se: the same as kappa, with less noise: most of the part that comes from the random directions and
+        lifetimes at birth is removed, see _control_variate [velocity^2 * time], shape (3,)
     v_squared, v_squared_se: time average of the squared velocity along x, y, z over v_g^2 [unit-less], shape (3,).
         1/3 each when the scatterers leave an isotropic phonon gas isotropic
     frequency: frequency, not angular [1/time], shape (m,)
@@ -44,6 +46,8 @@ class EnsembleResult:
     kappa_time: np.ndarray
     kappa: np.ndarray
     kappa_se: np.ndarray
+    kappa_cv: np.ndarray
+    kappa_cv_se: np.ndarray
     v_squared: np.ndarray
     v_squared_se: np.ndarray
     frequency: np.ndarray
@@ -150,10 +154,13 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
             From birth to annihilation [unit-less], shape (num, 3)
         v_squared: np.ndarray
             Time integral of the squared velocity components [unit-less], shape (num, 3)
+        free: np.ndarray
+            Displacement of the same phonons if nothing scattered them [unit-less], shape (num, 3)
     """
 
     direction = _isotropic(num, rng)
     life = np.minimum(rng.exponential(1.0, num), num_bins*time_step*(1 - 1e-12))
+    free = direction*life[:, None]
     x = rng.uniform(0, inv_kn, num)  # Position between two rows
     now = np.zeros(num)
     displacement = np.zeros((num, 3))
@@ -193,7 +200,31 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
         with np.errstate(divide="ignore"):
             flight = inv_kn/np.abs(new[:, 0])  # The next row is one spacing away on either side
 
-    return np.cumsum(steps, axis=1)[:, :num_bins], displacement, v_squared
+    return np.cumsum(steps, axis=1)[:, :num_bins], displacement, v_squared, free
+
+
+def _control_variate(values, control, expected: float):
+
+    """
+    Mean of "values" and its standard error, with "control", a quantity of known mean "expected", as control variate
+
+    The control is what each phonon would contribute without scatterers. Where they matter little, the two are nearly
+    equal and their noise cancels: the error then goes to zero with the Knudsen number, while that of the plain mean
+    stays at about 2 % for 20,000 phonons. The coefficient is fitted to the same sample. That makes a bias of the order
+    1/number of phonons, much smaller than the standard error.
+
+    :arg
+        values, control: np.ndarray
+            One row per phonon, any unit, shape (num, 3)
+    :returns
+        mean, mean_se: np.ndarray
+            Same unit, shape (3,)
+    """
+
+    deviation = control - control.mean(axis=0)
+    slope = np.sum(deviation*values, axis=0)/np.sum(deviation**2, axis=0)
+    corrected = values - slope*(control - expected)
+    return corrected.mean(axis=0), corrected.std(axis=0, ddof=1)/np.sqrt(len(values))
 
 
 def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: float, num_phonons: int = 20000,
@@ -249,11 +280,11 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
     num_lags = min(int(round(max_lag/time_step)) + 1, num_bins)
     size = 2**int(np.ceil(np.log2(2*num_bins)))  # Zero padding, so that the correlation is not periodic
     acf, acf_sq, spectrum = np.zeros(num_lags), np.zeros(num_lags), np.zeros(size//2 + 1)
-    displacement, v_squared = [], []
+    displacement, v_squared, free = [], [], []
 
     for start in range(0, num_phonons, chunk):
         num = min(chunk, num_phonons - start)
-        flux, dr, v2 = _trace(num, mode, L/(v_g*tau_mean), alpha, emission, rng, num_bins, time_step)
+        flux, dr, v2, dr_free = _trace(num, mode, L/(v_g*tau_mean), alpha, emission, rng, num_bins, time_step)
         power = np.abs(np.fft.rfft(flux, size, axis=1))**2*time_step
         one = np.fft.irfft(power, size, axis=1)[:, :num_lags]
         acf += one.sum(axis=0)
@@ -261,6 +292,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
         spectrum += power.sum(axis=0)*time_step
         displacement.append(dr)
         v_squared.append(v2)
+        free.append(dr_free)
 
     def standard_error(values):
         return values.std(axis=0, ddof=1)/np.sqrt(num_phonons)
@@ -268,6 +300,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
     acf /= num_phonons
     acf_se = np.sqrt(np.maximum(acf_sq/num_phonons - acf**2, 0)/(num_phonons - 1))
     kappa_one = np.concatenate(displacement)**2/2
+    kappa_cv, kappa_cv_se = _control_variate(kappa_one, np.concatenate(free)**2/2, expected=1/3)
     v_squared = np.concatenate(v_squared)
 
     increments = (acf[1:] + acf[:-1])/2*time_step
@@ -278,6 +311,8 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
         kappa_time=np.concatenate([[0], np.cumsum(increments)])*v_g**2*tau_mean,
         kappa=kappa_one.mean(axis=0)*v_g**2*tau_mean,
         kappa_se=standard_error(kappa_one)*v_g**2*tau_mean,
+        kappa_cv=kappa_cv*v_g**2*tau_mean,
+        kappa_cv_se=kappa_cv_se*v_g**2*tau_mean,
         v_squared=v_squared.mean(axis=0),
         v_squared_se=standard_error(v_squared),
         frequency=np.arange(size//2 + 1)/(size*time_step*tau_mean),
