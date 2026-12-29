@@ -1,0 +1,18 @@
+# Mass weighted hessian of the relaxed structure data.${s}-relaxed
+#   lmp -in in.hessian -var s ge  -var element Ge
+#   lmp -in in.hessian -var s sic -var element C
+# Writes dump.${s} (positions [angstrom]) and hessian.${s}.bin (doubles, in 1/ps^2, eigenvalues +omega^2)
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${s}-relaxed
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) ${element}
+
+thermo_style    custom step pe fmax
+run             0
+write_dump      all custom dump.${s} id type xu yu zu modify sort id format float %.10f
+dynamical_matrix all eskm 1e-3 file hessian.${s}.bin binary yes

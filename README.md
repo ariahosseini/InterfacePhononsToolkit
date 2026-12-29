@@ -514,11 +514,7 @@ print(local_sum(energy, np.arange(54) // 18)[0].max())                          
 
 The structures are assumptions. Si/Ge is coherent and relaxed to one common lattice constant (5.558 Å in the plane). Si/SiC has 4 cells of Si on 5 cells of 3C-SiC, is annealed at 1500 K for 10 ps and cooled in another 10 ps, so its interface is disordered and only one sample of many. The modes are those that fit the box, not the whole range of wave vectors along the interface.
 
-The earlier figures of this section are below. Their structures and scripts are not known. The main bands agree with the new figure, and the modes of Si/SiC above 40 THz are there too.
-
-| Si/Ge, earlier | Si/SiC, earlier |
-| --- | --- |
-| ![Earlier local participation ratio of Si/Ge](figs/PR_ge.png) | ![Earlier local participation ratio of Si/SiC](figs/PR_sic.png) |
+The relaxed structures, the LAMMPS input and the plotted values are in the folder of the example, so the figure can be drawn without LAMMPS. The hessians (600 MB) are not included. `./run.sh` computes them again.
 
 ## Interface mismatch models
 
@@ -603,7 +599,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex3-Google-Colab-Ray-Tracing`](examples/Ex3-Google-Colab-Ray-Tracing) | Notebooks with pore-resolved, three-dimensional ray tracing. The parallel one reads and writes files in Google Drive. |
 | [`Ex4-Scattering-Models`](examples/Ex4-Scattering-Models) | Sweeps the four scattering models over α and Kn, as in Figs. 5 to 7 of [[2](#references)]. |
 | [`Ex5-Pore-Ray-Tracing`](examples/Ex5-Pore-Ray-Tracing) | Suppression by aligned and staggered pores against the fits of [[3](#references)]. |
-| [`Ex6-Participation-Ratio`](examples/Ex6-Participation-Ratio) | Participation ratio of all modes of a Si/Ge and a Si/SiC interface. About 20 minutes on one core. Needs LAMMPS. |
+| [`Ex6-Participation-Ratio`](examples/Ex6-Participation-Ratio) | Participation ratio of all modes of a Si/Ge and a Si/SiC interface. About 7 minutes on one core, or 20 with the relaxation. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -642,7 +638,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1 and `participation_ratio.png` from Example 6. The transmission figures and the earlier participation ratio figures have no script.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1 and `participation_ratio.png` from Example 6. The transmission figures have no script.
 
 ## References
 

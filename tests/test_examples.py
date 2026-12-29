@@ -82,3 +82,16 @@ def test_participation_ratio_structures():
         nearest = np.sort(distance, axis=1)[:, 1]
         inside = np.abs(positions[:, 2] - box[2] / 4) < 5
         assert nearest.min() > 1.2 and low < nearest[inside].min() and nearest[inside].max() < high
+
+
+def test_participation_ratio_data(tmp_path):
+    """The stored structures and tables fit together, and the figure is drawn from them without LAMMPS"""
+    folder = EXAMPLES / 'Ex6-Participation-Ratio'
+    for name, count in (('ge', 1728), ('sic', 2368)):
+        atoms = (folder / 'Datafiles' / f'data.{name}-relaxed').read_text().split('# atomic\n\n')[1].splitlines()
+        thz, ratio, share = np.loadtxt(folder / 'Datafiles' / f'modes.{name}.csv.gz', delimiter=',', skiprows=1).T
+        assert len(atoms) == count and len(thz) == 3 * count
+        assert thz[:3] == pytest.approx(np.zeros(3), abs=1e-3)  # Stable
+        assert np.all((ratio >= 1 / count - 1e-5) & (ratio <= 1)) and np.all((share >= 0) & (share <= 1))
+    load(folder / 'PLOT.py').main(figure=tmp_path / 'figure.png')
+    assert (tmp_path / 'figure.png').exists()

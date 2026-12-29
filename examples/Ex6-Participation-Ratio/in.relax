@@ -1,8 +1,7 @@
-# Relax data.${s} and compute its mass weighted hessian
+# Relax data.${s}, which STRUCTURE.py writes, to data.${s}-relaxed
 #   lmp -in in.relax -var s ge  -var element Ge -var anneal 0
 #   lmp -in in.relax -var s sic -var element C  -var anneal 20000
 # "anneal" is the number of steps at 1500 K and again of the cooling to 10 K, for bonds to form at a mismatched interface
-# Writes dump.${s} (positions [angstrom]) and hessian.${s}.bin (doubles, in 1/ps^2, eigenvalues +omega^2)
 
 units           metal
 boundary        p p p
@@ -34,5 +33,5 @@ minimize        0 1e-8 20000 200000
 min_style       fire
 minimize        0 1e-8 20000 200000
 
-write_dump      all custom dump.${s} id type xu yu zu modify sort id format float %.10f
-dynamical_matrix all eskm 1e-3 file hessian.${s}.bin binary yes
+velocity        all set 0 0 0
+write_data      data.${s}-relaxed nocoeff
