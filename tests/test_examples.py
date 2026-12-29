@@ -269,4 +269,23 @@ def test_packet_3d_data(tmp_path):
             assert beams[f'v{axis}_angstrom_per_ps'][strong] == pytest.approx(
                 beams[f'refracted_v{axis}_angstrom_per_ps'][strong], abs=3)
     plot.main(folder / 'Datafiles', tmp_path)
-    assert (tmp_path / 'wavepacket_3d.png').exists()
+    assert len(list(tmp_path.glob('wavepacket_3d*.png'))) == 2
+
+
+def test_packet_3d_waves():
+    """The stored atoms show waves with the wave vector of the packet, and its polarization"""
+    plot = load(EXAMPLES / 'Ex9-Wavepacket-3D' / 'PLOT.py')
+    folder, scan = EXAMPLES / 'Ex9-Wavepacket-3D' / 'Datafiles', np.linspace(-0.6, 0.6, 121)
+    for name, polarization in (('ge-L0', [0, 0, 1]), ('ge-T0', [1, 0, 0]), ('ge-T35', [0, 1, 0]), ('ge-L35', None)):
+        with np.load(folder / f'{name}-wave.npz') as data:
+            found = data['polarization']
+        center = np.array([plot.table(folder, f'{name}-packet.csv')[f'q{a}'][0] for a in 'xyz'])
+        if polarization is None:  # Close to the wave vector, but not along it
+            assert found @ center / np.linalg.norm(center) > 0.97
+        else:
+            assert found == pytest.approx(polarization, abs=1e-6)
+        (z, x, y, displacement, time), = plot.atoms(folder, name, (0,))[0]
+        assert time == 0 and 4.8e-4 < np.abs(displacement).max() < 5e-4 * np.sqrt(2)  # 5e-4 for each component
+        for wave, other, position, away in ((center[2], center[0], z, x), (center[0], center[2], x, z)):
+            strength = [np.abs(np.sum(displacement * np.exp(-1j * (q * position + other * away)))) for q in scan]
+            assert abs(scan[np.argmax(strength)]) == pytest.approx(wave, abs=0.02)  # Without a phase, q and -q are equal

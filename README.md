@@ -593,6 +593,10 @@ velocity, spread = packet["waves"].group_velocity()         # angstrom/ps, and t
 
 *From [Example 9](examples/Ex9-Wavepacket-3D), Tersoff potential, σ = 0.05 Å⁻¹ along and across. (a, b) Kinetic energy in LAMMPS, summed over y, at three times in one map (color: square root), for wave vectors at 35° to the normal of the interface. Lines: paths from the group velocities, with refracted waves from the bands of both crystals at equal frequency and in-plane wave vector. Solid: longitudinal (L), dashed: transverse (T). The faint sharp edges are where the periodic box ends. (c) Way of the center and standard deviation of the energy of a transverse packet with its center on [111]. Symbols: LAMMPS, lines: exact harmonic motion. A packet that stays on the axis would move equally far along x and z. (d) Share of the energy that passes.*
 
+![The waves of two packets in 3D at a Si/Ge interface](figs/wavepacket_3d_atoms.png)
+
+*The waves of the two packets at an angle. Every dot is an atom, colored by its displacement along the polarization of the incoming packet, which is in the x-z plane for the longitudinal packet and along y for the transverse one. Atoms that move less than 4 × 10⁻⁵ Å are left out. The packets are cut open through the center, so the front shows the wave fronts. (c) Reflected longitudinal waves (top left), reflected transverse waves below them, and transmitted longitudinal waves (right).*
+
 At the relaxed Si/Ge [001] interface (245,760 atoms), with x along [110] and z along [001]:
 
 | Packet | $`\mathbf{q}_o`$ (Å⁻¹) | Frequency (THz) | Angle of the energy in Si | In Ge (from the bands) | Passes, LAMMPS | Green's function |
@@ -787,7 +791,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, and `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, and `wavepacket_3d.png` from Example 9.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, and `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, and `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9.
 
 ## References
 

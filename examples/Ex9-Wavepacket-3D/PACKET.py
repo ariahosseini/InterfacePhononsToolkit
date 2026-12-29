@@ -36,6 +36,7 @@ EV = 1.0364269e-4  # g/mol angstrom^2/ps^2
 SILICON = 5.432
 BULK, INTERFACE = (28, 28, 34), 32  # Cubic cells of silicon alone, and copies of the box of Example 8 along x and y
 BOX = 'ge-001-cold'
+SHOWN = 0.08        # Atoms that move less than this share of AMPLITUDE are not in the 3D pictures
 KINDS = {'transverse': slice(0, 2), 'longitudinal': slice(2, 3), 'optical': slice(3, None)}  # By frequency
 FILES = Path(__file__).resolve().parents[1] / 'Ex1-Phonon-Wavepacket' / 'Datafiles'
 
@@ -243,6 +244,34 @@ def collision(name, folder=Path('.')):
     return row, rows, np.array(maps), edge
 
 
+def wave(name, folder=Path('.')):
+
+    """
+    Displacements for 3D pictures of a packet at the interface, in small integers
+
+    "position" holds z, x and y in units of 0.01 angstrom, "displacement" the part along the polarization of the packet
+    in units of 2e-8 angstrom, and "frame" the number of the frame. The half of the box with y above the center of the
+    packet is kept, so that the pictures show a cut through it. "polarization" is a unit vector along x, y and z.
+    """
+
+    setup, _, _, positions, _, box, _, _ = at_interface(name)
+    motion = wavepacket_3d(**setup)['displacements']
+    polarization = np.linalg.eigh(motion.T @ motion)[1][:, -1]
+    polarization *= np.sign(polarization[np.argmax(np.abs(polarization))])
+    corner = np.stack(np.meshgrid(range(INTERFACE), range(INTERFACE), indexing='ij'), -1).reshape(-1, 2) * np.diag(box)[:2]
+    rest = (positions[:, None] + np.pad(corner, ((0, 0), (0, 1)))).reshape(-1, 3)
+    size = np.diag(box) * [INTERFACE, INTERFACE, 1]
+    parts = []
+    for number, frame in enumerate(read_dump(folder / f'frames.{name}')):
+        along = (frame['atoms'][:, 2:5] - rest) @ polarization
+        kept = (np.abs(along) > SHOWN * AMPLITUDE) & (rest[:, 1] % size[1] >= setup['start'][1])
+        parts.append((np.full(kept.sum(), number), (rest[kept] % size)[:, [2, 0, 1]], along[kept]))
+    frame, position, along = (np.concatenate(part) for part in zip(*parts))
+
+    return dict(frame=frame.astype(np.uint8), position=np.round(100 * position).astype(np.uint16),
+                displacement=np.round(along / 2e-8).astype(np.int16), polarization=polarization)
+
+
 def drift(name, folder=Path('.')):
     """Largest change of the total energy during a run in LAMMPS, in units of the energy of the packet"""
     rows = [line.split() for line in (folder / f'log.{name}').read_text().splitlines()]
@@ -268,6 +297,7 @@ def analyse(name, tables, folder=Path('.')):
         kinetic energy that has passed, the same from the Green's function, and the sum over all outgoing modes
     <name>-beams.csv — energy and mean group velocity of the outgoing modes, and the velocity that refraction gives for
         the center of the packet, which is empty if there is no such mode
+    <name>-wave.npz — displacements for 3D pictures, see wave
     <name>-map.csv.gz — frame, number of the square along z and x, and its share of the kinetic energy. A square is two
         layers thick and one cell of the interface wide
     """
@@ -299,6 +329,7 @@ def analyse(name, tables, folder=Path('.')):
         best = np.array(best) * [1, 1, 1 if side == 'transmitted' else -1]
         lines.append(','.join([name, side, kind, *(f'{x:.6g}' for x in (energy, *velocity, *best))]))
     (tables / f'{name}-beams.csv').write_text('\n'.join(lines) + '\n')
+    np.savez_compressed(tables / f'{name}-wave.npz', **wave(name, folder))
     print(','.join(header), ','.join([name, *values]), *lines, sep='\n')
     frame, z, x = np.nonzero(maps > 1e-6)
     with gzip.open(tables / f'{name}-map.csv.gz', 'wt') as file:

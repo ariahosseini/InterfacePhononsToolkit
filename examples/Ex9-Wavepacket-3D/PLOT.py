@@ -3,7 +3,7 @@ Plot the tables of PACKET.py
 
 usage: PLOT.py [tables] [figures] [extension]        by default Datafiles, the figs folder of the repository and png
 
-Draws wavepacket_3d.
+Draws wavepacket_3d and, from the displacements of the atoms, wavepacket_3d_atoms.
 """
 
 import gzip
@@ -13,13 +13,18 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
+from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 HERE = Path(__file__).resolve().parent
 INK, MUTED = '#191919', '#666666'
 BLUE, ORANGE, AQUA = '#257de0', '#f47230', '#00b894'
 SHADES = LinearSegmentedColormap.from_list('shades', ['#ffffff', '#b7d3f6', '#5598e7', '#256abf', '#0d366b'])
 CASES = {'ge-L0': 'L, 0°', 'ge-L35': 'L, 35°', 'ge-T0': 'T, 0°', 'ge-T35': 'T, 35°'}
+SIGNS = LinearSegmentedColormap.from_list('signs', ['#0d4fa3', '#257de0', '#e9e9e9', '#f47230', '#a83c05'])
 LINES = {'longitudinal': '-', 'transverse': (0, (4, 2))}
+DEPTH = 65        # Of the 3D pictures along y [angstrom]
+WIDE = (20, 290)  # The same along z
+STRONG = 2e-4     # Displacement with the full color [angstrom]
 STYLE = {'font.family': 'sans-serif', 'font.sans-serif': ['Arial', 'Helvetica', 'Liberation Sans', 'DejaVu Sans'],
          'font.size': 8, 'axes.titlesize': 8.5, 'axes.titlelocation': 'left', 'axes.linewidth': 0.7,
          'axes.edgecolor': INK, 'axes.labelcolor': INK, 'xtick.color': INK, 'ytick.color': INK, 'xtick.direction': 'in',
@@ -109,6 +114,95 @@ def paths(ax, tables, name, incoming, chosen):
         ax.annotate(name, (z, 0.03), xycoords=('data', 'axes fraction'), ha='right' if name == 'Si' else 'left', color=INK)
 
 
+def atoms(tables, name, chosen):
+
+    """
+    Atoms that move at some frames: z, x and y [angstrom], displacement [angstrom] and time [ps] of each frame, and the
+    height of the interface. The packet starts at x = y = 0, and x is put where the packet really is, as in unrolled
+    """
+
+    path = unrolled(tables, name, chosen)[-1]
+    packet, edge = path['packet'], path['hit'][0]
+    data = np.load(Path(tables) / f'{name}-wave.npz')
+    result = []
+    for frame in chosen:
+        mask, time = data['frame'] == frame, frame * path['step']
+        z, x, y = (data['position'][mask] / 100).T
+        x, y = x - packet['width'] / 2, y - packet['width'] / 2
+        velocity = np.array([packet['vz_angstrom_per_ps'], packet['vx_angstrom_per_ps']])
+        centers = {side: [path['hit'] + (time - path['crossing']) * beam[3] for beam in path['beams'] if beam[0] == side]
+                   for side in ('reflected', 'transmitted')}
+        if time < path['crossing']:
+            centers = dict.fromkeys(centers, [np.array([path['start'], 0]) + time * velocity])
+        images = x + packet['width'] * np.arange(-1, 3)[:, None]
+        for below, side in ((True, 'reflected'), (False, 'transmitted')):
+            here = (z < edge) == below
+            distance = np.min([np.hypot(z[here] - c[0], images[:, here] - c[1]) for c in centers[side]], axis=0)
+            x[here] = images[np.argmin(distance, axis=0), np.flatnonzero(here)]
+        result.append((z, x, y, data['displacement'][mask] * 2e-8, time))
+
+    return result, edge
+
+
+def picture(ax, z, x, y, displacement, edge, limits, zoom):
+    """One 3D picture: atoms colored by their displacement, cut open through the center of the packet"""
+    color = SIGNS(0.5 + 0.5 * np.clip(displacement / STRONG, -1, 1))
+    color[:, 3] = np.clip(1.6 * np.abs(displacement) / STRONG, 0.15, 1)
+    corners = [[(edge, 0, limits[0]), (edge, DEPTH, limits[0]), (edge, DEPTH, limits[1]), (edge, 0, limits[1])]]
+    plane = Poly3DCollection(corners, facecolor='#8a8a8a', edgecolor=MUTED, alpha=0.2, linewidth=0.6)
+    # From the back to the front: silicon, interface, germanium, and in each crystal the atoms with large y first
+    for part in (z < edge, z >= edge):
+        order = np.flatnonzero(part)[np.argsort(-y[part], kind='stable')]
+        ax.scatter(z[order], y[order], x[order], s=2.6, c=color[order], linewidths=0, depthshade=False, rasterized=True)
+        if plane is not None:
+            ax.add_collection3d(plane)
+            plane = None
+    ax.set(xlim=WIDE, ylim=(0, DEPTH), zlim=limits)
+    ax.set_box_aspect((WIDE[1] - WIDE[0], DEPTH, limits[1] - limits[0]), zoom=zoom)
+    ax.view_init(elev=20, azim=-70)
+    ax.set_axis_off()
+    low, high = limits
+    for line in ([(WIDE[0], 0, low), (WIDE[1], 0, low), (WIDE[1], DEPTH, low), (WIDE[0], DEPTH, low), (WIDE[0], 0, low)],
+                 [(WIDE[0], DEPTH, low), (WIDE[0], DEPTH, high), (WIDE[1], DEPTH, high), (WIDE[1], DEPTH, low)]):
+        ax.plot(*np.transpose(line), color='#c8c8c8', linewidth=0.5, zorder=0)
+    ax.text(edge - 8, DEPTH, high + 9, 'Si', ha='right', fontsize=7.5, color=INK)
+    ax.text(edge + 8, DEPTH, high + 9, 'Ge', ha='left', fontsize=7.5, color=INK)
+
+
+def directions(ax, low):
+    """Arrows of 50 angstrom along the three axes"""
+    corner = np.array([215, 0, low + 34])
+    for step, name in (((50, 0, 0), 'z'), ((0, 50, 0), 'y'), ((0, 0, 50), 'x')):
+        ax.quiver(*corner, *step, color=INK, linewidth=0.8, arrow_length_ratio=0.18)
+        ax.text(*(corner + 1.25 * np.array(step)), name, fontsize=7.5, color=INK, ha='center', va='center')
+    ax.text(*(corner + [25, 0, -9]), r'50 $\AA$', fontsize=6.5, color=INK, ha='center', va='top')
+
+
+def waves(tables, figures, extension):
+    """The waves of the packets at an angle, before, during and after they meet the interface"""
+    rows = (('ge-L35', 'Longitudinal', (0, 2, 3), (-50, 210), 0.42, 0.55, 1.17),
+            ('ge-T35', 'Transverse', (0, 2, 4), (-50, 110), -0.03, 0.46, 1.03))
+    fig = plt.figure(figsize=(7.2, 4.8), layout='none')
+    letters = iter('abcdef')
+    for name, kind, chosen, limits, bottom, height, zoom in rows:
+        frames, edge = atoms(tables, name, chosen)
+        for column, (z, x, y, displacement, time) in enumerate(frames):
+            ax = fig.add_axes([0.305 * column + 0.003, bottom, 0.302, height], projection='3d', computed_zorder=False)
+            ax.patch.set_alpha(0)
+            picture(ax, z, x, y, displacement, edge, limits, zoom)
+            fig.text(0.305 * column + 0.015, 0.962 if bottom > 0 else 0.402, f'({next(letters)}) {kind}, {time:.3g} ps',
+                     fontsize=8.5, color=INK)
+            if column == 0:
+                directions(ax, limits[0])
+    bar = fig.colorbar(plt.cm.ScalarMappable(plt.Normalize(-1e4 * STRONG, 1e4 * STRONG), SIGNS),
+                       cax=fig.add_axes([0.935, 0.3, 0.012, 0.4]), ticks=[-2, -1, 0, 1, 2])
+    bar.set_label(r'Displacement (10$^{-4}$ $\AA$)', fontsize=7.5, labelpad=2)
+    bar.ax.tick_params(labelsize=6.5)
+    bar.outline.set_linewidth(0.5)
+    fig.savefig(Path(figures) / f'wavepacket_3d_atoms.{extension}')
+    plt.close(fig)
+
+
 def main(tables=HERE / 'Datafiles', figures=HERE.parents[1] / 'figs', extension='png'):
 
     with plt.rc_context(STYLE):
@@ -150,6 +244,7 @@ def main(tables=HERE / 'Datafiles', figures=HERE.parents[1] / 'figs', extension=
         ax.set_title('(d) Share of the energy that passes')
         fig.savefig(Path(figures) / f'wavepacket_3d.{extension}')
         plt.close(fig)
+        waves(tables, figures, extension)
 
 
 if __name__ == '__main__':

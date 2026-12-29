@@ -105,6 +105,6 @@ Run `./run.sh` to send packets that are localized in all three directions throug
 
 [2] PACKET.py lists the packets in CASES. It puts 32 x 32 copies of the relaxed box side by side, adds the packet in the middle of the silicon and writes the data file. in.packet propagates it without a thermostat.
 
-[3] PACKET.py with a second argument analyses the run: center, width and distance from the exact harmonic motion in silicon, and at the interface the energy that passes, the energy and direction of the outgoing longitudinal and transverse waves, and maps of the kinetic energy. Its docstrings describe the tables.
+[3] PACKET.py with a second argument analyses the run: center, width and distance from the exact harmonic motion in silicon, and at the interface the energy that passes, the energy and direction of the outgoing longitudinal and transverse waves, maps of the kinetic energy, and the displacements of the atoms for 3D pictures. Its docstrings describe the tables.
 
-[4] PLOT.py draws the figure. `python PLOT.py` alone draws figs/wavepacket_3d.png from the tables in Datafiles, without LAMMPS.
+[4] PLOT.py draws the figures. `python PLOT.py` alone draws figs/wavepacket_3d.png and figs/wavepacket_3d_atoms.png from the tables in Datafiles, without LAMMPS.
