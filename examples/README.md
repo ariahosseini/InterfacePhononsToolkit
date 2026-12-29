@@ -66,3 +66,17 @@ Run `./run.sh` to compute all vibrational modes of a Si/Ge and a Si/SiC interfac
 [3] PARTICIPATION.py prints the interface modes and writes the tables modes.\*.csv.gz and local.\*.csv.gz. Its docstring describes the columns.
 
 [4] PLOT.py draws the figure. `python PLOT.py` alone draws figs/participation_ratio.png from the tables in Datafiles, without LAMMPS.
+
+## Ex7-Transmission
+
+Run `./run.sh` to compute the transmission of the Si/Ge interface against frequency in the folder `run/`, for transverse and longitudinal waves from both sides. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works) and takes about 5 minutes on one core.
+
+[1] STRUCTURE.py and in.relax of Example 1 give the relaxed interface, one primitive cell wide. STRUCTURE.py of this example lengthens both halves to 600 layers.
+
+[2] in.hessian relaxes this structure and writes the mass weighted hessian of the 40 layers around the interface.
+
+[3] PACKETS.py takes the bands of both sides from the hessian and writes one data file for each packet, and in.packet propagates them.
+
+[4] TRANSMISSION.py projects the last frame on the bands and writes transmission.csv, and green.csv with the Green's function. Its docstring describes the columns.
+
+[5] PLOT.py draws the figure. `python PLOT.py` alone draws figs/Transmission_si_ge.png from the tables in Datafiles, without LAMMPS.

@@ -95,3 +95,46 @@ def test_participation_ratio_data(tmp_path):
         assert np.all((ratio >= 1 / count - 1e-5) & (ratio <= 1)) and np.all((share >= 0) & (share <= 1))
     load(folder / 'PLOT.py').main(figure=tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
+
+
+def test_transmission_structure(tmp_path):
+    """The lengthened structure keeps the ends of the halves and adds bulk layers"""
+    load(EXAMPLES / 'Ex1-Phonon-Wavepacket' / 'STRUCTURE.py').main(1, tmp_path / 'data.structure')
+    head, atoms = (tmp_path / 'data.structure').read_text().split('# atomic\n\n')
+    rows = atoms.split('\n\nVelocities')[0]
+    box = np.array([line.split()[:2] for line in head.splitlines() if line.endswith('hi')], dtype=float)
+    tilt = np.array(next(line for line in head.splitlines() if line.endswith('yz')).split()[:3], dtype=float)
+    outer = box + [[min(0, *tilt[:2], tilt[0] + tilt[1]), max(0, *tilt[:2], tilt[0] + tilt[1])],
+                   [min(0, tilt[2]), max(0, tilt[2])], [0, 0]]
+    bounds = '\n'.join(f'{low:.12g} {high:.12g} {t:.12g}' for (low, high), t in zip(outer, tilt))
+    (tmp_path / 'data.relaxed').write_text(f'ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n1600\nITEM: BOX BOUNDS xy xz yz pp '
+                                           f'pp pp\n{bounds}\nITEM: ATOMS id type xu yu zu\n{rows}\n')
+
+    long = load(EXAMPLES / 'Ex7-Transmission' / 'STRUCTURE.py').main(tmp_path / 'data.relaxed', tmp_path / 'data.long')
+    short = np.array([row.split()[2:] for row in rows.splitlines()], dtype=float)
+    assert len(long) == 2400
+    heights = np.diff(long[::2, 2])
+    assert heights[:590] == pytest.approx(heights[100], abs=0.02)
+    assert heights[610:-10] == pytest.approx(heights[-100], abs=0.02)
+    assert long[1000:1400] - long[1000] == pytest.approx(short[600:1000] - short[600], abs=1e-6)  # The interface
+    grown = np.array(next(line for line in (tmp_path / 'data.long').read_text().splitlines()
+                          if line.endswith('zhi')).split()[:2], dtype=float)
+    assert np.diff(grown) - np.diff(box[2]) == pytest.approx(200 * (heights[100] + heights[-100]), abs=0.1)
+
+
+def test_transmission_data(tmp_path):
+    """In the stored tables, transmission and reflection add up to 1, and both directions are equal"""
+    folder = EXAMPLES / 'Ex7-Transmission'
+    packets, green = (np.genfromtxt(folder / 'Datafiles' / name, delimiter=',', skip_header=1,
+                                    converters={0: lambda side: float(side == 'ge')}, encoding='utf-8')
+                      for name in ('transmission.csv', 'green.csv'))
+    assert packets[:, 4] + packets[:, 5] == pytest.approx(1, abs=5e-3)
+    assert packets[:, 4] == pytest.approx(packets[:, 6], abs=6e-3)
+    # One of the two transverse bands alone is not quite equal, because the interface turns the polarization
+    for band, top, tolerance in ((0, 4.5, 1e-2), (2, 7.5, 1e-3)):
+        thz = np.linspace(0.5, top, 20)
+        curves = [green[(green[:, 0] == side) & (green[:, 1] == band)] for side in (0, 1)]
+        one, other = (np.interp(thz, curve[:, 2], curve[:, 4]) for curve in curves)
+        assert one == pytest.approx(other, abs=tolerance)
+    load(folder / 'PLOT.py').main(figure=tmp_path / 'figure.png')
+    assert (tmp_path / 'figure.png').exists()

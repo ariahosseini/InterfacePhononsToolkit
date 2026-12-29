@@ -1,0 +1,23 @@
+# Relax data.long and compute the mass weighted hessian of the layers around the Si/Ge interface in its middle
+# Writes the dump relaxed.long and hessian.bin (doubles, in 1/ps^2, eigenvalues +omega^2). -var first and last are the
+# ids of the atoms in the hessian. A force of 1e-7 eV/angstrom on all atoms already moves a crystal of this length by
+# more than the packets do, so the relaxation has to be tight
+
+units           metal
+boundary        p p p
+box             tilt large
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.long
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) Ge
+
+thermo_style    custom step pe fnorm fmax
+thermo          1000
+minimize        0 1e-9 100000 1000000
+write_dump      all custom relaxed.long id type xu yu zu modify sort id format float %.12f
+
+group           interface id ${first}:${last}
+run             0
+dynamical_matrix interface eskm 1e-3 file hessian.bin binary yes
