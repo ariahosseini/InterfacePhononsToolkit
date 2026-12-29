@@ -73,6 +73,7 @@ def main(case, sides=(0, 1), bands=(0, 1, 2), folder=Path('.')):
 
     system = case.split('-')[0]
     positions, types, box, _, crystals, middle = prepare(case, folder)
+    write(folder / f'data.{case}-rest', positions, types, box, SYSTEMS[system]['masses'], 0 * positions)
     for side in sides:
         for band in bands:
             displacements, velocities = initial(system, crystals, side, band, positions, middle)

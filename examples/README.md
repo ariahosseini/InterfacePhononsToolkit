@@ -91,7 +91,7 @@ Run `./run.sh` to compute the transmission and the thermal resistance of Si/Ge a
 
 [3] GREEN.py computes the transmission of all modes on a mesh of wave vectors, and of single bands at a right angle to the interface. Its docstring describes the tables. RESISTANCE.py makes the thermal resistance of them.
 
-[4] LENGTHEN.py makes both crystals 70 to 160 nm thick and in.long relaxes this structure. PACKETS.py writes one data file for each packet and in.packet propagates them without a thermostat. SPECTRA.py takes the last frame apart into modes, and prints how well the energy is conserved. For Si/SiC, the first annealed sample is used.
+[4] LENGTHEN.py makes both crystals 70 to 160 nm thick and in.long relaxes this structure. PACKETS.py writes one data file for each packet and in.packet propagates them without a thermostat. For Si/SiC, small forces of 1e-7 eV/Å are left, so in.rest also propagates the structure without a packet, and SPECTRA.py takes this motion off. SPECTRA.py takes the last frame apart into modes, and prints how well the energy is conserved. For Si/SiC, the first annealed sample is used.
 
 [5] COLLECT.py puts the tables together and PLOT.py draws the figures. `python PLOT.py` alone draws them in figs/ from the tables in Datafiles, without LAMMPS. `python PLOT.py Datafiles . pdf` writes PDFs.
 

@@ -27,7 +27,7 @@ def displacements_from(positions, reference, box):
     return difference - np.round(difference @ np.linalg.inv(box)) @ box
 
 
-def main(case, side, band, folder=Path('.'), step=0.25, width=0.1, weakest=1e-3):
+def main(case, side, band, folder=Path('.'), step=0.25, width=0.1, weakest=1e-2):
 
     """step and width are the distance of the frequencies and the standard deviation of the smoothing [THz]. Frequencies
     with less than "weakest" of the largest incoming energy are left out, and incoming waves that are too slow to come
@@ -37,14 +37,20 @@ def main(case, side, band, folder=Path('.'), step=0.25, width=0.1, weakest=1e-3)
     positions, _, box, interface, crystals, middle = prepare(case, folder)
     way = 1 if side == 0 else -1
     frame = next(read_dump(folder / f'final.{case}-{side}-{band}'))['atoms']
-    moved = displacements_from(frame[:, 2:5], positions, box), frame[:, 5:8]
+    moved = [displacements_from(frame[:, 2:5], positions, box), frame[:, 5:8]]
+    rest = folder / f'rest.{case}-{side}-{band}'
+    if rest.exists():  # The same structure at the same time without a packet
+        frame = next(read_dump(rest))['atoms']
+        moved[0] -= displacements_from(frame[:, 2:5], positions, box)
+        moved[1] -= frame[:, 5:8]
     start = initial(system, crystals, side, band, positions, middle)
 
     def modes(which, state):
         crystal = crystals[which]
-        here = crystal['atoms']
-        return crystal_mode_energy(state[0][here], state[1][here], crystal['masses'], interface.crystals[which],
-                                   crystal['side'].points, interface.folds[which], crystal['side'].thickness)
+        here, points = crystal['atoms'], crystal['side'].points
+        masses = crystal['masses'][:len(crystal['masses']) // points.shape[1]]  # Of one cell
+        return crystal_mode_energy(state[0][here], state[1][here], masses, interface.crystals[which], points,
+                                   interface.folds[which], crystal['side'].thickness)
 
     source = modes(side, start)
     before = source[2].sum()
@@ -66,8 +72,8 @@ def main(case, side, band, folder=Path('.'), step=0.25, width=0.1, weakest=1e-3)
     passed = smooth_spectrum(omega, other[0][travels[0]], other[2][travels[0]], width * THZ) / incoming
     back = smooth_spectrum(omega, same[0][travels[1]], same[2][travels[1]], width * THZ) / incoming
 
-    fine = THZ * np.arange(omega[0] / THZ - 4 * width, min(omega[-1] / THZ + 4 * width, frequency[top] / THZ), width / 4)
-    pick = np.unique([np.argmin(np.abs(frequency[:top] - f)) for f in fine])
+    fine = np.arange(omega[0] / THZ - 4 * width, min(omega[-1] / THZ + 4 * width, frequency[top] / THZ), width / 4)
+    pick = np.unique([np.argmin(np.abs(frequency[:top] - THZ * f)) for f in fine])
     exact = interface.mode_transmission(frequency[pick], waves[:, pick], phase[pick], way)
     weight = smooth_spectrum(frequency[pick], source[0], source[2], width / 4 * THZ) * np.gradient(frequency[pick])
     kernel = np.exp(-((omega[:, None] - frequency[pick]) / (width * THZ)) ** 2 / 2) * weight

@@ -41,22 +41,29 @@ long() {  # Lengthen one box and write its packets to jobs.<case>: case, thickne
     lammps in.long "$1-long" -var s "$1" -var elements "$(elements "$1")"
     python "$here/PACKETS.py" "$1" > "jobs.$1"
 }
+rest() {  # Propagate the same structure without a packet, for Si/SiC, where small forces are left: case, ...
+    [[ $1 == sic* ]] || return 0
+    sort -k 2n "jobs.$1" > "rest.jobs.$1"
+    lammps in.rest "$1-rest" -var s "$1" -var dt 0.0005 -var elements "$(elements "$1")" \
+        -var packets $(cut -d ' ' -f 1 "rest.jobs.$1") -var times $(cut -d ' ' -f 2 "rest.jobs.$1")
+}
 packet() {  # Propagate one packet and analyse it: name, time
     local step=0.001 rest=${1%-*}
     [[ $1 == sic* ]] && step=0.0005  # With 1 fs, the stiff bonds at the Si/SiC interface make energy
     lammps in.packet "$1" -var p "$1" -var time "$2" -var dt $step -var elements "$(elements "$1")"
     python "$here/SPECTRA.py" "${rest%-*}" "${rest##*-}" "${1##*-}"
 }
-export -f elements lammps sample long packet
+export -f elements lammps sample long rest packet
 
 for system in $SYSTEMS; do for direction in $DIRECTIONS; do
     echo "$system-$direction cold"
-    [[ $system == sic ]] && for n in $SAMPLES; do echo "$system-$direction $n"; done
+    if [[ $system == sic ]]; then for n in $SAMPLES; do echo "$system-$direction $n"; done; fi
 done; done | xargs -P "$JOBS" -L 1 bash -c 'sample "$@"' _
 
 for system in $SYSTEMS; do for direction in $DIRECTIONS; do
     [[ $system == ge ]] && echo "ge-$direction-cold 1600 1600" || echo "sic-$direction-1 700 1000"
 done; done | tee long.jobs | xargs -P "$JOBS" -L 1 bash -c 'long "$@"' _
+xargs -P "$JOBS" -L 1 bash -c 'rest "$@"' _ < long.jobs
 while read -r case _; do cat "jobs.$case"; done < long.jobs | xargs -P "$JOBS" -L 1 bash -c 'packet "$@"' _
 
 python "$here/COLLECT.py" . tables
