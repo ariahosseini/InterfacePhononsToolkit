@@ -1,0 +1,17 @@
+# Relax data.${s}-long at a fixed box to dump.${s}-long. The forces have to become tiny: 1e-7 eV/angstrom on every atom
+# move a crystal of this length by more than the wavepackets do
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${s}-long
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff ${elements}
+
+thermo          1000
+thermo_style    custom step pe fnorm fmax
+minimize        0 1e-9 2000 20000
+write_dump      all custom dump.${s}-long id type xu yu zu modify sort id format float %.12f
+print           "FINAL $(pe) $(fmax)"

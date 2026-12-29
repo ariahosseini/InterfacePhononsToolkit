@@ -1,0 +1,26 @@
+# Mass weighted force constants [1/ps^2], eigenvalues +omega^2, of the atoms 1 to ${n} of data.${s}: the binary file
+# hessian.${s}. The forces have to be zero. With -var free 1 the box first relaxes along z, and dump.${s} holds the
+# relaxed positions
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${s}
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff ${elements}
+
+variable        free index 0
+thermo_style    custom step pe lz fmax
+if "${free} > 0" then &
+    "fix relax all box/relax z 0 nreset 10" &
+    "minimize 0 1e-9 5000 50000" &
+    "unfix relax" &
+    "minimize 0 1e-11 5000 50000"
+
+write_dump      all custom dump.${s} id type xu yu zu modify sort id format float %.12f
+run             0
+print           "FINAL $(lz) $(fmax)"
+group           region id 1:${n}
+dynamical_matrix region eskm 1e-3 file hessian.${s} binary yes

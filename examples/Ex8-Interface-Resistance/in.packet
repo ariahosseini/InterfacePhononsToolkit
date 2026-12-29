@@ -1,0 +1,23 @@
+# Propagate the packet in data.${p}, which PACKETS.py writes, without a thermostat, and keep the last frame
+# The energy in log.${p} is the change since the start [eV]
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${p}
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff ${elements}
+
+variable        dt index 0.001
+timestep        ${dt}
+fix             NVE all nve
+run             0
+variable        start equal $(etotal:%.15g)
+variable        change equal etotal-v_start
+thermo_style    custom step ke v_change pe
+thermo_modify   format float %.8g
+thermo          $(floor(v_time/v_dt/50))
+run             $(ceil(v_time/v_dt))
+write_dump      all custom final.${p} id type xu yu zu vx vy vz modify sort id format float %.15g

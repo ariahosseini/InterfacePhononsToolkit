@@ -138,3 +138,57 @@ def test_transmission_data(tmp_path):
         assert one == pytest.approx(other, abs=tolerance)
     load(folder / 'PLOT.py').main(figure=tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
+
+
+@pytest.fixture
+def interface_scripts(monkeypatch):
+    """The scripts of Example 8 import each other"""
+    folder = EXAMPLES / 'Ex8-Interface-Resistance'
+    monkeypatch.syspath_prepend(folder)
+    return folder
+
+
+@pytest.mark.parametrize('direction', ['001', '110', '111'])
+def test_interface_crystals(interface_scripts, direction):
+    """Every atom has four neighbors at the right distance, all of the other sublattice"""
+    crystals = load(interface_scripts / 'CRYSTALS.py')
+    cell, a, layers = crystals.CELLS[direction], 4.32, 6
+    plane = np.array(cell['plane']) * a
+    positions, types, _ = crystals.crystal(direction, 4, layers, plane, a * cell['shift'][2], (2, 1))
+    box = np.zeros((3, 3))
+    box[:2, :2], box[2, 2] = 4 * plane, layers * a * cell['shift'][2]
+    assert len(positions) / np.linalg.det(box) == pytest.approx(8 / a ** 3)
+    away = (positions[:, None] - positions) @ np.linalg.inv(box)
+    distance = np.linalg.norm((away - np.round(away)) @ box, axis=2)
+    bonds = np.abs(distance - np.sqrt(3) / 4 * a) < 1e-6
+    assert np.all(bonds.sum(axis=1) == 4) and np.sort(distance, axis=1)[:, 1].min() > 0.43 * a
+    assert not np.any(bonds & (types[:, None] == types))
+
+
+def test_interface_boxes(interface_scripts, tmp_path):
+    """The boxes hold 4 cells of Si on 5 of SiC, and the lengthened ones have the same interfaces"""
+    crystals = load(interface_scripts / 'CRYSTALS.py')
+    lengthen = load(interface_scripts / 'LENGTHEN.py')
+    for direction, silicon, other in (('001', 512, 1000), ('110', 768, 1400), ('111', 480, 900)):
+        positions, types, plane, height, count = crystals.build('sic', direction)
+        assert (count, len(types)) == (silicon, silicon + other)
+        assert np.sum(types == 2) == other / 2
+        tilt = plane[1, 0]
+        bounds = f'0 {plane[0, 0] + tilt:.10f} {tilt:.10f}\n0 {plane[1, 1]:.10f} 0\n0 {height:.10f} 0\n'
+        rows = '\n'.join('{} {} {:.10f} {:.10f} {:.10f}'.format(i, t, *xyz)
+                         for i, (t, xyz) in enumerate(zip(types, positions), 1))
+        case = f'sic-{direction}-1'
+        (tmp_path / f'dump.{case}').write_text(
+            f'ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n{len(types)}\nITEM: BOX BOUNDS xy xz yz pp pp pp\n{bounds}'
+            f'ITEM: ATOMS id type xu yu zu\n{rows}\n')
+        layers = lengthen.main(case, (100, 120), tmp_path)
+        text = (tmp_path / f'data.{case}-long').read_text().split('# atomic\n\n')[1].split('\n\nVel')[0]
+        long = np.array([row.split() for row in text.splitlines()], dtype=float)
+        sizes = silicon // crystals.SYSTEMS['sic']['layers'][direction][0], other // crystals.SYSTEMS['sic']['layers'][
+            direction][1]
+        assert len(long) == layers[0] * sizes[0] + layers[1] * sizes[1]
+        first = layers[0] * sizes[0]
+        near = slice(first - 3 * sizes[0], first + 3 * sizes[1])
+        same = slice(silicon - 3 * sizes[0], silicon + 3 * sizes[1])
+        assert long[near, 2:] - long[first, 2:] == pytest.approx(positions[same] - positions[silicon], abs=1e-6)
+        assert np.ptp(long[:first, 4]) > 95 and np.ptp(long[first:, 4]) > 115
