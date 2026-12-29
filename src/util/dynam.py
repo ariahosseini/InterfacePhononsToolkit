@@ -195,6 +195,71 @@ def dynamical_matrix(path_to_mass_weighted_hessian: str, path_to_atoms_positions
     return eig_vector.reshape(-1, 3 * num_atoms_unit_cell), np.sqrt(np.abs(eig_value)), points
 
 
+def brillouin_zone_modes(path_to_mass_weighted_hessian: str, path_to_atoms_positions: str, num_atoms: int,
+                         num_atoms_unit_cell: int, central_unit_cell: int, lattice_vectors: np.ndarray,
+                         mesh: int = 24, normal: list = None, skip_lines: int = 16):
+
+    """
+    Frequencies and group velocities of all phonon modes on an even mesh over the whole Brillouin zone
+
+    The group velocity is the derivative of omega by the wave vector, v = -e^H (dD/dq) e / (2 omega) (Hellmann-Feynman),
+    with D and e of the module's sign convention. The hessian of a small box is enough as long as the forces do not
+    reach further than half of the box.
+
+    :arg
+        path_to_mass_weighted_hessian, path_to_atoms_positions, num_atoms, num_atoms_unit_cell, central_unit_cell,
+        skip_lines: see dynamical_matrix
+        lattice_vectors: np.ndarray
+            Primitive vectors of the unit cell in rows [angstrom], shape (3, 3)
+        mesh: int
+            Number of wave vectors along each reciprocal vector. The mesh is shifted by half a step, so it leaves out q = 0
+        normal: list
+            Direction along which branches that cross are told apart, for models that sort the modes by the sign of
+            the velocity along it, such as the diffuse mismatch model. Default: [0, 0, 1]
+    :returns
+        frequency: np.ndarray
+            Angular frequency [rad/s], shape (mesh^3, 3 * num_atoms_unit_cell)
+        velocity: np.ndarray
+            Group velocity [m/s], shape (mesh^3, 3 * num_atoms_unit_cell, 3)
+        volume: float
+            Volume of the unit cell [m^3]. Each mode counts for 1 / (mesh^3 * volume) modes per volume of the crystal
+    """
+
+    _, vectors, _ = _structure(path_to_atoms_positions, num_atoms, num_atoms_unit_cell, central_unit_cell, skip_lines)
+    lattice_vectors = np.asarray(lattice_vectors, dtype=float)
+    cells = vectors @ np.linalg.inv(lattice_vectors)
+    if np.abs(cells - np.round(cells)).max() > 0.01:
+        raise ValueError("the unit cells in the data file are not at the points of the lattice")
+
+    fraction = (np.arange(mesh) + 0.5) / mesh
+    points = np.stack(np.meshgrid(fraction, fraction, fraction, indexing='ij')).reshape(3, -1)
+    points = 2 * np.pi * np.linalg.inv(lattice_vectors) @ points
+
+    # Where branches touch, any mixture of them is an eigenvector. A tiny step along the normal picks the mixtures that
+    # are branches along the normal, which is the choice that gives each one its own velocity
+    normal = np.array([0, 0, 1] if normal is None else normal, dtype=float)
+    step = 1e-6 * np.linalg.norm(points, axis=0).max()
+    points = points + step * (normal / np.linalg.norm(normal))[:, np.newaxis]
+
+    size = 3 * num_atoms_unit_cell
+    eig_value, eig_vector = _bloch_modes(path_to_mass_weighted_hessian, vectors, num_atoms_unit_cell,
+                                         central_unit_cell, points)
+    frequency = np.sqrt(np.clip(eig_value, 0, None))
+
+    hessian = _load_hessian(path_to_mass_weighted_hessian)
+    blocks = hessian[:, size * (central_unit_cell - 1):size * central_unit_cell].reshape(-1, size, size)
+    phase = np.exp(-1j * vectors @ points)
+    velocity = np.empty(frequency.shape + (3,))
+    for axis in range(3):
+        slope = np.einsum('lq,lij->qij', -1j * vectors[:, axis, np.newaxis] * phase, blocks)
+        slope = -(slope + slope.conj().transpose(0, 2, 1)) / 2  # Derivative of omega^2, as a matrix [angstrom/s^2]
+        velocity[..., axis] = np.einsum('qim,qij,qjm->qm', eig_vector.conj(), slope, eig_vector, optimize=True).real
+    velocity = 1e-10 * np.divide(velocity, 2 * frequency[..., np.newaxis], out=np.zeros_like(velocity),
+                                 where=frequency[..., np.newaxis] > 0)
+
+    return frequency, velocity, 1e-30 * abs(np.linalg.det(lattice_vectors))
+
+
 def _polarizations(direction):
 
     """

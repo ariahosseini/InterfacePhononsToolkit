@@ -36,6 +36,27 @@ def simple_cubic(n, basis=1):
     return hessian, np.column_stack([ids, np.ones_like(ids), A * sites])
 
 
+def fcc(mass, spring, lattice_parameter):
+    """
+    Periodic fcc crystal, 3 x 3 x 3 primitive cells of one atom, with central springs between nearest neighbours
+
+    mass in u, spring in N/m, lattice parameter in angstrom.
+    Returns the mass weighted hessian [1/s^2], rows of [id, type, x, y, z] and the primitive vectors [angstrom].
+    """
+    cell = lattice_parameter / 2 * np.array([[1, 1, 0], [1, 0, 1], [0, 1, 1]])
+    cells = np.array([[x, y, z] for z in range(3) for y in range(3) for x in range(3)])
+    hessian = np.zeros((81, 81))
+    steps = [step for step in cells - 1 if np.isclose(np.linalg.norm(step @ cell), lattice_parameter / np.sqrt(2))]
+    for i, site in enumerate(cells):
+        for step in steps:
+            bond = step @ cell / np.linalg.norm(step @ cell)
+            block = spring / (mass * 1.66053907e-27) * np.outer(bond, bond)
+            j = np.flatnonzero(np.all(cells == (site + step) % 3, axis=1))[0]
+            hessian[3 * i:3 * i + 3, 3 * j:3 * j + 3] += block
+            hessian[3 * i:3 * i + 3, 3 * i:3 * i + 3] -= block
+    return hessian, np.column_stack([np.arange(1, 28), np.ones(27), cells @ cell]), cell
+
+
 def omega(w2, k):
     """Exact angular frequency [rad/s] of a simple cubic branch at wave vector k [1/angstrom]"""
     return 2 * np.sqrt(w2) * np.abs(np.sin(k * A / 2))
