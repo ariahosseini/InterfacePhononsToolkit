@@ -248,3 +248,25 @@ def test_packet_3d_modes(interface_scripts, monkeypatch):
     found = script.beams(crystals[1], q, omega, a)
     sine = q[0] / np.linalg.norm(q) * 20 / 30
     assert found[0, 2] / np.linalg.norm(found[0, 2:]) == pytest.approx(sine, rel=5e-3)
+
+
+def test_packet_3d_data(tmp_path):
+    """In the stored tables, packets follow the harmonic motion, agree with the Green's function and keep their energy"""
+    folder = EXAMPLES / 'Ex9-Wavepacket-3D'
+    plot = load(folder / 'PLOT.py')
+    for name in ('bulk-L', 'bulk-T111'):
+        data = plot.table(folder / 'Datafiles', f'{name}.csv')
+        assert data['distance'].max() < 0.03
+        for axis in 'xyz':
+            assert data[f'lammps_way_{axis}'] == pytest.approx(data[f'exact_way_{axis}'], abs=0.2)
+            assert data[f'lammps_width_{axis}'] == pytest.approx(data[f'exact_width_{axis}'], rel=0.02)
+    for name in plot.CASES:
+        packet, beams = (plot.table(folder / 'Datafiles', f'{name}-{x}.csv') for x in ('packet', 'beams'))
+        assert packet['kinetic_share'] == pytest.approx(packet['green'], abs=0.005)
+        assert beams['energy'].sum() == pytest.approx(1, abs=0.01)
+        strong = beams['energy'] > 0.1
+        for axis in 'xz':
+            assert beams[f'v{axis}_angstrom_per_ps'][strong] == pytest.approx(
+                beams[f'refracted_v{axis}_angstrom_per_ps'][strong], abs=3)
+    plot.main(folder / 'Datafiles', tmp_path)
+    assert (tmp_path / 'wavepacket_3d.png').exists()

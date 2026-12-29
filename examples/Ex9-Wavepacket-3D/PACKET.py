@@ -21,13 +21,13 @@ from scipy.spatial import cKDTree
 from util.lammps_io import read_dump, write_data
 from util.wavepacket_3d import crystal_from_files, packet_moments, packet_transmission, wavepacket_3d
 
-CASES = {  # Interface, center q_o, band (0 and 1 transverse, 2 longitudinal), time
+CASES = {  # Interface, center q_o, band (0 and 1 transverse, 2 longitudinal), time (a multiple of 4 steps)
     'bulk-L': (False, (0.15, 0.10, 0.35), 2, 1.0),
-    'bulk-T111': (False, (0.22, 0.22, 0.22), 0, 1.5),
+    'bulk-T111': (False, (0.22, 0.22, 0.22), 0, 1.6),
     'ge-L0': (True, (0, 0, 0.40), 2, 2.8),
     'ge-L35': (True, (0.25, 0, 0.35), 2, 4.0),
-    'ge-T0': (True, (0, 0, 0.40), 0, 3.8),
-    'ge-T35': (True, (0.25, 0, 0.35), 0, 4.4)}
+    'ge-T0': (True, (0, 0, 0.40), 0, 3.4),
+    'ge-T35': (True, (0.25, 0, 0.35), 0, 4.0)}
 SIGMA = 0.05       # Of the packets along and across q_o [1/angstrom], so the energy starts 14 angstrom wide
 AMPLITUDE = 5e-4   # Largest displacement [angstrom]
 MASS, HEAVY = 28.08, 72.61

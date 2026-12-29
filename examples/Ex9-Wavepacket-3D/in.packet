@@ -21,7 +21,7 @@ variable        start equal $(etotal:%.15g)
 variable        change equal etotal-v_start
 variable        steps equal $(round(v_time/v_dt):%.0f)
 thermo_style    custom step ke c_other v_change pe
-thermo_modify   format float %.8g
+thermo_modify   format float %.8g flush yes
 thermo          10
 dump            frames all custom $(v_steps/4:%.0f) frames.${p} id type xu yu zu vx vy vz
 dump_modify     frames sort id format float %.12g

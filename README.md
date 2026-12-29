@@ -5,7 +5,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
-| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets with positions and velocities for LAMMPS, transmission spectra, and the thermal resistance of an interface | `dynam`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
 ![Autocorrelation and cumulative conductivity of the four scattering models](figs/hcacf.png)
@@ -32,6 +32,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
   - [A wavepacket at a Si/Ge interface](#a-wavepacket-at-a-sige-interface)
   - [Transmission spectra](#transmission-spectra)
   - [Thermal resistance of an interface](#thermal-resistance-of-an-interface)
+  - [Packets localized in all three directions](#packets-localized-in-all-three-directions)
   - [Participation ratio](#participation-ratio)
 - [Interface mismatch models](#interface-mismatch-models)
 - [Examples](#examples)
@@ -556,6 +557,56 @@ At 300 K:
 - **Limits.** The calculation is harmonic, the crystals are strained to share a cell, and the interfaces are flat, without mixing of the elements or defects. Nothing is fitted.
 - **Tersoff.** With this potential, Si/SiC has modes at 40 to 90 THz that are not physical ([Example 6](examples/Ex6-Participation-Ratio)). They lie above the modes of silicon, which end at 16.3 THz, so no heat passes through them here.
 
+### Packets localized in all three directions
+
+The packets above are plane waves across the box: the sum runs over wave vectors on one line. With a three-dimensional set of wave vectors around $`\mathbf{q}_o`$ the packet is a compact cloud that moves, spreads and hits an interface at any angle. [`util.wavepacket_3d`](src/util/wavepacket_3d.py) builds it:
+
+```math
+\mathbf{u}_{lj}(t) = \mathrm{Re}\sum_{\mathbf{q}} \exp\left[-\frac{(\mathbf{q}-\mathbf{q}_o)_\parallel^2}{2\sigma_\parallel^2}-\frac{(\mathbf{q}-\mathbf{q}_o)_\perp^2}{2\sigma_\perp^2}\right]\frac{\mathbf{w}_j(\mathbf{q},t)}{\sqrt{m_j}}\,e^{i\mathbf{q}\cdot(\mathbf{r}_l+\mathbf{b}_j-\mathbf{r}_o)},
+\qquad
+\mathbf{w}(\mathbf{q},t)\propto\sum_\gamma \mathbf{e}_\gamma(\mathbf{q})\,\big[\mathbf{e}_\gamma^\dagger(\mathbf{q})\,\mathbf{p}\big]\,e^{-i\omega_\gamma(\mathbf{q})t}
+```
+
+$`\mathbf{r}_o`$ is the start of the packet, $`\mathbf{b}_j`$ the position of atom $`j`$ in the cell and $`m_j`$ its mass, so the masses may differ. $`\mathbf{p}`$ is the polarization of the chosen band at $`\mathbf{q}_o`$. Parallel and perpendicular refer to $`\mathbf{q}_o`$. $`\mathbf{w}`$ has the length 1 at $`t=0`$, and $`\sigma_\perp=0`$ gives the packet of the previous sections.
+
+- **Phase.** An eigenvector has an arbitrary phase at each $`\mathbf{q}`$. With random phases there is no packet. The projection $`\mathbf{e}_\gamma\mathbf{e}_\gamma^\dagger\mathbf{p}`$ does not depend on them and is smooth in $`\mathbf{q}`$.
+- **Transverse waves along [001] and [111].** The two transverse bands touch on these axes, and around the axis the polarization of each one turns by a full circle. A linearly polarized packet has to hold both, so the sum over $`\gamma`$ runs over the bands that coincide at $`\mathbf{q}_o`$. Each part keeps its own frequency.
+- **Direction.** The energy moves with the group velocity, which is not along $`\mathbf{q}_o`$ in general. Transverse packets along [111] leave the axis although $`\mathbf{q}_o`$ is on it (internal conical refraction), see (c) below.
+- **Size.** The kinetic energy has the standard deviation $`1/(\sqrt{2}\,\sigma)`$ along each axis at the start. Its variance then grows by $`t^2`$ times the variance of the group velocities. The box has to be about $`6/\sigma`$ wide, or the packet overlaps with its periodic images.
+
+```python
+import numpy as np
+from util.wavepacket_3d import crystal_from_files, wavepacket_3d
+
+data = "examples/Ex1-Phonon-Wavepacket/Datafiles/"
+crystal, basis = crystal_from_files(data + "Si-hessian-mass-weighted-hessian.d", data + "data.Si-unwrapped",
+                                    num_atoms=54, num_atoms_unit_cell=2, central_unit_cell=14, skip_lines=9)
+packet = wavepacket_3d(crystal, basis, masses=[28.08, 28.08], cell=5.432 * np.eye(3), replication=[24, 24, 40],
+                       wave_vector=[0.2, 0, 0.35], sigma=(0.05, 0.05), band=2, start=[65, 65, 60])
+packet["displacements"], packet["velocities"]               # For LAMMPS, or for any time with time=... in ps
+velocity, spread = packet["waves"].group_velocity()         # angstrom/ps, and the covariance
+```
+
+`packet_transmission` gives the share of the energy that passes a flat interface: the Green's function at the in-plane wave vector and the frequency of every plane wave in the packet.
+
+![Packets at a Si/Ge interface and in silicon](figs/wavepacket_3d.png)
+
+*From [Example 9](examples/Ex9-Wavepacket-3D), Tersoff potential, σ = 0.05 Å⁻¹ along and across. (a, b) Kinetic energy in LAMMPS, summed over y, at three times in one map (color: square root), for wave vectors at 35° to the normal of the interface. Lines: paths from the group velocities, with refracted waves from the bands of both crystals at equal frequency and in-plane wave vector. Solid: longitudinal (L), dashed: transverse (T). The faint sharp edges are where the periodic box ends. (c) Way of the center and standard deviation of the energy of a transverse packet with its center on [111]. Symbols: LAMMPS, lines: exact harmonic motion. A packet that stays on the axis would move equally far along x and z. (d) Share of the energy that passes.*
+
+At the relaxed Si/Ge [001] interface (245,760 atoms), with x along [110] and z along [001]:
+
+| Packet | $`\mathbf{q}_o`$ (Å⁻¹) | Frequency (THz) | Angle of the energy in Si | In Ge (from the bands) | Passes, LAMMPS | Green's function |
+| --- | --- | --- | --- | --- | --- | --- |
+| Longitudinal | (0, 0, 0.40) | 4.77 | 0° | 0° (0°) | 0.910 | 0.910 |
+| Longitudinal | (0.25, 0, 0.35) | 5.68 | 49° | 22° (22°) | 0.831 | 0.829 |
+| Transverse | (0, 0, 0.40) | 3.29 | 0° | 0° (0°) | 0.949 | 0.948 |
+| Transverse | (0.25, 0, 0.35) | 3.25 | 18° | 6° (4°) | 0.858 | 0.858 |
+
+- **In silicon alone**, the motion in LAMMPS equals the exact harmonic one within 0.6 % after 1 ps (longitudinal, off the axes) and 0.13 % after 1.6 ps (transverse, along [111]).
+- **Conversion.** The longitudinal packet at an angle comes back mostly as a transverse one: 14 % of the energy against 3 %. At a right angle, a packet that is narrow in space still holds waves with small angles, and they convert about 2 % (longitudinal).
+- **Time.** Slow waves leave the interface late. The longitudinal packet at an angle reads 0.837 after 2.4 ps, 0.832 after 3 ps and 0.831 after 4 ps. The run also has to end before reflected waves arrive at the other interface of the periodic box.
+- **Limits.** The Green's function is harmonic and for a flat interface. Packets this narrow average over a range of angles, so a map of transmission against angle needs a smaller σ and a wider box.
+
 ### Participation ratio
 
 The participation ratio tells how many atoms take part in a mode, and the local one tells where they are. This finds the modes that live at an interface. Mode $`i`$ has the unit eigenvector $`\mathbf{e}^i`$ of the mass-weighted hessian, with the components $`\mathbf{e}_n^i`$ of atom $`n`$. In a system of $`N`$ atoms with the masses $`M_n`$, $`|\mathbf{e}_n^i|^2/M_n`$ is the squared displacement of an atom, and
@@ -694,6 +745,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex6-Participation-Ratio`](examples/Ex6-Participation-Ratio) | Participation ratio of all modes of a Si/Ge and a Si/SiC interface. About 7 minutes on one core, or 20 with the relaxation. Needs LAMMPS. |
 | [`Ex7-Transmission`](examples/Ex7-Transmission) | Transmission spectra of the Si/Ge interface from one packet for each band and side, against the Green's function. About 5 minutes on one core. Needs LAMMPS. |
 | [`Ex8-Interface-Resistance`](examples/Ex8-Interface-Resistance) | Transmission and thermal resistance of Si/Ge and annealed Si/3C-SiC interfaces along [001], [110] and [111]. About a day on one core for everything. Needs LAMMPS. |
+| [`Ex9-Wavepacket-3D`](examples/Ex9-Wavepacket-3D) | Packets localized in all three directions, in silicon and at a Si/Ge interface, at a right angle and at 35°. About 40 minutes on 4 cores. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -713,6 +765,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── autocorrelation_func.py   Autocorrelation, direct and by Fourier transform
 │   ├── dynam.py                  Modes, density of states and wavepackets
 │   ├── transmission.py           Transmission spectra from packets and from the Green's function
+│   ├── wavepacket_3d.py          Packets localized in all three directions, their path and transmission
 │   ├── interface_conductance.py  Transmission of any flat or annealed interface, Landauer conductance
 │   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
@@ -734,7 +787,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, and `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, and `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, and `wavepacket_3d.png` from Example 9.
 
 ## References
 

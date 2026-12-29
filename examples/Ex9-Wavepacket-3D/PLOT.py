@@ -19,6 +19,7 @@ INK, MUTED = '#191919', '#666666'
 BLUE, ORANGE, AQUA = '#257de0', '#f47230', '#00b894'
 SHADES = LinearSegmentedColormap.from_list('shades', ['#ffffff', '#b7d3f6', '#5598e7', '#256abf', '#0d366b'])
 CASES = {'ge-L0': 'L, 0°', 'ge-L35': 'L, 35°', 'ge-T0': 'T, 0°', 'ge-T35': 'T, 35°'}
+LINES = {'longitudinal': '-', 'transverse': (0, (4, 2))}
 STYLE = {'font.family': 'sans-serif', 'font.sans-serif': ['Arial', 'Helvetica', 'Liberation Sans', 'DejaVu Sans'],
          'font.size': 8, 'axes.titlesize': 8.5, 'axes.titlelocation': 'left', 'axes.linewidth': 0.7,
          'axes.edgecolor': INK, 'axes.labelcolor': INK, 'xtick.color': INK, 'ytick.color': INK, 'xtick.direction': 'in',
@@ -65,7 +66,7 @@ def unrolled(folder, name, chosen):
     place = packet['vx_angstrom_per_ps'] * hit
     beams = [(waves['side'][i], waves['kind'][i], waves['energy'][i],
               np.array([waves[f'refracted_v{a}_angstrom_per_ps'][i] for a in 'zx'])) for i in range(len(waves['side']))]
-    beams = [beam for beam in beams if np.isfinite(beam[3][0])]
+    beams = [beam for beam in beams if beam[2] > 0.02 and np.isfinite(beam[3][0])]
     wide = np.zeros((60, len(x)))
     for frame in chosen:
         time = frame * packet['time_ps'] / (shape[0] - 1)
@@ -84,23 +85,21 @@ def unrolled(folder, name, chosen):
                             packet=packet)
 
 
-def paths(ax, tables, name, chosen):
+def paths(ax, tables, name, incoming, chosen):
     """Map of the kinetic energy, and the lines that the group velocities of incoming and refracted waves give"""
     z, x, wide, path = unrolled(tables, name, chosen)
     ax.pcolormesh(z, x, wide.T ** 0.5, cmap=SHADES, shading='gouraud', rasterized=True)
     edge, place = path['hit']
     ax.axvline(edge, color=MUTED, linewidth=0.7)
-    ax.plot([path['start'], edge], [0, place], color=INK, linewidth=0.8)
+    ax.plot([path['start'], edge], [0, place], color=INK, linewidth=0.8, linestyle=LINES[incoming])
     rest = chosen[-1] * path['step'] - path['crossing']
     for side, kind, energy, velocity in path['beams']:
-        if energy > 0.02:
-            end = path['hit'] + velocity * rest
-            ax.plot([edge, end[0]], [place, end[1]], color=INK, linewidth=0.8,
-                    linestyle='-' if kind == 'longitudinal' else (0, (4, 2)))
-            away = 1 if side == 'transmitted' else -1
-            text = f'{100 * energy:.0f} % {kind[0].upper()}' + (f"\n{chosen[-1] * path['step']:.3g} ps" if away > 0 else '')
-            ax.annotate(text, end, xytext=(38 if away > 0 else -21, 0), color=INK, fontsize=7,
-                        textcoords='offset points', ha='left' if away > 0 else 'right', va='center')
+        end = path['hit'] + velocity * rest
+        ax.plot([edge, end[0]], [place, end[1]], color=INK, linewidth=0.8, linestyle=LINES[kind])
+        away = 1 if side == 'transmitted' else -1
+        text = f'{100 * energy:.0f} % {kind[0].upper()}' + (f"\n{chosen[-1] * path['step']:.3g} ps" if away > 0 else '')
+        ax.annotate(text, end, xytext=(38 if away > 0 else -21, 0), color=INK, fontsize=7,
+                    textcoords='offset points', ha='left' if away > 0 else 'right', va='center')
     for frame in chosen[:-1]:
         time = frame * path['step']
         ax.annotate(f'{time:.3g} ps', (path['start'] + time * path['packet']['vz_angstrom_per_ps'],
@@ -114,10 +113,12 @@ def main(tables=HERE / 'Datafiles', figures=HERE.parents[1] / 'figs', extension=
 
     with plt.rc_context(STYLE):
         fig, axes = plt.subplots(2, 2, figsize=(7.0, 6.4), layout='constrained')
-        for ax, name, letter, text in zip(axes[0], ('ge-L35', 'ge-T35'), 'ab', ('Longitudinal', 'Transverse')):
-            paths(ax, tables, name, (0, 1, 3))
-            ax.set(aspect='equal', xlim=(20, 300), ylim=(-60, 220), xlabel='z ($\\AA$)', ylabel='x ($\\AA$)')
-            ax.set_title(f'({letter}) {text} packet at an angle')
+        for ax, name, kind, frames, title in zip(axes[0], ('ge-L35', 'ge-T35'), LINES, ((0, 1, 3), (0, 1, 4)),
+                                                 ('(a) Longitudinal packet at an angle',
+                                                  '(b) Transverse packet at an angle')):
+            paths(ax, tables, name, kind, frames)
+            ax.set(aspect='equal', xlim=(0, 320), ylim=(-60, 220), xlabel='z ($\\AA$)', ylabel='x ($\\AA$)')
+            ax.set_title(title)
 
         ax = axes[1, 0]
         data = table(tables, 'bulk-T111.csv')
@@ -127,9 +128,12 @@ def main(tables=HERE / 'Datafiles', figures=HERE.parents[1] / 'figs', extension=
                 ax.plot(data['time_ps'], data[f'exact_{what}_{axis}'], color=color, linewidth=1, linestyle=line)
                 ax.plot(data['time_ps'], data[f'lammps_{what}_{axis}'], marker, color=color, markersize=4,
                         markeredgecolor='white', markeredgewidth=0.4)
-                ax.annotate(f'{text}, {axis}', (data['time_ps'][-1], data[f'exact_{what}_{axis}'][-1]), xytext=(5, 0),
+                if (what, axis) == ('width', 'x'):
+                    continue  # The same as along z in the plot
+                label = 'Width, x and z' if what == 'width' else f'{text}, {axis}'
+                ax.annotate(label, (data['time_ps'][-1], data[f'exact_{what}_{axis}'][-1]), xytext=(5, 0),
                             textcoords='offset points', va='center', fontsize=7, color=INK)
-        ax.set(xlim=(-0.05, 2.35), xticks=[0, 0.5, 1, 1.5], ylim=(-2, 45), xlabel='Time (ps)', ylabel=r'Distance ($\AA$)')
+        ax.set(xlim=(-0.05, 2.35), xticks=[0, 0.4, 0.8, 1.2, 1.6], ylim=(-2, 45), xlabel='Time (ps)', ylabel=r'Distance ($\AA$)')
         ax.set_title('(c) Transverse packet along [111] in silicon')
 
         ax = axes[1, 1]
