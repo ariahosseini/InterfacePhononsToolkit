@@ -26,6 +26,8 @@ from util.dynam import acoustic_phonon, wavepacket
 from util.hcacf_analysis import scattering_strength
 from util.mismatch_models import acoustic_mismatch
 from util.phonon_ensemble import scatter, simulate_ensemble
+from util.phonon_spectrum import matthiessen_suppression
+from util.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
 from util.ray_tracing import PT, random_half_space_direction
 from util.scattering_limits import specular_wall_acf, wall_conductivity
 
@@ -315,6 +317,41 @@ def super_suppression():
     return fig
 
 
+def pores():
+
+    """
+    Resolved pores with diffuse, uniform emission. Geometry and fit parameters: P3 Fig. 7 and Eqs. 11 and 12
+    """
+
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.7))
+    cases = [(0.0, "Scattered back", BLUE, "o"), (1.0, "Thermalized", ORANGE, "s")]
+    fine = np.logspace(-2, 2, 200)
+    time = np.linspace(0, 2, 201)
+    for ax, layout, fit, title in ((axes[0], "aligned", (0.92, 0.17, 0.19), "(a) Aligned pores"),
+                                   (axes[1], "staggered", (0.62,), "(b) Staggered pores")):
+        lattice = PoreLattice(54.3, 13.03, 5.43, layout)
+        solid = 1 - lattice.porosity
+        for thermalization, label, color, marker in cases:
+            table = pore_suppression_table(lattice, np.logspace(-2, 2, 17), 20000, thermalization=thermalization,
+                                           rng=1, correlation=False)
+            ax.errorbar(table.kn, solid*table.suppression, solid*table.suppression_se, fmt=marker, color=color,
+                        markersize=6, markeredgecolor="white", label=label)
+        ax.plot(fine, solid*matthiessen_suppression(fine, *fit), color=INK, linewidth=1.4, label="Published fit [3]")
+        ax.set(title=title, xlabel="Kn", ylabel=r"$S(\mathrm{Kn})$", xscale="log", yscale="log", ylim=(1e-3, 1.3))
+        ax.legend(loc="lower left")
+
+        run = simulate_pores(lattice, 54.3, 1.0, 20000, rng=2, time=time)
+        style = "-" if layout == "aligned" else "--"
+        axes[2].plot(time, run.acf[:, 0]/run.acf[0, 0], style, color=BLUE, label=layout.capitalize())
+    run = simulate_pores(PoreLattice(54.3, 13.03, 5.43), 54.3, 1.0, 20000, thermalization=1.0, rng=2, time=time)
+    axes[2].plot(time, run.acf[:, 0]/run.acf[0, 0], color=ORANGE, label="Aligned, thermalized")
+    axes[2].axhline(0, color=MUTED, linewidth=0.8)
+    axes[2].set(title="(c) HCACF across the pores, Kn = 1", xlabel=r"$\tau/\bar\theta$",
+                ylabel=r"$A_{xx}(\tau)/A_{xx}(0)$")
+    axes[2].legend()
+    return fig
+
+
 def silicon_packet():
 
     a, cells = 5.432, 1200  # Lattice parameter of the hessian [angstrom], and cells of the chain along z
@@ -391,7 +428,7 @@ def mismatch():
 
 
 FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, hcacf=hcacf,
-               conductivity=conductivity, super_suppression=super_suppression, silicon_packet=silicon_packet,
+               conductivity=conductivity, super_suppression=super_suppression, pores=pores, silicon_packet=silicon_packet,
                mismatch=mismatch)
 
 

@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, and Gaussian wavepackets with positions and velocities for LAMMPS | `dynam`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
@@ -23,6 +23,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
   - [Anticorrelated heat current](#anticorrelated-heat-current)
   - [Thermal conductivity](#thermal-conductivity)
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
+  - [Resolved pores](#resolved-pores)
   - [Phonon spectrum](#phonon-spectrum)
 - [Phonon wavepackets](#phonon-wavepackets)
   - [Modes from the hessian](#modes-from-the-hessian)
@@ -344,7 +345,35 @@ This is *super-suppression*. The scattering strength $`C=d/\Lambda_\mathrm{eff}`
 
 The dotted line, $`\tfrac{3}{4}(1/\alpha-1)`$, is the large-Kn limit of the specular wall from the previous section.
 
-The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analysis`. The next section applies the suppression to a full phonon spectrum.
+The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analysis`. [Phonon spectrum](#phonon-spectrum) applies the suppression to all modes of a crystal.
+
+### Resolved pores
+
+`util.pore_ray_tracing` drops the mean-field assumption: phonons fly through a periodic lattice of cylinders and scatter at the point of impact (Section 3.2.4). The pores are **along z** here, and along y in the palisade models above. In both, x is the direction across the pores.
+
+- `"aligned"`: the pores of all rows are at the same x, in dense columns a distance $`d`$ apart.
+- `"staggered"`: every other row is shifted by $`d/2`$.
+- `specularity` is the probability of a mirror reflection. The rest is diffuse, with the two emission laws above.
+- `thermalization` is the probability that a phonon is absorbed and another one, not correlated with it, is emitted. This removes the backscattering.
+
+```python
+from util.pore_ray_tracing import PoreLattice, simulate_pores
+
+lattice = PoreLattice(spacing=54.3, pitch=13.03, radius=5.43, layout="aligned")  # nm
+run = simulate_pores(lattice, v_g=6.0, tau_mean=9.05, num_phonons=2000, rng=0)  # nm/ps and ps, so Kn = 1
+bulk = 6.0**2*9.05/3
+print((1 - lattice.porosity)*run.kappa_cv/bulk, run.kappa_cv_se/bulk)  # x, y, z over the bulk, and standard error
+```
+
+Results are per volume of solid. The factor 1 − porosity turns them into the suppression $`S`$ of [[3](#references)], Eq. 11.
+
+![Suppression and autocorrelation for resolved pores](figs/pores.png)
+
+*(a, b) Suppression for the geometry of [[3](#references)], Fig. 7, with diffuse pores (uniform emission). The lines are the fits published there, not fitted here. (c) At Kn = 1 the HCACF of the aligned pores turns negative. That of the staggered pores does not, nor does that of pores that thermalize the phonons.*
+
+For aligned pores the ray tracing agrees with the published fit up to Kn of about 5. For staggered pores it lies above the fit from Kn of about 3, by a factor of 4 at Kn = 100. The published Monte Carlo points leave the fit in the same way, and the ray tracing agrees with those points.
+
+The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. Phonons are independent of each other, so for mean free paths much shorter than the pores the model does not contain the resistance that Fourier's law gives for heat that flows around them.
 
 ### Phonon spectrum
 
@@ -519,6 +548,7 @@ Limits: one speed of sound per material, no conversion between polarizations in 
 | [`Ex2-Ray-Tracing`](examples/Ex2-Ray-Tracing) | Steps single phonons along a time grid and compares two ways to compute the autocorrelation. |
 | [`Ex3-Google-Colab-Ray-Tracing`](examples/Ex3-Google-Colab-Ray-Tracing) | Notebooks with pore-resolved, three-dimensional ray tracing. The parallel one reads and writes files in Google Drive. |
 | [`Ex4-Scattering-Models`](examples/Ex4-Scattering-Models) | Sweeps the four scattering models over α and Kn, as in Figs. 5 to 7 of [[2](#references)]. |
+| [`Ex5-Pore-Ray-Tracing`](examples/Ex5-Pore-Ray-Tracing) | Suppression by aligned and staggered pores against the fits of [[3](#references)]. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -531,6 +561,7 @@ The [user guide](examples/README.md) describes the steps.
 ├── src/util/
 │   ├── phonon_ensemble.py        Ray tracing of many phonons at once, exact flight times
 │   ├── phonon_spectrum.py        Sum of the ray tracing over a phonon spectrum
+│   ├── pore_ray_tracing.py       Ray tracing between resolved cylindrical pores
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
 │   ├── hcacf_analysis.py         Dip, scattering strength and power law of an HCACF

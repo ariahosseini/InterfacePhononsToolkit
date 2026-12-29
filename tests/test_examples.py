@@ -60,3 +60,11 @@ def test_scattering_model_sweep():
     time_dip, acf_dip = sweep.dips(data)
     assert time_dip.shape == (1, 1, 1)
     assert acf_dip[0, 0, 0] < -0.2
+
+
+def test_pore_suppression():
+    """Diffuse pores against the published fits, where these describe the published Monte Carlo points (Kn < 2)"""
+    results = load(EXAMPLES / 'Ex5-Pore-Ray-Tracing' / 'SUPPRESSION.py').main(phonons=20000, points=9)
+    for kn, s, s_se, published in results.values():
+        close = kn < 2
+        assert np.all(np.abs(s - published)[close] < 4 * s_se[close] + 0.01)
