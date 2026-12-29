@@ -24,7 +24,7 @@ import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
 from util.autocorrelation_func import acf_fft
-from util.dynam import acoustic_phonon, brillouin_zone_modes, wavepacket
+from util.dynam import acoustic_phonon, brillouin_zone_modes, dynamical_matrix, phonon_bands, wavepacket
 from util.hcacf_analysis import scattering_strength
 from util.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
 from util.phonon_ensemble import scatter, simulate_ensemble
@@ -402,6 +402,79 @@ def silicon_packet():
     return fig
 
 
+def cubic_cell_of_silicon(a, folder):
+    """Write the hessian and the positions of 3 x 3 x 3 cubic cells of 8 atoms, from those of the primitive cells"""
+
+    small = np.loadtxt(DATA/"data.Si-unwrapped", skiprows=9)
+    small = small[np.argsort(small[:, 0]), 2:5]
+    blocks = np.loadtxt(DATA/"Si-hessian-mass-weighted-hessian.d").reshape(54, 3, 54, 3).transpose(0, 2, 1, 3)
+    corners = a*np.stack(np.meshgrid(*[np.arange(3)]*3, indexing="ij"), axis=-1).reshape(-1, 1, 1, 3)
+    faces = a/2*np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]])
+    sites = (corners + faces[:, None] + a/4*np.array([[[0, 0, 0]], [[1, 1, 1]]]).reshape(1, 2, 3)).reshape(-1, 3)
+
+    box = 3*a/2*np.array([[1, 1, 0], [1, 0, 1], [0, 1, 1]])  # The small crystal repeats itself after these vectors
+    center = 26  # Atom 1 of the central primitive cell, and atom 2 is the next one
+    hessian = np.zeros((216, 3, 216, 3))
+    for column in range(216):
+        bond = sites - sites[column]
+        bond -= 3*a*np.round(bond/(3*a))
+        for row in np.flatnonzero(np.linalg.norm(bond, axis=1) < 1.05*a):  # The forces end before that
+            cells = (small - small[center + column % 2] - bond[row]) @ np.linalg.inv(box)
+            same = np.flatnonzero(np.abs(cells - np.round(cells)).max(axis=1) < 1e-3)
+            hessian[row, :, column] = blocks[same[0], center + column % 2]
+    np.savetxt(folder/"hessian.d", hessian.reshape(648, 648), fmt="%.10e")
+    np.savetxt(folder/"positions", np.column_stack([np.arange(216) + 1, np.ones(216), sites]))
+    return folder/"hessian.d", folder/"positions"
+
+
+def band_crossing():
+
+    a, cells, sigma = 5.432, 600, 0.005  # Lattice parameter [angstrom], length of the crystal, width [1/angstrom]
+    settings = dict(num_atoms=216, num_atoms_unit_cell=8, central_unit_cell=14, lattice_parameter=a, skip_lines=0,
+                    num_qpoints=cells + 1)  # The wave vectors that fit in the crystal
+    with tempfile.TemporaryDirectory() as folder:
+        files = cubic_cell_of_silicon(a, Path(folder))
+        _, by_order, points = dynamical_matrix(*files, **settings)
+        frequency, vectors, _ = phonon_bands(*files, **settings)
+    q, thz = points[2], 2e12*np.pi
+    by_order = by_order.T
+
+    # What the third mode in ascending order is. It gets the smooth phases of phonon_bands, to show the order alone
+    band = np.argmin(np.abs(frequency - by_order[2]), axis=0)
+    first = np.flatnonzero(band != 2)
+    center = first[first > 10][0]
+    speed = np.gradient(frequency, q, axis=1)[:, center]*1e-13  # [nm/ps]
+    print(f"  crossing at q = {10*q[center]:.2f} 1/nm, {frequency[2, center]/thz:.2f} THz, group velocities "
+          f"{speed[2]:.2f} and {speed[band[center]]:.2f} nm/ps")
+
+    fig, axes = plt.subplots(1, 3, figsize=(10, 3.6), width_ratios=(1, 1, 1.5))
+    choices = [("(a) Third mode by frequency", by_order[2], band, ORANGE),
+               ("(b) Longitudinal band, followed", frequency[2], np.full(cells + 1, 2), BLUE)]
+    z = a*(np.arange(cells) - 200)
+    weight = np.exp(-(q - q[center])**2/(2*sigma**2))
+    for row, (ax, (title, chosen, index, color)) in enumerate(zip(axes, choices)):
+        ax.plot(10*q, by_order.T/thz, color="#c4c4c4", linewidth=1)
+        ax.plot(10*q, chosen/thz, color=color, linewidth=2.2)
+        ax.axvspan(10*(q[center] - sigma), 10*(q[center] + sigma), color=MUTED, alpha=0.3, linewidth=0)
+        ax.set(xlabel="Wave vector along [001] (1/nm)", ylabel=r"$\omega/2\pi$ (THz)", xlim=(0, 10*q[-1]), ylim=(0, 13.5),
+               title=title)
+        for time, shade in ((0, "#a3a3a3"), (10, color)):
+            wave = -1j*chosen*weight*vectors[index, :, np.arange(cells + 1)].T*np.exp(-1j*chosen*time*1e-12)
+            energy = np.sum(np.abs(wave @ np.exp(1j*np.outer(q, z)))**2, axis=0)  # Mean over a period
+            if time == 0:
+                top = energy.max()
+            axes[2].fill_between(z/10, -1.2*row, energy/top - 1.2*row, color=shade, linewidth=0)
+            print(f"  {title}: {energy[z < 0].sum()/energy.sum():.3f} of the kinetic energy at z < 0 after {time} ps")
+        axes[2].text(210, 0.45 - 1.2*row, ("sorted", "followed")[row], ha="right")
+    axes[2].text(0, 1.03, "$t=0$", ha="center")
+    for x in (speed[2]*10, speed[band[center]]*10 - 25):
+        axes[2].text(x, 0.63, "10 ps", ha="center")
+    axes[2].set(yticks=[], xlabel="z (nm)", ylabel="Kinetic energy", ylim=(-1.25, 1.2), xlim=(-108, 216),
+                title="(c) Packets built from (a) and (b)")
+    axes[2].grid(False)
+    return fig
+
+
 def mismatch():
 
     speed, density = np.array([8433.0, 5400.0]), np.array([2329.0, 5323.0])  # Close to Si and Ge, [m/s], [kg/m^3]
@@ -471,7 +544,7 @@ def mismatch_full_band():
 
 FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, hcacf=hcacf,
                conductivity=conductivity, super_suppression=super_suppression, pores=pores, silicon_packet=silicon_packet,
-               mismatch=mismatch, mismatch_full_band=mismatch_full_band)
+               band_crossing=band_crossing, mismatch=mismatch, mismatch_full_band=mismatch_full_band)
 
 
 def main():

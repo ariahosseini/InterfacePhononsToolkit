@@ -27,6 +27,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has three
   - [Phonon spectrum](#phonon-spectrum)
 - [Phonon wavepackets](#phonon-wavepackets)
   - [Modes from the hessian](#modes-from-the-hessian)
+  - [Bands that cross](#bands-that-cross)
   - [Gaussian wavepacket](#gaussian-wavepacket)
   - [A wavepacket at a Si/Ge interface](#a-wavepacket-at-a-sige-interface)
   - [Transmission spectra](#transmission-spectra)
@@ -420,10 +421,36 @@ D(\mathbf{q}) = \sum_l H_{l0}\,e^{-i\mathbf{q}\cdot\mathbf{r}_l},
 -D(\mathbf{q})\,\mathbf{e}_\gamma(\mathbf{q}) = \omega_\gamma^2(\mathbf{q})\,\mathbf{e}_\gamma(\mathbf{q})
 ```
 
-`acoustic_phonon` separates the three acoustic branches $`\gamma`$ by polarization: 0 and 1 are transverse, 2 is longitudinal. `vibrational_density_state` returns the density of states in modes per rad/s, with a Gaussian of width $`\varepsilon`$ (`eps_o`) for each of the $`3N`$ modes:
+`phonon_bands` returns the modes along a path with one index $`\gamma`$ for each band: 0 and 1 are transverse acoustic, 2 is longitudinal acoustic, and the optical bands follow. `acoustic_phonon` returns the first three. `vibrational_density_state` returns the density of states in modes per rad/s, with a Gaussian of width $`\varepsilon`$ (`eps_o`) for each of the $`3N`$ modes:
 
 ```math
 g(\omega) = \sum_{i=1}^{3N}\frac{1}{\varepsilon\sqrt{\pi}}\,e^{-(\omega-\omega_i)^2/\varepsilon^2}
+```
+
+### Bands that cross
+
+`eigh` returns the modes at each wave vector in order of frequency. Where two bands cross, the same position in that order is a different band on each side, with another polarization and another group velocity. A packet built from it splits. `phonon_bands` follows the eigenvectors instead, so nothing has to be reordered by hand:
+
+- **Overlap.** Band $`\gamma`$ at $`q`$ continues in the mode $`\gamma'`$ at $`q+\delta q`$ with the largest $`|\mathbf{e}_{\gamma}^{\dagger}(q)\,\mathbf{e}_{\gamma'}(q+\delta q)|^2`$. The step $`\delta q`$ is halved until this is clear, so the result does not depend on the sampling of the path.
+- **Crossing or gap.** Eigenvalues and eigenvectors of $`D`$ can be chosen analytic along a line in $`\mathbf{q}`$, also through a degeneracy [[10](#references)]. At a true crossing each band keeps its eigenvector and goes straight on. Where a gap stays open (an avoided crossing), each band stays on its side of the gap and the eigenvectors change into each other.
+- **Degenerate bands.** Bands that coincide on the whole path, such as the transverse ones along [001], are separated by their polarization.
+- **Phase.** The phase of $`\mathbf{e}_\gamma(q)`$ is continuous in $`q`$, which the sum over $`q`$ in a packet needs.
+- **Tolerance.** Bands closer in $`\omega^2`$ than `tolerance`, by default $`10^{-6}`$ of the largest $`\omega^2`$, count as degenerate. It has to be larger than the noise of the hessian, which opens tiny gaps at true crossings.
+
+![Silicon bands sorted by frequency and followed through crossings](figs/band_crossing.png)
+
+*Silicon in the cubic cell of 8 atoms (Tersoff potential). The larger cell folds the bands, so the longitudinal acoustic band crosses a transverse one at q = 4.51 nm⁻¹, with group velocities of 7.22 and −3.65 nm/ps. (a) The third mode in order of frequency changes band there. (b) The longitudinal band from `phonon_bands`. (c) Kinetic energy of packets at the crossing (σ = 0.05 nm⁻¹) from the harmonic solution. The one from (a) splits, and 55 % of its energy is at z < 0 after 10 ps. The one from (b) stays whole.*
+
+```python
+import numpy as np
+from util.dynam import phonon_bands
+
+data = "examples/Ex1-Phonon-Wavepacket/Datafiles/"
+frequency, vectors, points = phonon_bands(
+    data + "Si-hessian-mass-weighted-hessian.d", data + "data.Si-unwrapped", num_atoms=54, num_atoms_unit_cell=2,
+    central_unit_cell=14, lattice_parameter=5.432, BZ_path=[1, 1, 0], skip_lines=9, num_qpoints=401)
+q = np.linalg.norm(points, axis=0)                          # 1/angstrom
+velocity = np.gradient(frequency, q, axis=1) * 1e-10        # Group velocity of each band, m/s
 ```
 
 ### Gaussian wavepacket
@@ -653,3 +680,4 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 7. J. Yue, J. Zheng, J. Li, X. Shen, W. Ren, Y. Liu, T. Cui. *Hierarchical characterization of thermoelectric performance in copper-based chalcogenide CsCu3S2: unveiling the role of anharmonic lattice dynamics.* [arXiv:2405.04832](https://arxiv.org/abs/2405.04832)
 8. H. Mizuno, A. Ikeda. *Computational simulations of the vibrational properties of glasses.* [arXiv:2101.01371](https://arxiv.org/abs/2101.01371)
 9. K. Gordiz, A. Henry. *Phonon transport at crystalline Si/Ge interfaces: the role of interfacial modes of vibration.* Scientific Reports **6**, 23139 (2016). [doi:10.1038/srep23139](https://doi.org/10.1038/srep23139)
+10. F. Rellich. *Störungstheorie der Spektralzerlegung. I.* Mathematische Annalen **113**, 600 (1937)

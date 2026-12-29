@@ -10,7 +10,10 @@ Sign convention: a wave is Re[e(q) exp(i (q.r - omega t))], with r the lattice p
 eigenvector of the dynamical matrix D(q) = sum_l H(l, 0) exp(-i q.r_l). It travels towards +q.
 """
 
+import warnings
+
 import numpy as np
+from scipy.optimize import linear_sum_assignment
 
 
 def _load_hessian(path):
@@ -134,19 +137,28 @@ def _structure(path_to_atoms_positions, num_atoms, num_atoms_unit_cell, referenc
     return atoms, vectors, basis
 
 
-def _bloch_modes(path_to_mass_weighted_hessian, vectors, num_atoms_unit_cell, central_unit_cell, points):
+def _force_blocks(path_to_mass_weighted_hessian, num_cells, num_atoms_unit_cell, central_unit_cell):
+
+    """
+    Blocks H(l, 0) of the hessian [1/s^2] between every unit cell l and the central one, shape (num_cells, size, size)
+    """
+
+    size = 3 * num_atoms_unit_cell
+    hessian = _load_hessian(path_to_mass_weighted_hessian)
+    if hessian.shape != (size * num_cells,) * 2:
+        raise ValueError(f"{num_cells} cells of {num_atoms_unit_cell} atoms do not fit a hessian of shape "
+                         f"{hessian.shape}")
+
+    return hessian[:, size * (central_unit_cell - 1):size * central_unit_cell].reshape(-1, size, size)
+
+
+def _bloch_modes(blocks, vectors, points):
 
     """
     Eigenvalues omega^2 [1/s^2], ascending, shape (num_qpoints, modes), and eigenvectors, shape (num_qpoints, 3 *
     num_atoms_unit_cell, modes), of the dynamical matrix D(q) = sum_l H(l, 0) exp(-i q.r_l) at the wave vectors points
     """
 
-    size = 3 * num_atoms_unit_cell
-    hessian = _load_hessian(path_to_mass_weighted_hessian)
-    if hessian.shape != (size * len(vectors),) * 2:
-        raise ValueError(f"{len(vectors)} cells of {num_atoms_unit_cell} atoms do not fit a hessian of shape "
-                         f"{hessian.shape}")
-    blocks = hessian[:, size * (central_unit_cell - 1):size * central_unit_cell].reshape(-1, size, size)
     dynam = np.einsum('lq,lij->qij', np.exp(-1j * vectors @ points), blocks)
 
     return np.linalg.eigh(-(dynam + dynam.conj().transpose(0, 2, 1)) / 2)
@@ -159,6 +171,9 @@ def dynamical_matrix(path_to_mass_weighted_hessian: str, path_to_atoms_positions
 
     """
     A method to calculate vibrational eigenvectors and frequencies from dynamical matrix
+
+    The modes are in ascending order of frequency at every wave vector, so a column changes from one band to another
+    where bands cross. phonon_bands() returns the same modes with one band per index.
 
     :arg
         path_to_mass_weighted_hessian: str
@@ -189,8 +204,8 @@ def dynamical_matrix(path_to_mass_weighted_hessian: str, path_to_atoms_positions
 
     points = qpoints(num_qpoints=num_qpoints, lattice_parameter=lattice_parameter, BZ_path=BZ_path or [0, 0, 1])
     _, vectors, _ = _structure(path_to_atoms_positions, num_atoms, num_atoms_unit_cell, central_unit_cell, skip_lines)
-    eig_value, eig_vector = _bloch_modes(path_to_mass_weighted_hessian, vectors, num_atoms_unit_cell,
-                                         central_unit_cell, points)
+    blocks = _force_blocks(path_to_mass_weighted_hessian, len(vectors), num_atoms_unit_cell, central_unit_cell)
+    eig_value, eig_vector = _bloch_modes(blocks, vectors, points)
 
     return eig_vector.reshape(-1, 3 * num_atoms_unit_cell), np.sqrt(np.abs(eig_value)), points
 
@@ -241,13 +256,10 @@ def brillouin_zone_modes(path_to_mass_weighted_hessian: str, path_to_atoms_posit
     step = 1e-6 * np.linalg.norm(points, axis=0).max()
     points = points + step * (normal / np.linalg.norm(normal))[:, np.newaxis]
 
-    size = 3 * num_atoms_unit_cell
-    eig_value, eig_vector = _bloch_modes(path_to_mass_weighted_hessian, vectors, num_atoms_unit_cell,
-                                         central_unit_cell, points)
+    blocks = _force_blocks(path_to_mass_weighted_hessian, len(vectors), num_atoms_unit_cell, central_unit_cell)
+    eig_value, eig_vector = _bloch_modes(blocks, vectors, points)
     frequency = np.sqrt(np.clip(eig_value, 0, None))
 
-    hessian = _load_hessian(path_to_mass_weighted_hessian)
-    blocks = hessian[:, size * (central_unit_cell - 1):size * central_unit_cell].reshape(-1, size, size)
     phase = np.exp(-1j * vectors @ points)
     velocity = np.empty(frequency.shape + (3,))
     for axis in range(3):
@@ -278,36 +290,202 @@ def _polarizations(direction):
     return np.array([transverse, np.cross(longitudinal, transverse), longitudinal])
 
 
-def _acoustic_modes(eig_value, eig_vector, points, basis, direction):
+def _clusters(eig_value, tolerance):
 
     """
-    Acoustic modes of a given polarization, with a phase that is continuous in q
-
-    An acoustic mode is the one that looks most like a plane wave w = p exp(i q.tau) / sqrt(n), in which all n atoms of
-    the cell, at tau, move along the polarization p. Degenerate modes are combined into the projection of w on them.
-    The overlap with w then is real and positive, which fixes the phase at every q. It works for folded bands too.
-    At a zone boundary where two branches carry the same weight the lower one is taken.
-
-    Returns omega^2 [1/s^2], shape (3, num_qpoints), and unit eigenvectors, shape (3, components, num_qpoints), for the
-    two transverse polarizations and the longitudinal one.
+    Number the groups of modes, in ascending order, whose eigenvalues are closer to each other than tolerance
     """
 
-    phase = np.exp(1j * basis @ points) / np.sqrt(len(basis))  # (atoms, q)
-    tolerance = 1e-6 * np.abs(eig_value).max()
-    same = np.abs(eig_value[:, :, np.newaxis] - eig_value[:, np.newaxis, :]) < tolerance  # Degenerate, (q, mode, mode)
+    return np.concatenate([[0], np.cumsum(np.diff(eig_value) > tolerance)])
 
-    values, vectors = [], []
-    for polarization in _polarizations(direction):
-        wave = np.einsum('jq,x->qjx', phase, polarization).reshape(len(eig_value), -1)
-        overlap = np.einsum('qcm,qc->qm', eig_vector.conj(), wave)
-        weight = np.einsum('qmn,qn->qm', same, np.abs(overlap) ** 2)
-        chosen = np.argmax(weight > weight.max(axis=1, keepdims=True) - 1e-3, axis=1)  # Lowest of the best
-        overlap = overlap * same[np.arange(len(chosen)), chosen]
-        norm = np.sum(np.abs(overlap) ** 2, axis=1)
-        values.append(np.sum(np.abs(overlap) ** 2 * eig_value, axis=1) / norm)
-        vectors.append((np.einsum('qcm,qm->qc', eig_vector, overlap) / np.sqrt(norm)[:, np.newaxis]).T)
 
-    return np.array(values), np.array(vectors)
+def _reference_basis(eig_vector, cluster, references):
+
+    """
+    Replace the arbitrary phase of each eigenvector, and the arbitrary mixture in each degenerate cluster, by a fixed one
+
+    The first vector of a cluster is the projection on the cluster of the first reference that is well represented in
+    it, the next one is orthogonal to it, and so on.
+    """
+
+    basis = np.empty_like(eig_vector)
+    for number in range(cluster[-1] + 1):
+        members = np.flatnonzero(cluster == number)
+        rest = eig_vector[:, members]
+        for member in members:
+            overlap = rest.conj().T @ references.T  # (modes, references)
+            weight = np.sum(np.abs(overlap) ** 2, axis=0)
+            chosen = overlap[:, np.argmax(weight > weight.max() / 2)]
+            chosen = chosen / np.linalg.norm(chosen)
+            basis[:, member] = rest @ chosen
+            rest = rest @ np.linalg.svd(chosen.conj()[np.newaxis])[2][1:].conj().T  # What is orthogonal to it
+
+    return basis
+
+
+def _step(before, eig_value, eig_vector, tolerance):
+
+    """
+    Carry the bands on to the next wave vector. "before" and the result hold eigenvalues, vectors and clusters by band
+
+    Each band goes to the cluster that holds most of its vector and becomes its projection on that cluster. The second
+    result is False if the wave vectors are too far apart to tell where the bands go: a band changes by much, or two
+    bands swap their order without a wave vector at which they meet.
+    """
+
+    _, vectors, old = before
+    cluster = _clusters(eig_value, tolerance)
+    overlap = eig_vector.conj().T @ vectors  # (mode, band)
+    weight = np.array([np.sum(np.abs(overlap[cluster == number]) ** 2, axis=0) for number in range(cluster[-1] + 1)])
+    mode, band = linear_sum_assignment(weight[cluster], maximize=True)
+    new = np.empty_like(cluster)
+    new[band] = cluster[mode]
+
+    order = np.sign(old[:, np.newaxis] - old) * np.sign(new[:, np.newaxis] - new)
+    clear = weight[new, np.arange(len(new))].min() > 0.9 and order.min() >= 0
+
+    values, moved = np.empty_like(eig_value), np.empty_like(vectors)
+    for number in range(cluster[-1] + 1):
+        bands, modes = np.flatnonzero(new == number), np.flatnonzero(cluster == number)
+        left, _, right = np.linalg.svd(overlap[np.ix_(modes, bands)])
+        rotation = left @ right  # The unitary matrix closest to the overlap: no turn beyond what the cluster does
+        moved[:, bands] = eig_vector[:, modes] @ rotation
+        values[bands] = np.abs(rotation.T) ** 2 @ eig_value[modes]
+
+    return (values, moved, new), clear
+
+
+def _follow_bands(solve, path, origin, references, tolerance):
+
+    """
+    Eigenvalues and eigenvectors along a path, with one index per band
+
+    A dynamical matrix that depends analytically on one parameter has eigenvalues and eigenvectors that are analytic
+    too, also where they are degenerate (F. Rellich, Math. Ann. 113, 600 (1937)). So bands either coincide on the whole
+    path or meet at single points, where each one goes straight on. They are followed from the point of the path with
+    the fewest degeneracies in both directions. A step that is not clear is halved until it is.
+
+    :arg
+        solve: callable
+            Returns the eigenvalues, ascending, shape (points, modes), and eigenvectors, shape (points, components,
+            modes), at an array of positions on the path
+        path: np.ndarray
+            Positions on the path, ascending
+        origin: int
+            Index of the position at which "references" apply
+        references: np.ndarray
+            Vectors in rows that fix the phases and the mixture of bands that coincide, see _reference_basis
+        tolerance: float
+            Eigenvalues closer than this count as degenerate
+    :returns
+        Eigenvalues, shape (points, bands), eigenvectors, shape (points, components, bands), and the number of the
+        cluster, in ascending order, that each band belongs to, shape (points, bands)
+    """
+
+    eig_value, eig_vector = solve(path)
+    gaps = np.diff(eig_value, axis=1)
+    apart = gaps > tolerance
+    score = np.where(apart, gaps, np.inf).min(axis=1, initial=np.inf)
+    start = max(range(len(path)), key=lambda i: (apart[i].sum(), score[i]))
+    cluster = _clusters(eig_value[start], tolerance)
+    first = (eig_value[start], eig_vector[start], cluster)
+
+    result = [None] * len(path)
+    result[start] = first
+    smallest = 1e-9 * (path[-1] - path[0])
+    for direction in (1, -1):
+        state, here = first, path[start]
+        for i in range(start + direction, len(path) if direction == 1 else -1, direction):
+            todo = [(path[i], eig_value[i], eig_vector[i])]
+            while todo:
+                there, value, vector = todo[-1]
+                new, clear = _step(state, value, vector, tolerance)
+                if not clear and abs(there - here) > smallest:
+                    middle = (here + there) / 2
+                    value, vector = solve(np.array([middle]))
+                    todo.append((middle, value[0], vector[0]))
+                    continue
+                if not clear:
+                    warnings.warn(f"the bands at {there:.6g} of the path come so close to the tolerance that it is "
+                                  "not clear if they cross. Change the tolerance", RuntimeWarning, stacklevel=3)
+                state, here = new, there
+                todo.pop()
+            result[i] = state
+
+    eig_value, eig_vector, clusters = (np.array(part) for part in zip(*result))
+    basis = _reference_basis(eig_vector[origin], cluster, references)
+    rotation = eig_vector[origin].conj().T @ basis  # Among bands that coincide, so it is the same on the whole path
+
+    return eig_value @ np.abs(rotation) ** 2, eig_vector @ rotation, clusters
+
+
+def phonon_bands(path_to_mass_weighted_hessian: str, path_to_atoms_positions: str, num_atoms: int,
+                 num_atoms_unit_cell: int, central_unit_cell: int, lattice_parameter: float, BZ_path: list = None,
+                 skip_lines: int = 16, num_qpoints: int = 1000, tolerance: float = 1e-6):
+
+    """
+    Frequencies and eigenvectors along a path, with one index per phonon band, also where bands cross
+
+    dynamical_matrix() sorts the modes by frequency, so its columns change from one band to another at a crossing. Here
+    the eigenvectors decide which mode carries a band on. At a crossing each band keeps its eigenvector and goes
+    straight on. At an avoided crossing, where the eigenvectors turn into each other and a gap stays open, each band
+    stays on its side of the gap. The result does not depend on the sampling of the path. See _follow_bands.
+
+    Eigenvectors are continuous in q, including their phase, which is what a sum over q such as a wavepacket needs.
+    Bands that coincide on the whole path, such as the transverse ones along [001] of a cubic crystal, are given as
+    motion along the two transverse axes.
+
+    :arg
+        path_to_mass_weighted_hessian, path_to_atoms_positions, num_atoms, num_atoms_unit_cell, central_unit_cell,
+        lattice_parameter, BZ_path, skip_lines, num_qpoints: see dynamical_matrix
+        tolerance: float
+            Bands with a smaller difference in omega^2 than this fraction of the largest omega^2 count as degenerate.
+            It has to be above the noise of the hessian, which opens small gaps at true crossings
+    :returns
+        frequency: np.ndarray
+            Frequency [rad/sec], shape (3 * num_atoms_unit_cell, num_qpoints). Close to q = 0, index 0 and 1 are the
+            transverse acoustic modes (polarized along x and y for a path along z), 2 is the longitudinal acoustic
+            mode, and the optical modes follow in ascending order
+        eig_vector: np.ndarray
+            Unit eigenvectors, shape (3 * num_atoms_unit_cell, 3 * num_atoms_unit_cell, num_qpoints), as [band,
+            component, wave vector]
+        points: np.ndarray
+            BZ path sampling [1/angstrom]
+    """
+
+    BZ_path = BZ_path or [0, 0, 1]
+    points = qpoints(num_qpoints=num_qpoints, lattice_parameter=lattice_parameter, BZ_path=BZ_path)
+    end = 2 * np.pi / lattice_parameter * np.asarray(BZ_path, dtype=float)[:, np.newaxis]
+    _, vectors, basis = _structure(path_to_atoms_positions, num_atoms, num_atoms_unit_cell, central_unit_cell,
+                                   skip_lines)
+    blocks = _force_blocks(path_to_mass_weighted_hessian, len(vectors), num_atoms_unit_cell, central_unit_cell)
+
+    def basis_phase(path):  # Of a plane wave at the atoms of the cell, shape (path, components, 1)
+        return np.repeat(np.exp(1j * basis @ (end * path)), 3, axis=0).T[:, :, np.newaxis]
+
+    def solve(path):  # Without the phase of the plane wave, the vectors change as little as possible with q
+        eig_value, eig_vector = _bloch_modes(blocks, vectors, end * path)
+        return eig_value, eig_vector * basis_phase(path).conj()
+
+    # Motion of the whole cell, then of its atoms one by one, along the two transverse axes and the path
+    axes = _polarizations(BZ_path)
+    whole = np.tile(axes, num_atoms_unit_cell) / np.sqrt(num_atoms_unit_cell)
+    references = np.vstack([whole, np.kron(np.eye(num_atoms_unit_cell), axes)])
+
+    # At least 100 steps, so that no pair of crossings is stepped over. The modes get their names at 2 % of the path
+    wanted = np.linspace(0, 1, num_qpoints)
+    path = np.union1d(wanted, np.linspace(0, 1, 101))
+    largest = np.abs(solve(np.linspace(0, 1, 11))[0]).max()
+    name = np.searchsorted(path, 0.02)
+    eig_value, eig_vector, cluster = _follow_bands(solve, path, name, references, tolerance * largest)
+    _, acoustic = linear_sum_assignment(np.abs(whole @ eig_vector[name]) ** 2, maximize=True)
+    optical = [band for band in np.argsort(cluster[name], kind='stable') if band not in acoustic]
+    bands = np.concatenate([acoustic, optical]).astype(int)
+
+    kept = np.searchsorted(path, wanted)
+    eig_vector = eig_vector[kept] * basis_phase(wanted)
+
+    return np.sqrt(np.abs(eig_value[kept][:, bands].T)), eig_vector[:, :, bands].transpose(2, 1, 0), points
 
 
 def acoustic_phonon(path_to_mass_weighted_hessian: str, path_to_atoms_positions: str, num_atoms: int,
@@ -317,8 +495,8 @@ def acoustic_phonon(path_to_mass_weighted_hessian: str, path_to_atoms_positions:
     """
     This function returns transverse and longitudinal eigen modes from dynamical matrix
 
-    The path has to be a direction along which the modes are purely transverse or longitudinal, such as [001] or [111]
-    in a cubic crystal.
+    These are the first three bands of phonon_bands(), followed through crossings with other bands. In a direction
+    without purely transverse or longitudinal modes, the names tell which one the mode is closest to at small q.
 
     :arg
         path_to_mass_weighted_hessian: str
@@ -348,15 +526,12 @@ def acoustic_phonon(path_to_mass_weighted_hessian: str, path_to_atoms_positions:
             BZ path sampling [1/angstrom]
     """
 
-    BZ_path = BZ_path or [0, 0, 1]
-    points = qpoints(num_qpoints=num_qpoints, lattice_parameter=lattice_parameter, BZ_path=BZ_path)
-    _, vectors, basis = _structure(path_to_atoms_positions, num_atoms, num_atoms_unit_cell, central_unit_cell,
-                                   skip_lines)
-    eig_value, eig_vector = _bloch_modes(path_to_mass_weighted_hessian, vectors, num_atoms_unit_cell,
-                                         central_unit_cell, points)
-    eig_value, eig_vector = _acoustic_modes(eig_value, eig_vector, points, basis, BZ_path)
+    frequency, eig_vector, points = phonon_bands(
+        path_to_mass_weighted_hessian=path_to_mass_weighted_hessian, path_to_atoms_positions=path_to_atoms_positions,
+        num_atoms=num_atoms, num_atoms_unit_cell=num_atoms_unit_cell, central_unit_cell=central_unit_cell,
+        lattice_parameter=lattice_parameter, BZ_path=BZ_path, skip_lines=skip_lines, num_qpoints=num_qpoints)
 
-    return np.sqrt(np.abs(eig_value)), eig_vector, points
+    return frequency[:3], eig_vector[:3], points
 
 
 def gaussian_distribution(amplitude: float, sigma: float, wave_number_idx: int, num_qpoints: int,
@@ -423,8 +598,9 @@ def _build(path_to_mass_weighted_hessian, path_to_atoms_positions, num_atoms, nu
     Displacements [angstrom] and velocities [angstrom/ps] of a single wave or of a wavepacket
     """
 
-    if frq_mode not in (0, 1, 2):
-        raise ValueError(f"frq_mode is 0 or 1 (transverse) or 2 (longitudinal), not {frq_mode}")
+    if frq_mode not in range(3 * num_atoms_unit_cell):
+        raise ValueError(f"frq_mode is 0 or 1 (transverse), 2 (longitudinal) or an optical band up to "
+                         f"{3 * num_atoms_unit_cell - 1}, not {frq_mode}")
     num_cell = int(np.prod(replication))
     if num_cell * num_atoms_unit_cell != num_atoms[1]:
         raise ValueError(f"{num_cell} cells of {num_atoms_unit_cell} atoms do not hold {num_atoms[1]} atoms")
@@ -437,7 +613,7 @@ def _build(path_to_mass_weighted_hessian, path_to_atoms_positions, num_atoms, nu
         num_qpoints = int(box_length * path_norm / lattice_parameter) + 1
         lattice_parameter = box_length * path_norm / (num_qpoints - 1)
 
-    frequency, eig_vector, points = acoustic_phonon(
+    frequency, eig_vector, points = phonon_bands(
         path_to_mass_weighted_hessian=path_to_mass_weighted_hessian,
         path_to_atoms_positions=path_to_atoms_positions[0], num_atoms=num_atoms[0],
         num_atoms_unit_cell=num_atoms_unit_cell, central_unit_cell=central_unit_cell,
@@ -513,7 +689,8 @@ def wavepacket(path_to_mass_weighted_hessian: str, path_to_atoms_positions: list
         lattice_parameter: float
                 Lattice parameter [angstrom]
         frq_mode: int
-                Mode, 0 or 1: transverse (polarized along x and y for a path along z), 2: longitudinal
+                Band, see phonon_bands. 0 or 1: transverse (polarized along x and y for a path along z), 2: longitudinal,
+                3 and up: optical
         idx_ko: int
                 Center q_o of the Gaussian, as an index of the wave vectors
         sigma: float
@@ -538,7 +715,7 @@ def wavepacket(path_to_mass_weighted_hessian: str, path_to_atoms_positions: list
     :returns
         output: dict
             output['atom_position'] — Atoms sorted by id, [index, atom type, x, y, z] [angstrom]
-            output['frequency'] — Frequency of the three acoustic modes [rad/sec], see acoustic_phonon
+            output['frequency'] — Frequency of all bands [rad/sec], see phonon_bands
             output['gaussian_dist'] — Gaussian distribution
             output['qpoints'] — Wave vectors [1/angstrom]
             output['lattice_points'] — Lattice points relative to origin_unit_cell [angstrom]
