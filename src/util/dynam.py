@@ -33,7 +33,7 @@ def vibrational_density_state(path_to_mass_weighted_hessian: str, eps_o: float =
         path_to_mass_weighted_hessian: str
                Point to the mass weighted hessian file
         eps_o: float
-            The bandwidth — small eps leads to noisy vDoS and large eps leads to unrealistic vDoS
+            The bandwidth [rad/s] — small eps leads to noisy vDoS and large eps leads to unrealistic vDoS
         nq: int
             Sampling grid size
     :returns
@@ -42,9 +42,10 @@ def vibrational_density_state(path_to_mass_weighted_hessian: str, eps_o: float =
         frq: np.ndarray
             Frequency [rad/sec]
         density_state: np.ndarray
-            Vibrational density of state
+            Vibrational density of state of the whole simulation box [modes/(rad/s)]. Its integral over all
+            frequencies is the number of modes (3 x number of atoms), whatever the sampling grid
         omg: np.ndarray
-            Frequency sampling of "density_state"
+            Frequency sampling of "density_state" [rad/s]
     """
 
     hessian_matrix = _load_hessian(path_to_mass_weighted_hessian)
@@ -53,8 +54,8 @@ def vibrational_density_state(path_to_mass_weighted_hessian: str, eps_o: float =
     _frq = np.sqrt(-1 * egn_value)  # Frequency of Hessian matrix
     frq = np.sort(_frq)[np.newaxis]
     omg = np.linspace(np.min(frq), np.max(frq), int(nq))[np.newaxis]  # Sampling the frequency
-    density_state = 1 / nq * np.sum(1 / np.sqrt(np.pi) / eps_o * np.exp(-1 * np.power(omg.T - frq, 2) / eps_o / eps_o),
-                                    axis=1)[np.newaxis]  # Density of states
+    density_state = np.sum(1 / np.sqrt(np.pi) / eps_o * np.exp(-1 * np.power(omg.T - frq, 2) / eps_o / eps_o),
+                           axis=1)[np.newaxis]  # Density of states, one unit-area Gaussian per mode
 
     return hessian_matrix, frq, density_state, omg
 

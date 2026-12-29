@@ -116,3 +116,12 @@ def test_dynamical_matrix_of_the_example_data():
     assert np.all(frequency[0, :3] < 2e-3 * top)  # Three acoustic modes at k = 0
     assert np.all(frequency[0, 3:] > 0.99 * top)  # Degenerate optical modes at k = 0
     assert frequency[:, 0] == pytest.approx(frequency[:, 1], abs=1e-3 * top)  # Degenerate transverse branches
+
+
+@pytest.mark.parametrize('nq', [500, 2000])
+def test_density_of_states_integrates_to_the_number_of_modes(tmp_path, nq):
+    # The end frequencies carry half a Gaussian each, so two oscillators at the ends count as one mode
+    frequency = np.concatenate([[0], np.linspace(40e12, 60e12, 20), [100e12]])  # [rad/s]
+    np.savetxt(tmp_path / 'hessian.d', np.diag(-frequency ** 2))
+    _, _, density_state, omg = dynam.vibrational_density_state(tmp_path / 'hessian.d', eps_o=3e12, nq=nq)
+    assert np.sum((density_state[0, 1:] + density_state[0, :-1]) / 2 * np.diff(omg[0])) == pytest.approx(21)
