@@ -338,7 +338,7 @@ p_\mathrm{cosine}(\mu_n) = 2\mu_n
 
 *(a) Transmission of a palisade. (b) Density of the angle of incidence, without and with shadowing. (c) The two emission laws: sampled by the code (bars) and exact (lines).*
 
-**Limits of the palisade models.** They are mean-field models: a row has no thickness, and a phonon meets each row at a random place along z. They stand for pores that are much closer to each other than the rows, and whose places in different rows are unrelated. Up to Kn of about 1 they agree with the [resolved pores](#resolved-pores). In a periodic lattice some straight corridors lead through many rows. Long mean free paths use them, so at Kn = 10 resolved pores conduct more: by 26 % (diffuse) and 32 % (specular) at α = 0.5, and by less than 10 % at α = 0.9.
+**Limits of the palisade models.** They are mean-field models: a row has no thickness, and a phonon meets each row at a random place along z. They stand for pores that are much closer to each other than the rows, and whose places in different rows are unrelated. At Kn = 1 they agree with the [resolved pores](#resolved-pores) within 3 %. In a periodic lattice some straight corridors lead through many rows. Long mean free paths use them, so at Kn = 10 resolved pores conduct more: by 26 % (diffuse) and 32 % (specular) at α = 0.5, and by less than 10 % at α = 0.9.
 
 ### Anticorrelated heat current
 
