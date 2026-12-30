@@ -13,6 +13,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.legend_handler import HandlerTuple
+from matplotlib.patches import Patch
 
 HERE = Path(__file__).resolve().parent
 INK, MUTED = '#191919', '#666666'
@@ -89,11 +91,14 @@ def transmission(folder, system, figure):
             other = 'Si' if side else NAMES[system]
             ax.set_title(f'({"abcdef"[3 * row + column]}) {name} to {other}, [{direction}]')
             ax.xaxis.set_major_locator(plt.MultipleLocator({12.5: 3, 8.5: 2, 20.5: 5}[top[row]]))
-    handles = [plt.Line2D([], [], color=color, linewidth=1.2, marker=marker, markersize=3.6, markeredgecolor='white',
-                          markeredgewidth=0.4) for _, color, marker in MODES['110']]
-    handles += [plt.Line2D([], [], color=MUTED, linewidth=1.2),
-                plt.Line2D([], [], color=MUTED, linewidth=0, marker='o', markersize=3.6)]
-    fig.legend(handles, [*LABELS, "Green's function", 'Wavepackets in LAMMPS'], loc='outside upper center', ncols=3)
+    # Color shows the mode, line or symbol the method. The legend fills its columns first: modes above, methods below
+    colors = [Patch(color=color) for _, color, _ in MODES['110']]
+    line = plt.Line2D([], [], color=MUTED, linewidth=1.2)
+    symbols = tuple(plt.Line2D([], [], color=MUTED, linewidth=0, marker=marker, markersize=3.6, markeredgecolor='white',
+                               markeredgewidth=0.4) for _, _, marker in MODES['110'])
+    fig.legend([colors[0], line, colors[1], symbols, colors[2]],
+               [LABELS[0], "Line: Green's function (NEGF)", LABELS[1], 'Symbols: wavepackets (LAMMPS)', LABELS[2]],
+               loc='outside upper center', ncols=3, handler_map={tuple: HandlerTuple(ndivide=None, pad=0.2)})
     for ax in axes[1]:
         ax.set_xlabel('Frequency (THz)')
     for ax in axes[:, 0]:
