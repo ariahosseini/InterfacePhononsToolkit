@@ -46,7 +46,8 @@ def meet_row(direction: np.ndarray, alpha: float, reflect, rng, second_collision
 
     :arg
         direction: np.ndarray
-            Unit vectors along the velocity [unit-less], shape (n, 3)
+            Unit vectors along the velocity [unit-less], shape (n, 3). Columns after the third are only handed on to
+            "reflect", which may change them
         alpha: float
             Pore diameter over the distance between the pores of the row [unit-less], 0 to 1
         reflect: callable
@@ -83,7 +84,7 @@ def meet_row(direction: np.ndarray, alpha: float, reflect, rng, second_collision
         # Only the next cylinder on the side that the phonon moves to can be in the way. In the x-z plane, from the point
         # that was struck: the way to the center of that cylinder, and its parts along and across the path
         radius = alpha/2
-        path = direction[index][:, ::2]
+        path = direction[index][:, [0, 2]]
         path /= np.linalg.norm(path, axis=1, keepdims=True)
         center = -radius*normal[:, ::2]
         center[:, 1] += np.where(path[:, 1] >= 0, 1, -1)

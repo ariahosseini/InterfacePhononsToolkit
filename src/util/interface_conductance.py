@@ -19,6 +19,8 @@ angstrom, wave vectors in 1/angstrom, conductance in W/m^2/K.
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.linalg import eig
+from scipy.sparse import csr_array
 
 from util.dynam import _named_bands
 
@@ -57,6 +59,102 @@ class Crystal:
         phase = np.exp(1j * np.asarray(wave_vector) @ self.vectors[chosen].T)
 
         return np.tensordot(phase, self.blocks[chosen], axes=1)
+
+    @property
+    def thickness(self) -> float:
+
+        """Thickness of a layer [angstrom]"""
+
+        return float(np.mean(self.vectors[self.steps == 1, 2]))
+
+    def waves(self, plane: np.ndarray, omega: float, tolerance: float = 1e-6):
+
+        """
+        All phonons with the frequency omega [rad/s] and the in-plane wave vector "plane" [1/angstrom]
+
+        With the displacements u of a layer and lambda u of the next one, the equation of motion is a quadratic
+        eigenvalue problem for lambda = exp(i k_z thickness). It is solved as a linear one of twice the size. Waves have
+        |lambda| = 1, all other solutions decay.
+
+        :returns
+            wave_vector: np.ndarray
+                [1/angstrom], shape (num, 3)
+            velocity: np.ndarray
+                Group velocity [angstrom/ps], shape (num, 3)
+            vectors: np.ndarray
+                Unit eigenvectors, shape (num, 3 * sites)
+        """
+
+        k = np.append(plane, 0.0)
+        down, onsite, up = (self.matrix(k, step) for step in (-1, 0, 1))
+        size, scale = len(onsite), np.abs(onsite).max()
+        unit, zero = np.eye(size), np.zeros((size, size))
+        left = np.block([[(omega ** 2 * unit - onsite) / scale, -down / scale], [unit, zero]])
+        right = np.block([[up / scale, zero], [zero, unit]])
+        values, both = eig(left, right)
+        # A pair of waves that is about to merge, where a band ends, is only known to the root of the rounding error
+        found = np.flatnonzero(np.isfinite(values) & (np.abs(np.abs(values) - 1) < tolerance))
+        found = found[np.argsort(np.angle(values[found]))]
+        result = []
+        while found.size:
+            same = np.abs(values[found] - values[found[0]]) < 10 * tolerance
+            group, found = found[same], found[~same]
+            k = np.append(plane, np.angle(values[group].mean()) / self.thickness)
+            slope = self._slopes(k)
+            vectors = np.linalg.qr(both[:size, group] / np.linalg.norm(both[:size, group], axis=0))[0]
+            # Waves with the same wave vector: those that carry no energy together
+            vectors = vectors @ np.linalg.eigh(vectors.conj().T @ slope[2] @ vectors)[1]
+            for vector in vectors.T:
+                result.append((k, np.einsum('a,xab,b->x', vector.conj(), slope, vector).real / (2e12 * omega), vector))
+        if not result:
+            return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros((0, size), dtype=complex)
+
+        return tuple(np.array(part) for part in zip(*result))
+
+    def _slopes(self, wave_vector):
+        """Derivative of the dynamical matrix along x, y and z [angstrom/s^2], shape (3, 3 * sites, 3 * sites)"""
+        phase = 1j * np.exp(1j * self.vectors @ wave_vector)
+
+        return np.einsum('rx,rab->xab', self.vectors * phase[:, None], self.blocks, optimize=True)
+
+
+@dataclass
+class Scattering:
+
+    """
+    What an interface does to every phonon with one frequency and one in-plane wave vector of the supercell
+
+    :arg
+        amplitude: np.ndarray
+            S matrix [unit-less], shape (num, num): amplitude of each outgoing wave (rows) for each incoming one
+            (columns), normalized to the energy that the waves carry. The square of its size is the share of the energy.
+            The matrix is unitary: no energy is lost, and a gas in equilibrium stays in equilibrium
+        side_in, side_out: np.ndarray
+            0 for waves in the lower crystal and 1 in the upper one, shape (num,)
+        wave_vector_in, wave_vector_out: np.ndarray
+            [1/angstrom], shape (num, 3)
+        velocity_in, velocity_out: np.ndarray
+            Group velocity [angstrom/ps], shape (num, 3)
+        vectors_in, vectors_out: list of np.ndarray
+            Unit eigenvector of each wave
+    """
+
+    amplitude: np.ndarray
+    side_in: np.ndarray
+    side_out: np.ndarray
+    wave_vector_in: np.ndarray
+    wave_vector_out: np.ndarray
+    velocity_in: np.ndarray
+    velocity_out: np.ndarray
+    vectors_in: list
+    vectors_out: list
+
+    @property
+    def probability(self) -> np.ndarray:
+
+        """Share of the energy of each incoming wave (columns) that leaves in each outgoing one (rows)"""
+
+        return np.abs(self.amplitude) ** 2
 
 
 def _nearest_images(difference, box):
@@ -332,13 +430,18 @@ class Interface:
     def _region(self, wave_vector):
         """On-site matrix of each part, and coupling of each part (rows) to the one before (columns)"""
         i, j, images, blocks = self._links
-        count = 3 * (max(i.max(), j.max()) + 1)
-        matrix = np.zeros((count // 3, 3, count // 3, 3), dtype=complex)
-        np.add.at(matrix.transpose(0, 2, 1, 3), (i, j), np.exp(1j * images @ wave_vector)[:, None, None] * blocks)
-        matrix = matrix.reshape(count, count)
-        matrix = (matrix + matrix.conj().T) / 2
-        onsite = [matrix[np.ix_(part, part)] for part in self._parts]
-        onward = [matrix[np.ix_(b, a)] for a, b in zip(self._parts, self._parts[1:])]
+        order = np.concatenate(self._parts)
+        ends = np.cumsum([0] + [len(part) for part in self._parts])
+        place = np.empty(len(order), dtype=int)
+        place[order] = np.arange(len(order))
+        rows = place[3 * i[:, None, None] + np.arange(3)[:, None]] + np.zeros(3, dtype=int)
+        columns = place[3 * j[:, None, None] + np.arange(3)] + np.zeros((3, 1), dtype=int)
+        values = np.exp(1j * images @ wave_vector)[:, None, None] * blocks
+        matrix = csr_array((values.ravel(), (rows.ravel(), columns.ravel())), shape=(len(order),) * 2)
+        matrix = (matrix + matrix.conj().T).tocsr() / 2
+        pieces = [slice(*pair) for pair in zip(ends, ends[1:])]
+        onsite = [matrix[part, part].toarray() for part in pieces]
+        onward = [matrix[b, a].toarray() for a, b in zip(pieces, pieces[1:])]
 
         return onsite, onward
 
@@ -496,6 +599,102 @@ class Interface:
         out = [(u[:, 0].conj() @ gamma @ u[:, 0]).real for u, gamma in solved]
 
         return np.array(out) / np.array(incoming)
+
+    def _between(self, wave_vector, omega2, sigmas):
+        """Green's function between the atoms of both contact layers, in the order (lower, upper)"""
+        onsite, onward = self._region(wave_vector)
+        first, last = len(sigmas[0]), len(sigmas[1])
+        blocks = [omega2 * np.eye(len(block)) - block for block in onsite]
+        blocks[0][:first, :first] -= sigmas[0]
+        blocks[-1][-last:, -last:] -= sigmas[1]
+        # Eliminate one part after the other. What is left is the first contact layer and the current part
+        rest = np.arange(first, len(blocks[0]))
+        corner = blocks[0][:first, :first]
+        if rest.size:
+            solved = np.linalg.solve(blocks[0][np.ix_(rest, rest)], np.hstack([blocks[0][rest, :first],
+                                                                               -onward[0].conj().T[rest]]))
+            corner = corner - blocks[0][:first, rest] @ solved[:, :first]
+            to_next = -onward[0].conj().T[:first] - blocks[0][:first, rest] @ solved[:, first:]
+            from_first = -onward[0][:, :first] + onward[0][:, rest] @ solved[:, :first]
+            current = blocks[1] + onward[0][:, rest] @ solved[:, first:]
+        else:
+            to_next, from_first, current = -onward[0].conj().T, -onward[0], blocks[1]
+        for link, block in zip(onward[1:], blocks[2:]):
+            solved = np.linalg.solve(current, np.hstack([from_first, -link.conj().T]))
+            corner = corner - to_next @ solved[:, :first]
+            following = -to_next @ solved[:, first:]
+            from_first, to_next, current = link @ solved[:, :first], following, block + link @ solved[:, first:]
+        green = np.linalg.inv(np.block([[corner, to_next], [from_first, current]]))
+        kept = np.r_[np.arange(first), np.arange(len(green) - last, len(green))]
+
+        return green[np.ix_(kept, kept)]
+
+    def scattering(self, wave_vector: np.ndarray, omega: float) -> Scattering:
+
+        """
+        Every way in which phonons with one frequency can be scattered, wave by wave
+
+        A wave comes in, the Green's function gives the displacements of both contact layers, and the energy current
+        between a contact layer and the layer behind it picks out each outgoing wave: two waves that both solve the
+        equations of the crystal have no current in common, unless they are the same. This gives the S matrix of
+        Ong, arXiv:1809.10894, without the inverse of its matrices of eigenvectors.
+
+        :arg
+            wave_vector: np.ndarray
+                In-plane wave vector in the Brillouin zone of the supercell [1/angstrom], shape (2,)
+            omega: float
+                Angular frequency [rad/s]
+        """
+
+        wave_vector = np.asarray(wave_vector, dtype=float)
+        omega2 = (omega * (1 + 1j * self.loss)) ** 2
+        found = [[crystal.waves(fold + wave_vector, omega) for fold in folds]
+                 for crystal, folds in zip(self.crystals, self.folds)]
+        if not any(len(waves[0]) for side in found for waves in side):
+            none, empty = np.zeros(0, dtype=int), np.zeros((0, 3))
+            return Scattering(np.zeros((0, 0), dtype=complex), none, none, empty, empty, empty, empty, [], [])
+        sigmas, lists = [], []
+        for side, (crystal, points) in enumerate(zip(self.crystals, self.points)):
+            size, count, behind = crystal.blocks.shape[1], len(points), -1 if side == 0 else 1
+            sigma, waves = np.zeros((2, size * count, size * count), dtype=complex), []
+            for fold, modes in zip(self.folds[side], found[side]):
+                plane = fold + wave_vector
+                away, onsite = crystal.matrix([*plane, 0], behind), crystal.matrix([*plane, 0], 0)
+                back = surface_green(onsite, away, omega2) @ away.conj().T  # Contact layer to the one behind it
+                lateral = np.exp(1j * points @ plane) / np.sqrt(count)
+                basis = np.einsum('p,ab->pab', lateral, np.eye(size)).reshape(-1, size)
+                sigma += np.array([basis @ away @ back @ basis.conj().T, basis @ away @ basis.conj().T])
+                for k, velocity, vector in zip(*modes):
+                    step = np.exp(1j * behind * k[2] * crystal.thickness)
+                    # Unit energy current: |v_z| / thickness times 2 omega
+                    vector_1 = vector / np.sqrt(2e12 * omega * abs(velocity[2]) / crystal.thickness)
+                    here = basis @ vector_1
+                    # Column that drives the contact layer if the wave comes in, row that picks the wave if it goes out
+                    push = basis @ (away @ (step * vector_1)) - basis @ (away @ (back @ vector_1))
+                    pick = 1j * ((here.conj() @ basis) @ away @ back - (step * vector_1).conj() @ away.conj().T)
+                    waves.append((k, velocity, vector, here, push, pick @ basis.conj().T))
+            sigmas.append(sigma[0])
+            lists.append(waves)
+
+        first, total = len(sigmas[0]), len(sigmas[0]) + len(sigmas[1])
+        green = self._between(wave_vector, omega2, sigmas)
+        places = slice(0, first), slice(first, total)
+        incoming = [(side, wave) for side in (0, 1) for wave in lists[side] if (wave[1][2] > 0) == (side == 0)]
+        outgoing = [(side, wave) for side in (0, 1) for wave in lists[side] if (wave[1][2] > 0) == (side == 1)]
+        push, here = np.zeros((2, total, len(incoming)), dtype=complex)
+        pick = np.zeros((len(outgoing), total), dtype=complex)
+        for n, (side, wave) in enumerate(incoming):
+            here[places[side], n], push[places[side], n] = wave[3], wave[4]
+        for n, (side, wave) in enumerate(outgoing):
+            pick[n, places[side]] = wave[5]
+
+        def collect(waves, item):
+            return np.array([wave[item] for _, wave in waves]).reshape(-1, 3)
+
+        return Scattering(pick @ (green @ push - here), np.array([side for side, _ in incoming], dtype=int),
+                          np.array([side for side, _ in outgoing], dtype=int), collect(incoming, 0), collect(outgoing, 0),
+                          collect(incoming, 1), collect(outgoing, 1), [wave[2] for _, wave in incoming],
+                          [wave[2] for _, wave in outgoing])
 
 
 def plane_mesh(supercell: np.ndarray, mesh: int):

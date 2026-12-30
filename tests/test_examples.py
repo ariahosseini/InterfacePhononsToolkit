@@ -1,6 +1,8 @@
 """The example scripts run, with small settings"""
 
+import importlib
 import importlib.util
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -405,3 +407,50 @@ def test_normal_collisions(capsys, monkeypatch):
         assert gray[0.1, 0.8].gain > 0.4
     assert runs['aligned', 1.0, 0.8].acf.min() < -0.15
     assert 'Silicon' in capsys.readouterr().out
+
+
+@pytest.fixture
+def pore_row_scripts(monkeypatch):
+    monkeypatch.syspath_prepend(EXAMPLES / 'Ex14-Pore-Row')
+    names = ('STRUCTURE', 'TABLE', 'PACKET', 'CONDUCTIVITY', 'PLOT')
+    for name in names:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    yield SimpleNamespace(**{name: importlib.import_module(name) for name in names})
+    for name in names:
+        sys.modules.pop(name, None)
+
+
+def test_pore_row_structure(pore_row_scripts):
+    """A center of inversion, atoms with two or more bonds, and the blocked fraction near the nominal one"""
+    structure = pore_row_scripts.STRUCTURE
+    for case in ('small', 'narrow', 'large'):
+        positions, kept, box = structure.row(case)
+        pitch, diameter, _ = structure.CASES[case]
+        assert structure.blocked(case) == pytest.approx(diameter / pitch, abs=0.03)
+        atoms = positions[kept]
+        center = np.array([pitch // 2 * structure.STEP, structure.STEP / 4, box[2] / 2 + structure.LATTICE / 8])
+        mirrored = (2 * center - atoms - atoms[:, None]) / box
+        mirrored = (mirrored - np.round(mirrored)) * box
+        inner = np.abs(atoms[:, 2] - center[2]) < box[2] / 2 - 2 * structure.LAYER
+        assert np.linalg.norm(mirrored, axis=2).min(axis=0)[inner].max() < 1e-6
+
+
+def test_pore_row_data(pore_row_scripts, tmp_path):
+    """The stored tables: LAMMPS and the Green's function agree, waves pass where they are long, and the figure"""
+    data = EXAMPLES / 'Ex14-Pore-Row' / 'Datafiles'
+    files = sorted(data.glob('packet.*.csv'))
+    assert len(files) == len(pore_row_scripts.PACKET.PACKETS)
+    for file in files:
+        rows = np.genfromtxt(file, delimiter=',', names=True)
+        assert np.abs(rows['lammps'] - rows['green']).max() < 0.01, file
+    for case in ('small', 'narrow', 'large'):
+        spectrum = np.genfromtxt(data / f'spectrum.{case}.csv', delimiter=',', names=True)
+        assert spectrum['wave'][0] > 1.5 * spectrum['rough'][0]
+        table = np.genfromtxt(data / f'conductivity.{case}.csv', delimiter=',', names=True)
+        assert np.all(table['wave'] < table['mirror_isotropic'] + 3 * table['wave_se'])
+        assert np.all(np.diff(table['wave']) > 0)
+    omega = 2 * np.pi * np.array([0.1, 1.0, 10.0])
+    tau = pore_row_scripts.CONDUCTIVITY.lifetimes(omega)
+    assert np.all(np.diff(tau[:2]) < 0) and tau[1] == pytest.approx(860, rel=0.1)
+    pore_row_scripts.PLOT.main(data, tmp_path / 'figure.png')
+    assert (tmp_path / 'figure.png').exists()

@@ -138,3 +138,19 @@ Run `python COMPARE.py` to compare the published ray tracing model with the defa
 Run `python NORMAL.py` to see how much more heat passes if normal collisions conserve momentum: silicon at 100 and 300 K and a gray gas between the resolved pores of the 2024 paper (Fig. 7), with the dip of the autocorrelation. It takes about a minute on 4 cores; `--phonons 1000` gives a quick look.
 
 Datafiles/silicon-100K-normal.csv.gz and silicon-300K-normal.csv.gz come from the example Si-PBEsol of phono3py 4.16, as in Ex11: `phono3py-load --mesh 31 31 31 --br --nu --isotope --ts 100 300`, then the columns of `load_phono3py_normal`, for modes with a lifetime. The primitive cell has the vectors (0, 1, 1), (1, 0, 1) and (1, 1, 0) times 2.71678 angstrom.
+
+## Ex14-Pore-Row
+
+Run `./run.sh` to compute how a row of cylindrical pores in silicon scatters every phonon, and to let phonons follow this table in the ray tracing, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), about 6 GB of memory and about an hour and a half on 4 cores. `./run.sh small` does one row: pores 1.9 nm wide and 3.8 nm apart. `narrow` has pores of 2.7 nm at the same distance, `large` pores of 3.8 nm, 7.7 nm apart.
+
+[1] STRUCTURE.py cuts the pores into silicon and in.relax relaxes the atoms, after small random displacements. in.hessian of Example 8 writes the force constants. The box is one lattice period thick along the pores.
+
+[2] TABLE.py computes the S matrix on a grid of frequencies and wave vectors with the Green's function, and writes `table.<case>.npz` (up to 24 MB, not in the repository).
+
+[3] CONDUCTIVITY.py follows phonons between such rows, with the lifetimes of silicon at 300 K, and compares with rays that meet cylinders. It writes three small tables: conductivity against the distance of the rows, transmission against the frequency, and the autocorrelation.
+
+[4] PACKET.py sends seven wavepackets at the rows with LAMMPS, and compares the energy of each outgoing wave with the S matrix. The stored run of the slowest and largest one, T-pore, ended after 13 ps instead of 16 (`-var time 13`).
+
+[5] PLOT.py draws the figure. `python PLOT.py` alone draws figs/pore_row.png from the tables in Datafiles, without LAMMPS.
+
+Datafiles/silicon-lifetimes.csv comes from the example Si-PBEsol of phono3py 4.16 (in its source package on PyPI, BSD license): `phono3py-load --mesh 19 19 19 --br --ts 300 --isotope`. Each line is the mean over the modes in 0.5 THz, weighted with C v².

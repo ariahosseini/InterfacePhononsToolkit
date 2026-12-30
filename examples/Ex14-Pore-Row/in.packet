@@ -1,0 +1,34 @@
+# Propagate the packet in data.${p}, which PACKET.py writes, for ${time} ps
+# final.${p} holds the displacements from the crystal at rest [angstrom] and the velocities [angstrom/ps] at the end
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+fix             start all property/atom d_ux d_uy d_uz
+read_data       data.${p} fix start NULL Start
+neighbor        0.3 bin
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D)
+
+variable        time index 16
+variable        dt equal 0.002
+timestep        ${dt}
+fix             NVE all nve
+compute         moved all displace/atom
+run             0
+# The relaxed crystal keeps tiny forces. Constant forces against them hold it at rest
+fix             rest all store/state 0 fx fy fz
+variable        hx atom -f_rest[1]
+variable        hy atom -f_rest[2]
+variable        hz atom -f_rest[3]
+fix             hold all addforce v_hx v_hy v_hz
+variable        ux atom d_ux
+variable        uy atom d_uy
+variable        uz atom d_uz
+displace_atoms  all move v_ux v_uy v_uz units box
+variable        steps equal round(v_time/v_dt)
+thermo          2000
+run             ${steps}
+write_dump      all custom final.${p} id c_moved[1] c_moved[2] c_moved[3] vx vy vz modify sort id format float %.12e
