@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
@@ -28,6 +28,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Thermal conductivity](#thermal-conductivity)
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
   - [Resolved pores](#resolved-pores)
+  - [Rough surfaces](#rough-surfaces)
   - [Normal and Umklapp collisions](#normal-and-umklapp-collisions)
   - [Rows that scatter waves](#rows-that-scatter-waves)
   - [Changes from the published model](#changes-from-the-published-model)
@@ -513,7 +514,7 @@ The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analys
 
 - `"aligned"`: the pores of all rows are at the same x, in dense columns a distance $`d`$ apart.
 - `"staggered"`: every other row is shifted by $`d/2`$.
-- `specularity` is the probability of a mirror reflection. The rest is diffuse, with the two emission laws above.
+- `specularity` is the probability of a mirror reflection, the same for all phonons. The rest is diffuse, with the two emission laws above. [Rough surfaces](#rough-surfaces) let it depend on the wavelength and the angle.
 - `thermalization` is the probability that a phonon is absorbed and its energy emitted again at the same place, in any mode. In a gray gas this is the same as diffuse scattering. In a [phonon spectrum](#phonon-spectrum) it is not, because the mean free path changes. With `re_emission=False` the energy that is emitted counts as uncorrelated, which removes the backscattering.
 
 ```python
@@ -534,6 +535,61 @@ Results are per volume of solid. The factor 1 − porosity turns them into the s
 The published model agrees with the Monte Carlo points of that figure. For staggered pores those points lie above the published fit from Kn of about 3, by a factor of 4 at Kn = 100. The default model conducts less, about half as much for aligned pores at Kn from 0.1 to 1, so those points and fits do not describe it. That it meets the fit for aligned pores above Kn of about 20 is a coincidence: the fit is below the published points there.
 
 The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. For mean free paths much shorter than the pores the default model turns into Fourier's law, with the heat that flows around the pores: $`\kappa_x`$ per volume of solid is 0.713 ± 0.009 (aligned) and 0.881 ± 0.003 (staggered) of the bulk value for Kn from 0.0003 to 0.003, and Laplace's equation gives 0.70 and 0.88. The published model does not contain that resistance and gives 1.
+
+### Rough surfaces
+
+So far every phonon scatters at a pore in the same way. In reality a surface is a mirror for waves much longer than its bumps and rough for short ones. Ziman's formula [[25](#references)] combines the two. It gives the probability of a mirror reflection for a phonon with the wave number $`k=2\pi/\text{wavelength}`$ that arrives at the angle $`\theta`$ from the surface normal:
+
+```math
+p = \exp\left(-4k^2\eta^2\cos^2\theta\right)
+```
+
+$`\eta`$ is the root mean square (rms) roughness of the surface. Ziman's book prints the formula without the angle and with an extra $`\pi`$ in the exponent; this is the corrected form [[26](#references), [27](#references)]. Set `roughness` to use it. Without it, pores are diffuse as before.
+
+```python
+from util.phonon_spectrum import load_silicon
+from util.phonon_transport import transport
+from util.pore_ray_tracing import PoreLattice
+
+pores = PoreLattice(spacing=54.3e-9, pitch=13.03e-9, radius=5.43e-9, layout="aligned")  # m
+run = transport(pores, load_silicon(300), roughness=0.3e-9, rng=1,
+                num_phonons=1000, kn=[0.03, 0.1, 0.3, 1, 3, 10, 30])  # coarse, leave out this line for good statistics
+print(run.kappa, run.kappa_se)  # W/(m K)
+for roughness in 0, 0.1e-9, 1e-9:  # m. The same table serves every roughness and size
+    print(roughness, run.scaled(roughness=roughness).kappa)
+```
+
+![Mirror reflections, conductivity and spectrum of silicon between rough pores](figs/roughness.png)
+
+*Silicon at 300 K between the pores of [[3](#references)], Fig. 7. (a) Share of the phonons that a surface reflects like a mirror, averaged over all angles, for three values of the roughness, and share of the heat in the bulk that longer waves carry. (b) Conductivity over that between diffuse pores. All lengths are scaled together, except the roughness. (c) Heat at each frequency between aligned pores 54 nm apart. (d) The same over that between diffuse pores.*
+
+| $`\kappa_x`$, W/(m K) | Spacing | Mirror | 0.1 nm | 0.2 nm | 0.3 nm | 0.5 nm | 1 nm | Diffuse |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Aligned pores | 54 nm | 9.3 ± 0.1 | 8.18 ± 0.05 | 7.42 ± 0.05 | 7.05 ± 0.06 | 6.63 ± 0.05 | 6.40 ± 0.04 | 6.34 ± 0.06 |
+|  | 200 nm | 20.9 ± 0.3 | 19.4 ± 0.1 | 17.6 ± 0.1 | 17.0 ± 0.1 | 16.2 ± 0.2 | 15.9 ± 0.2 | 15.8 ± 0.3 |
+|  | 1000 nm | 40.7 ± 0.8 | 40.4 ± 0.4 | 37.7 ± 0.4 | 36.7 ± 0.5 | 36.1 ± 0.5 | 35.3 ± 0.5 | 35.1 ± 0.8 |
+| Staggered pores | 54 nm | 24.7 ± 0.2 | 23.3 ± 0.1 | 22.3 ± 0.1 | 21.7 ± 0.1 | 21.3 ± 0.1 | 20.8 ± 0.1 | 20.6 ± 0.2 |
+|  | 200 nm | 43.0 ± 0.3 | 41.9 ± 0.2 | 40.5 ± 0.2 | 39.9 ± 0.1 | 39.2 ± 0.2 | 38.6 ± 0.2 | 38.1 ± 0.3 |
+|  | 1000 nm | 67.2 ± 0.4 | 67.0 ± 0.1 | 65.7 ± 0.3 | 64.8 ± 0.3 | 63.9 ± 0.2 | 63.5 ± 0.2 | 62.9 ± 0.3 |
+
+- **Diffuse pores are a good approximation above about 0.5 nm.** Half of the heat in bulk silicon at 300 K is carried by waves shorter than 1.9 nm, and for those even a roughness of 0.3 nm, about half the lattice constant, is a rough surface. From 0.5 nm on the conductivity is within 5 % of that with diffuse pores.
+- **Low frequencies gain most, but carry too little to matter.** At 0.3 nm phonons below 2 THz carry 1.4 to 1.6 times as much heat as between diffuse pores, and those above 4 THz at most 1.1 times. The share of the heat below 4 THz hardly changes, from 25 to 26 % for aligned pores 54 nm apart.
+- **Even perfect mirrors stop most of the heat.** Aligned pores 54 nm apart leave 8 % of the bulk value with mirrors and 5 % with diffuse surfaces. The way around the pores matters more than their surface.
+- **The dip stays.** For aligned pores 54 nm apart its depth is −0.054 ± 0.003 with mirrors, −0.068 ± 0.003 at 0.1 nm, and between −0.073 and −0.080 for 0.2 nm and more and for diffuse pores.
+
+**The diffuse part.** The surface sends more phonons from steep than from grazing directions into the diffuse part. In equilibrium it must return as many in each direction as it takes, so they leave with a density in proportion to $`(1-p(\theta'))\cos\theta'`$ and not to $`\cos\theta'`$. With the plain cosine law an isotropic phonon gas would not stay isotropic, and a film with Kn = 5 and $`k\eta=0.3`$ would conduct 0.94 of the bulk value along its surfaces instead of the exact 0.86. For films the ray tracing agrees with the exact result, Fuchs's formula with a $`p`$ that depends on the angle (`util.rough_surface.rough_film_conductivity`).
+
+**How it works.** A mode sees the surface only through $`k\eta`$. `transport` therefore makes one table for each of 12 values of $`k\eta`$ from a mirror to a diffuse surface, which takes 12 times as long, and looks each mode up between them. With 23 values the results agree within their errors. For one mean free path, `simulate_pores` and `simulate_ensemble` take the number $`k\eta`$ as `k_eta`. Another crystal needs the vectors of its primitive cell for the wave numbers: `load_phono3py(file, 300, cell=...)`.
+
+**Limits**
+
+- The roughness is an input. Take it from a measurement of the sample; the values above are examples, and nothing is fitted.
+- The formula holds if the surface height varies slowly, over lengths much longer than the wavelength. For shorter ones it gives too much diffuse scattering [[27](#references)].
+- It is a rule for a flat surface that is large against the wavelength. For pores a few nanometers wide, use the [S matrix of the row](#rows-that-scatter-waves).
+- A phonon keeps its mode at the surface, so longitudinal waves do not turn into transverse ones. The angle is that of the velocity, not of the wave vector.
+- The longest wave on the grid of the silicon spectrum is 9.7 nm. Longer ones are missing, and they would see the smoothest pores.
+
+[Example 16](examples/Ex16-Rough-Pores) computes the table.
 
 ### Normal and Umklapp collisions
 
@@ -1344,6 +1400,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex13-Normal-Collisions`](examples/Ex13-Normal-Collisions) | Normal collisions that conserve momentum against the default: silicon at 100 and 300 K and a gray gas between resolved pores, conductivity and dip. About a minute on 4 cores. |
 | [`Ex14-Pore-Row`](examples/Ex14-Pore-Row) | Rows of pores in silicon that scatter phonons as waves: the S matrix, seven packets in LAMMPS against it, and the conductivity and HCACF with it. About an hour and a half on 4 cores. Needs LAMMPS. |
 | [`Ex15-Phonon-Spectrum`](examples/Ex15-Phonon-Spectrum) | From an interatomic potential to the heat between pores: LAMMPS, phono3py and the ray tracing with the full spectrum. About 20 minutes on 4 cores. `SPECTRUM.py` alone takes a minute and needs neither LAMMPS nor phono3py. |
+| [`Ex16-Rough-Pores`](examples/Ex16-Rough-Pores) | Silicon between pores with a roughness from 0 to 1 nm: long waves see a mirror, short ones a rough surface. Conductivity, share of the low frequencies and dip. About 3 minutes on 4 cores. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1364,6 +1421,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── normal_scattering.py      Normal collisions that conserve momentum: conductivity and HCACF with a drift
 │   ├── palisade.py               All collisions of a phonon within a row of cylinders
 │   ├── pore_row.py               Ray tracing with rows of pores that scatter waves, from the Green's function
+│   ├── rough_surface.py          Mirror or diffuse, by the wavelength and the roughness of the surface
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
 │   ├── confined_conductivity.py  Films, wires and spheres in closed form
@@ -1424,3 +1482,6 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 22. P. B. Allen. *Improved Callaway model for lattice thermal conductivity.* Physical Review B **88**, 144302 (2013). [arXiv:1308.3269](https://arxiv.org/abs/1308.3269)
 23. Z.-Y. Ong. *Atomistic S-matrix method for numerical simulation of phonon reflection, transmission and boundary scattering.* [arXiv:1811.02732](https://arxiv.org/abs/1811.02732)
 24. *Quantitatively predicting modal thermal conductivity of nanocrystalline Si by full-band Monte Carlo simulations.* Physical Review B **104**, 195303 (2021). [doi:10.1103/PhysRevB.104.195303](https://doi.org/10.1103/PhysRevB.104.195303), [arXiv:2108.02339](https://arxiv.org/abs/2108.02339)
+25. J. M. Ziman. *Electrons and Phonons.* Oxford University Press (1960)
+26. S. B. Soffer. *Statistical model for the size effect in electrical conduction.* Journal of Applied Physics **38**, 1710 (1967)
+27. A. A. Maznev. *Boundary scattering of phonons: specularity of a randomly rough surface in the small-perturbation limit.* Physical Review B **91**, 134306 (2015). [arXiv:1411.1721](https://arxiv.org/abs/1411.1721), Eq. 1 and note 21

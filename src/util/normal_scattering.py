@@ -49,7 +49,15 @@ import numpy as np
 
 from . import phonon_ensemble, pore_ray_tracing
 from .endless_paths import Gas
-from .phonon_spectrum import PhononSpectrum, SuppressionTable, _shares, field_table, knudsen_grid, load_phono3py
+from .phonon_spectrum import (
+    PhononSpectrum,
+    SuppressionTable,
+    _shares,
+    field_table,
+    knudsen_grid,
+    load_phono3py,
+    wave_vectors,
+)
 from .temperature_field import BLOCKS, FlightAverages
 
 ROW_ORDERS = range(0, 7, 2)  # Legendre polynomials for the drift between two rows
@@ -113,11 +121,7 @@ def load_phono3py_normal(path, temperature: float, cell, classical: bool = False
         velocity = file["group_velocity"][:]*100  # [m/s], shape (q, band, 3)
         reduced = file["qpoint"][:]
 
-    # The shortest of the equivalent wave vectors, the one in the first Brillouin zone
-    reciprocal = 2e10*np.pi*np.linalg.inv(np.asarray(cell, dtype=float)).T  # Rows [rad/m]
-    shifts = np.stack(np.meshgrid(*[range(-2, 3)]*3, indexing="ij"), axis=-1).reshape(-1, 3)
-    images = (reduced[:, None] + shifts) @ reciprocal
-    q = images[np.arange(len(images)), np.argmin(np.sum(images**2, axis=-1), axis=1)]
+    q = wave_vectors(reduced, cell)
 
     live = spectrum.lifetime > 0
     projection = np.einsum("qbi,qi->qb", velocity, q).ravel()

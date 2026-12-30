@@ -21,6 +21,7 @@ import numpy as np
 from .endless_paths import GRAY, _control_variate, average, default_window
 from .palisade import meet_row, mirror
 from .ray_tracing import check_emission
+from .rough_surface import check_k_eta, reflect_rough
 from .temperature_field import FlightAverages
 
 MODES = ("SpecWall", "DiffWall", "SpecCyli", "DiffCyli")
@@ -92,7 +93,7 @@ def _emit(normal: np.ndarray, emission: str, rng) -> np.ndarray:
     return direction - 2*np.minimum(projection, 0)*normal
 
 
-def check_scatterers(mode: str, alpha: float, emission: str) -> None:
+def check_scatterers(mode: str, alpha: float, emission: str, k_eta=None) -> None:
 
     """
     Raise ValueError for arguments that "scatter" does not know
@@ -103,10 +104,13 @@ def check_scatterers(mode: str, alpha: float, emission: str) -> None:
     if not 0 <= alpha <= 1:
         raise ValueError(f"alpha must be between 0 and 1, not {alpha}")
     check_emission(emission)
+    check_k_eta(k_eta, emission=emission)
+    if k_eta is not None and mode.startswith("Spec"):
+        raise ValueError("a roughness needs one of the diffuse modes, DiffWall or DiffCyli")
 
 
 def scatter(direction: np.ndarray, mode: str, alpha: float, emission: str, rng,
-            second_collision: bool = True) -> np.ndarray:
+            second_collision: bool = True, k_eta=None) -> np.ndarray:
 
     """
     Directions of travel after phonons have met one row of scatterers
@@ -126,27 +130,34 @@ def scatter(direction: np.ndarray, mode: str, alpha: float, emission: str, rng,
             Source of random numbers
         second_collision: bool
             See simulate_ensemble
+        k_eta: float or np.ndarray
+            See simulate_ensemble. One number, or one for each phonon, shape (n,)
     :returns
         direction: np.ndarray
             New unit vectors [unit-less], shape (n, 3)
     """
 
+    if k_eta is not None:  # In a fourth column, so that each phonon keeps its own
+        direction = np.column_stack([direction, np.broadcast_to(k_eta, len(direction))])
+
     def reflect(before, normal):
+        if k_eta is not None:
+            return np.column_stack([reflect_rough(before[:, :3], normal, before[:, 3], rng), before[:, 3]])
         return mirror(before, normal) if mode.startswith("Spec") else _emit(normal, emission, rng)
 
     if mode in ("SpecCyli", "DiffCyli"):
-        return meet_row(direction, alpha, reflect, rng, second_collision)
+        return meet_row(direction, alpha, reflect, rng, second_collision)[:, :3]
 
     direction = direction.copy()
     hit = rng.random(len(direction)) < alpha
     normal = np.zeros((hit.sum(), 3))
     normal[:, 0] = -np.sign(direction[hit, 0])
     direction[hit] = reflect(direction[hit], normal)
-    return direction
+    return direction[:, :3]
 
 
 def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng, num_bins: int, time_step: float,
-           paired: bool = False, second_collision: bool = True):
+           paired: bool = False, second_collision: bool = True, k_eta: float | None = None):
 
     """
     Follow "num" phonons from birth to annihilation, in units where v_g = tau_mean = 1 and rows are "inv_kn" apart. If
@@ -209,7 +220,7 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
 
         alive = alive[survives]
         now[alive] += flight[survives]
-        new = scatter(v[survives], mode, alpha, emission, rng, second_collision)
+        new = scatter(v[survives], mode, alpha, emission, rng, second_collision, k_eta)
         add_step(alive, now[alive], new[:, 0] - direction[alive, 0])
         struck[alive] |= np.any(new != direction[alive], axis=1)
         direction[alive] = new
@@ -220,13 +231,14 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
 
 
 def _trace_endless(recorder, num: int, mode: str, spacing: float, alpha: float, emission: str, rng, gas=GRAY,
-                   second_collision: bool = True):
+                   second_collision: bool = True, k_eta=None):
 
     """
     Follow "num" phonons that are emitted again where they scatter inside the crystal, until the recorder is full
 
     Arguments as in _trace. "recorder" is an endless_paths.Recorder and "gas" an endless_paths.Gas. The gray gas has
-    v_g = tau_mean = 1. "spacing" is the distance of the rows in the unit of length of the gas.
+    v_g = tau_mean = 1. "spacing" is the distance of the rows in the unit of length of the gas. "k_eta" is one number, or one
+    for each mode of the gas.
     """
 
     direction = _isotropic(num, rng)
@@ -245,7 +257,8 @@ def _trace_endless(recorder, num: int, mode: str, spacing: float, alpha: float, 
         left = left - duration
         x = np.clip(x + direction[:, 0]*speed*duration, 0, spacing)
 
-        new = scatter(direction[hit], mode, alpha, emission, rng, second_collision)
+        each = k_eta if np.ndim(k_eta) == 0 else k_eta[state[hit]]
+        new = scatter(direction[hit], mode, alpha, emission, rng, second_collision, each)
         x[hit] = np.where(new[:, 0] > 0, 0, spacing)  # Next to the row, in the cell that the phonon enters
         direction[hit] = new
         inside = np.flatnonzero(~hit)
@@ -278,13 +291,14 @@ def field_shape(mode: str, emission: str, second_collision: bool = True) -> tupl
 
 
 def field_moments(mode: str, kn: float, alpha: float, num_phonons: int, emission: str, rng, chunk: int = 5000,
-                  second_collision: bool = True):
+                  second_collision: bool = True, k_eta: float | None = None):
 
     """
     Averages over the flights of a gray gas from which temperature_field.conductivity gets kappa_x/kappa_bulk
 
     :arg
-        mode, alpha, num_phonons, emission, rng, chunk, second_collision: see simulate_ensemble. num_phonons and chunk must be even
+        mode, alpha, num_phonons, emission, rng, chunk, second_collision, k_eta: see simulate_ensemble. num_phonons and chunk
+            must be even
         kn: float
             Knudsen number [unit-less]
     :returns
@@ -300,7 +314,8 @@ def field_moments(mode: str, kn: float, alpha: float, num_phonons: int, emission
     averages = FlightAverages(num_phonons, *shape, group=2 if paired else 1)
     for start in range(0, num_phonons, chunk):
         num = min(chunk, num_phonons - start)
-        _, displacement, _, free, birth, *_ = _trace(num, mode, 1/kn, alpha, emission, rng, 40, 0.5, paired, second_collision)
+        _, displacement, _, free, birth, *_ = _trace(num, mode, 1/kn, alpha, emission, rng, 40, 0.5, paired,
+                                                       second_collision, k_eta)
         death = birth + displacement[:, 0]*kn
         passed = (death < 0) | (death > 1)
         death = np.mod(death, 1)
@@ -314,7 +329,8 @@ def field_moments(mode: str, kn: float, alpha: float, num_phonons: int, emission
 def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: float, num_phonons: int = 20000,
                       emission: str = "cosine", rng=None, max_time: float = 20.0, time_step: float = 0.005,
                       max_lag: float = 5.0, chunk: int = 2000, re_emission: bool = True,
-                      window: float | None = None, second_collision: bool = True) -> EnsembleResult:
+                      window: float | None = None, second_collision: bool = True,
+                      k_eta: float | None = None) -> EnsembleResult:
 
     """
     Heat current auto-correlation and thermal conductivity of a gray phonon gas between rows of scatterers
@@ -367,11 +383,15 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
         second_collision: bool
             Only for the palisades: True follows a phonon from cylinder to cylinder until it leaves the row. False stops
             after the first collision, as in P2: heat then gets through cylinders that touch. See palisade.py
+        k_eta: float
+            Only for the diffuse modes: wave number times rms roughness of the surfaces [unit-less]. Each collision is then
+            specular with a probability that depends on the angle, see rough_surface.py. 0 is a mirror, and np.inf or None is
+            diffuse
     :returns
         result: EnsembleResult
     """
 
-    check_scatterers(mode, alpha, emission)
+    check_scatterers(mode, alpha, emission, k_eta)
     rng = np.random.default_rng(rng)
 
     num_bins = int(round(max_time/time_step))
@@ -382,7 +402,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
         inv_kn = L/(v_g*tau_mean)
         window = default_window(1/inv_kn) if window is None else window
         mean = average(lambda recorder, num: _trace_endless(recorder, num, mode, inv_kn, alpha, emission, rng,
-                                                               second_collision=second_collision),
+                                                               second_collision=second_collision, k_eta=k_eta),
                        num_phonons, chunk, window, time_step, num_lags)
         acf, acf_se = mean.acf[0][:, 0], mean.acf[1][:, 0]
         both_signs = np.zeros(size)
@@ -405,7 +425,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
     for start in range(0, num_phonons, chunk):
         num = min(chunk, num_phonons - start)
         flux, dr, v2, dr_free, *_ = _trace(num, mode, L/(v_g*tau_mean), alpha, emission, rng, num_bins, time_step,
-                                         second_collision=second_collision)
+                                         second_collision=second_collision, k_eta=k_eta)
         power = np.abs(np.fft.rfft(flux, size, axis=1))**2*time_step
         one = np.fft.irfft(power, size, axis=1)[:, :num_lags]
         acf += one.sum(axis=0)
