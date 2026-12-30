@@ -72,14 +72,14 @@ class Gas:
 
     def draw(self, where: str, num: int, rng):
         """
-        Speeds [length/time] and mean lifetimes [time] of "num" phonons, shape (num,). "where" is "start" for a random
-        moment in equilibrium, or the place where the energy is emitted, "inside" or "surface"
+        Speeds [length/time], mean lifetimes [time] and numbers of the modes of "num" phonons, shape (num,). "where" is
+        "start" for a random moment in equilibrium, or the place where the energy is emitted, "inside" or "surface"
         """
         if len(self.speed) == 1:
-            return np.full(num, self.speed[0]), np.full(num, self.lifetime[0])
+            return np.full(num, self.speed[0]), np.full(num, self.lifetime[0]), np.zeros(num, dtype=int)
         weights = self._cumulative[where]
         mode = np.searchsorted(weights, rng.uniform(0, weights[-1], num), side="right")
-        return self.speed[mode], self.lifetime[mode]
+        return self.speed[mode], self.lifetime[mode], mode
 
 
 GRAY = Gas([1.0], [1.0], [1.0])
@@ -143,7 +143,7 @@ class Recorder:
         self.v_squared = np.zeros((num, 3))
         self.collisions = np.zeros(num)
 
-    def record(self, duration, velocity, free_velocity, hit):
+    def record(self, duration, velocity, free_velocity, hit, place=None, mode=None):
         """
         One flight of every phonon, all [unit-less]
 
@@ -154,6 +154,9 @@ class Recorder:
                 Direction of travel, and that of the same phonon if there were no obstacles, shape (num, 3)
             hit: np.ndarray
                 True where the flight ends at an obstacle, shape (num,)
+            place, mode:
+                Where in the unit cell the flight starts, in the form that the tracing code uses, and the numbers of the
+                modes, shape (num,). Not used here, but by normal_scattering.py
         """
         for grid in self.grids:
             grid.record(self.now, duration, self.position, velocity)

@@ -272,7 +272,7 @@ def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float,
 
     place, direction = _birth_places(num, lattice, rng), _isotropic(num, rng)
     free = direction.copy()  # Direction of the same phonons if there were no pores
-    velocity, lifetime = gas.draw("start", num, rng)
+    velocity, lifetime, mode = gas.draw("start", num, rng)
     left = rng.exponential(1.0, num)*lifetime  # Time to the next scattering event inside the crystal
 
     while not recorder.done:
@@ -280,7 +280,7 @@ def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float,
         with np.errstate(divide="ignore"):
             inside = flight/velocity >= left
             duration = np.minimum(flight/velocity, left)
-        recorder.record(duration, direction*velocity[:, None], free*velocity[:, None], is_hit & ~inside)
+        recorder.record(duration, direction*velocity[:, None], free*velocity[:, None], is_hit & ~inside, place, mode)
         left = left - duration
 
         cross = np.flatnonzero(~is_hit & ~inside)
@@ -295,11 +295,11 @@ def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float,
                 absorbed = rng.random(len(hit)) < thermalization
                 again = hit[absorbed]
                 direction[again] = _emit(normal[absorbed], emission, rng)
-                velocity[again], lifetime[again] = gas.draw("surface", len(again), rng)
+                velocity[again], lifetime[again], mode[again] = gas.draw("surface", len(again), rng)
                 left[again] = rng.exponential(1.0, len(again))*lifetime[again]
         place[inside] += speed[inside]*(velocity[inside]*duration[inside])[:, None]
         direction[inside] = free[inside] = _isotropic(len(inside), rng)
-        velocity[inside], lifetime[inside] = gas.draw("inside", len(inside), rng)
+        velocity[inside], lifetime[inside], mode[inside] = gas.draw("inside", len(inside), rng)
         left[inside] = rng.exponential(1.0, len(inside))*lifetime[inside]
 
 

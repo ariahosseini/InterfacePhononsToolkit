@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, for one mean free path or a phonon spectrum, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `endless_paths`, `temperature_field`, `palisade`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, for one mean free path or a phonon spectrum, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
@@ -27,6 +27,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
   - [Resolved pores](#resolved-pores)
   - [Phonon spectrum](#phonon-spectrum)
+  - [Normal and Umklapp collisions](#normal-and-umklapp-collisions)
   - [Changes from the published model](#changes-from-the-published-model)
 - [Films, wires and spheres](#films-wires-and-spheres)
   - [Heat flow along the surfaces](#heat-flow-along-the-surfaces)
@@ -473,8 +474,81 @@ acf, acf_se = spectrum_acf(spectrum, "DiffCyli", 0.8, 120e-9, time, num_phonons=
 - The default table has 41 Knudsen numbers from 0.01 to 1000. One table serves all spectra and all sizes of the same geometry.
 - `spectrum_acf`, and `pore_spectrum_acf` for resolved pores, follow long paths through all modes to get the HCACF. With `**PUBLISHED` a table can hold the HCACF too, and `multigray_acf` adds it up (Eq. 9 of [[3](#references)]).
 - `cumulative_conductivity` gives the conductivity against the mean free path, and `fit_matthiessen` the fits of Eqs. 11 and 12 of [[3](#references)].
-- Phonon-phonon scattering enters only through the lifetimes (relaxation time approximation): each event forgets the direction and the mode. Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low.
+- Phonon-phonon scattering enters only through the lifetimes (relaxation time approximation): each event forgets the direction and the mode. Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low. [The next section](#normal-and-umklapp-collisions) treats the two apart.
 - The volume of the pores is not included. For pores with the volume fraction $`\phi`$, multiply by $`1-\phi`$. Eq. 10 of [[3](#references)] prints $`\phi`$ there, but Eq. 11 and Fig. 7 need $`1-\phi`$.
+
+### Normal and Umklapp collisions
+
+An Umklapp collision destroys crystal momentum, and so does an isotope. A normal collision conserves it: the phonons drift along together, and the heat flow goes on. Everything above lets both kinds forget the direction. `util.normal_scattering` follows Callaway [[21](#references)] instead, as an option:
+
+```math
+\frac{\partial\theta_i}{\partial t}+v_i\hat\Omega\cdot\nabla\theta_i = \frac{T-\theta_i}{\bar\theta_i}+\frac{p_i\,\hat\Omega\cdot\mathbf{w}}{\tau_{N,i}},
+\qquad
+\frac{1}{\bar\theta_i} = \frac{1}{\tau_{N,i}}+\frac{1}{\tau_{U,i}}
+```
+
+$`\theta_i(\mathbf{r},\hat\Omega)`$ is the temperature of the phonons of the mode $`i`$ that fly along $`\hat\Omega`$, and $`p_i=q_i/\omega_i`$ their momentum over their energy. Energy conservation fixes the temperature $`T(\mathbf{r})`$, and momentum conservation in normal collisions the drift $`\mathbf{w}(\mathbf{r})`$. Without pores this gives Callaway's formula:
+
+```math
+\kappa = \frac{1}{3}\sum_i C_i v_i^2\bar\theta_i+\frac{\left(\sum_i C_i v_i p_i\,\bar\theta_i/\tau_{N,i}\right)^2}{3\sum_i C_i p_i^2\,\bar\theta_i/(\tau_{N,i}\tau_{U,i})}
+```
+
+```python
+import numpy as np
+from util.normal_scattering import NormalSpectrum, callaway_conductivity, drift_conductivity, pore_drift_acf, pore_drift_table
+from util.pore_ray_tracing import PoreLattice
+
+# One mode with Kn = 1, half of its collisions normal. Any consistent units
+gray = NormalSpectrum(heat_capacity=[3.0], speed=[1.0], lifetime=[1.0], normal=[0.5], momentum=[1.0])
+lattice = PoreLattice(spacing=1.0, pitch=0.24, radius=0.1, layout="staggered")
+table = pore_drift_table(lattice, kn=[0.3, 1, 3], num_phonons=2000, rng=1)
+result = drift_conductivity(gray, table, spacing=1.0)
+print(gray.kappa.sum(), callaway_conductivity(gray))  # bulk: 1 if all collisions resist, 2 with drift
+print(result.without, result.kappa, result.gain, result.gain_se)  # the same between the pores
+run = pore_drift_acf(gray, lattice, np.linspace(0, 4, 101), num_phonons=200, rng=1)  # run.acf and run.without
+```
+
+`load_phono3py_normal` reads the two rates from phono3py, if it was run with `--nu`. `drift_table` and `drift_acf` do the same for rows of scatterers.
+
+**How it works.** The conductivity still follows from single flights. The drift is a second field next to the temperature: with $`a_i=p_i\bar\theta_i/\tau_{N,i}`$, the conductivity is the value of
+
+```math
+\sum_i\frac{C_i}{\bar\theta_i}\left[\tfrac{1}{2}\left\langle\left(d_x+g(\mathbf{r}_1)-g(\mathbf{r}_0)-a_i\hat\Omega_0\cdot\mathbf{w}(\mathbf{r}_0)-a_i\hat\Omega_1\cdot\mathbf{w}(\mathbf{r}_1)\right)^2\right\rangle-\tfrac{1}{3}\left(a_i^2+a_ip_i\right)\left\langle\mathbf{w}^2\right\rangle\right]
+```
+
+where it is stationary, a minimum in $`g`$ and a maximum in $`\mathbf{w}`$. $`\hat\Omega_0`$ and $`\hat\Omega_1`$ are the first and the last direction of a flight. The HCACF follows from paths without drift by a renewal equation, so no phonon needs a negative weight. Both were derived for this toolkit. The tests compare them with Callaway's formula, with a direct solution of the Boltzmann equation between walls, and with paths that carry the momentum themselves.
+
+![Normal collisions between pores](figs/normal_collisions.png)
+
+*(a) Conductivity across the diffuse pores of [[3](#references)], Fig. 7, for one mean free path and three shares of normal collisions. (b) HCACF of the aligned pores at Kn = 1. (c) Silicon with its phonon spectrum: how much more heat passes if normal collisions conserve momentum. All lengths are scaled together.*
+
+**Silicon.** Little changes, in W/(m K) per volume of solid. About 40 % of the collisions are normal at 300 K, averaged over the modes with the weights $`C_i/\bar\theta_i`$.
+
+| Pores | Spacing | 300 K, all resist | 300 K, drift | Gain | 100 K, all resist | 100 K, drift | Gain |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None (bulk) | | 123.9 | 128.0 | 3.3 % | 731 | 747 | 2.2 % |
+| Aligned | 54 nm | 6.48 ± 0.06 | 6.54 ± 0.07 | 1.0 % | 4.41 ± 0.06 | 4.43 ± 0.06 | 0.3 % |
+| | 200 nm | 15.8 ± 0.2 | 16.1 ± 0.2 | 2.2 % | 13.4 ± 0.1 | 13.5 ± 0.1 | 0.8 % |
+| | 1000 nm | 33.9 ± 0.6 | 35.2 ± 0.6 | 3.7 % | 46.5 ± 0.4 | 47.4 ± 0.4 | 1.9 % |
+| Staggered | 54 nm | 20.7 ± 0.1 | 21.2 ± 0.1 | 2.2 % | 21.6 ± 0.2 | 21.8 ± 0.2 | 0.9 % |
+| | 200 nm | 38.1 ± 0.1 | 39.4 ± 0.1 | 3.5 % | 53.3 ± 0.3 | 54.2 ± 0.3 | 1.7 % |
+| | 1000 nm | 62.7 ± 0.2 | 65.3 ± 0.2 | 4.2 % | 132.1 ± 0.5 | 135.9 ± 0.5 | 2.9 % |
+
+The error of each gain is below 0.1 %, because both conductivities come from the same flights. The dip of the HCACF does not change either: −0.076 ± 0.006 against −0.077 ± 0.006 for aligned pores 54 nm apart at 300 K.
+
+**One mean free path.** If most collisions are normal, much changes at small Kn, where phonons collide with each other more often than with pores. Pores that are close stop the drift. With 80 % normal collisions the bulk gains 400 %. Aligned pores gain 110 ± 6 % at Kn = 0.1, 12 ± 1 % at Kn = 1 and 1.8 ± 0.2 % at Kn = 10. Staggered pores gain 262 ± 4 %, 49 ± 2 % and 7.3 ± 0.5 %.
+
+The drift makes the anticorrelation stronger. For aligned pores at Kn = 1 the dip goes from −0.233 ± 0.006 to −0.352 ± 0.010 with 80 % normal collisions. Staggered pores still show none. [Example 13](examples/Ex13-Normal-Collisions) computes these numbers.
+
+**Limits.** Callaway's model replaces the true collision operator by one with the right rates and the right conserved quantities. In bulk silicon it is close to phono3py's full solution of the Boltzmann equation:
+
+| Gain over the relaxation time approximation, 15³ grid | 100 K | 200 K | 300 K | 500 K |
+| --- | --- | --- | --- | --- |
+| Full solution (phono3py) | 1.8 % | 2.1 % | 3.3 % | 4.4 % |
+| Callaway's formula | 2.6 % | 3.7 % | 3.8 % | 3.7 % |
+| With the condition of Allen [[22](#references)] | 9.5 % | 13.4 % | 13.3 % | 12.8 % |
+
+Allen fixes the drift by the total momentum of the phonons instead of its rate of change in normal collisions. That is not used here, because it is far from the full solution. Modes are isotropic, and one temperature serves normal and Umklapp collisions, as in Callaway's paper.
 
 ### Changes from the published model
 
@@ -1159,6 +1233,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex10-Hole-Scattering`](examples/Ex10-Hole-Scattering) | Packets at one and two cylindrical holes in 3C-SiC: reflection, transmission and the energy that stays between the holes. About two hours on 4 cores. Needs LAMMPS. |
 | [`Ex11-Confined-Conductivity`](examples/Ex11-Confined-Conductivity) | Silicon films and wires at 300 K from the closed forms and a first-principles spectrum. A few seconds. |
 | [`Ex12-Re-emission`](examples/Ex12-Re-emission) | The published model against the default, and each change alone: conductivity and dip for rows of scatterers and resolved pores, and silicon with its phonon spectrum. About 4 minutes on 4 cores. |
+| [`Ex13-Normal-Collisions`](examples/Ex13-Normal-Collisions) | Normal collisions that conserve momentum against the default: silicon at 100 and 300 K and a gray gas between resolved pores, conductivity and dip. About a minute on 4 cores. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1174,6 +1249,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── pore_ray_tracing.py       Ray tracing between resolved cylindrical pores
 │   ├── endless_paths.py          Paths that go on after scattering in the crystal, in one mode or a spectrum
 │   ├── temperature_field.py      The same conductivity from single flights and a temperature field
+│   ├── normal_scattering.py      Normal collisions that conserve momentum: conductivity and HCACF with a drift
 │   ├── palisade.py               All collisions of a phonon within a row of cylinders
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
@@ -1231,3 +1307,5 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 18. E. Chávez-Ángel et al. *Reduction of the thermal conductivity in free-standing silicon nano-membranes investigated by non-invasive Raman thermometry.* APL Materials **2** (2014). [Full text](https://ddd.uab.cat/record/204830?ln=en). The point is their 9 ± 2 W/(m K) at 9 nm over 148 W/(m K)
 19. J. Cuffe et al. *Reconstructing phonon mean-free-path contributions to thermal conductivity using nanoscale membranes.* Physical Review B **91**, 245423 (2015). [arXiv:1408.6747](https://arxiv.org/abs/1408.6747). The points are the 13 % and 74 % of the bulk value that the abstract gives for the range of 15 nm to 1.5 µm
 20. J.-P. M. Péraud, N. G. Hadjiconstantinou. *An alternative approach to efficient simulation of micro/nanoscale phonon transport.* Applied Physics Letters **101**, 153114 (2012). [arXiv:1206.3316](https://arxiv.org/abs/1206.3316), Eq. 2
+21. J. Callaway. *Model for lattice thermal conductivity at low temperatures.* Physical Review **113**, 1046 (1959). [doi:10.1103/PhysRev.113.1046](https://doi.org/10.1103/PhysRev.113.1046)
+22. P. B. Allen. *Improved Callaway model for lattice thermal conductivity.* Physical Review B **88**, 144302 (2013). [arXiv:1308.3269](https://arxiv.org/abs/1308.3269)

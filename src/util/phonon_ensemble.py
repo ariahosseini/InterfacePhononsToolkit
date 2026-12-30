@@ -163,6 +163,10 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
             Displacement of the same phonons if nothing scattered them [unit-less], shape (num, 3)
         birth: np.ndarray
             Position between two rows at birth, from 0 to 1 [unit-less], shape (num,)
+        end: np.ndarray
+            Direction at the end [unit-less], shape (num, 3)
+        struck: np.ndarray
+            True if a scatterer has changed the direction, shape (num,)
     """
 
     direction = _isotropic(num, rng)
@@ -172,6 +176,7 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
         direction[1::2], life[1::2], x[1::2] = -direction[::2], life[::2], x[::2]
     free = direction*life[:, None]
     birth = x/inv_kn
+    struck = np.zeros(num, dtype=bool)
     now = np.zeros(num)
     displacement = np.zeros((num, 3))
     v_squared = np.zeros((num, 3))
@@ -206,11 +211,12 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
         now[alive] += flight[survives]
         new = scatter(v[survives], mode, alpha, emission, rng, second_collision)
         add_step(alive, now[alive], new[:, 0] - direction[alive, 0])
+        struck[alive] |= np.any(new != direction[alive], axis=1)
         direction[alive] = new
         with np.errstate(divide="ignore"):
             flight = inv_kn/np.abs(new[:, 0])  # The next row is one spacing away on either side
 
-    return np.cumsum(steps, axis=1)[:, :num_bins], displacement, v_squared, free, birth
+    return np.cumsum(steps, axis=1)[:, :num_bins], displacement, v_squared, free, birth, direction, struck
 
 
 def _trace_endless(recorder, num: int, mode: str, spacing: float, alpha: float, emission: str, rng, gas=GRAY,
@@ -225,7 +231,7 @@ def _trace_endless(recorder, num: int, mode: str, spacing: float, alpha: float, 
 
     direction = _isotropic(num, rng)
     free = direction.copy()  # Direction of the same phonons if there were no rows
-    speed, lifetime = gas.draw("start", num, rng)
+    speed, lifetime, state = gas.draw("start", num, rng)
     left = rng.exponential(1.0, num)*lifetime  # Time to the next scattering event inside the crystal
     x = rng.uniform(0, spacing, num)  # Position between two rows
 
@@ -235,7 +241,7 @@ def _trace_endless(recorder, num: int, mode: str, spacing: float, alpha: float, 
             flight = np.where(ahead, spacing - x, x)/np.abs(direction[:, 0])/speed
         hit = flight < left
         duration = np.minimum(flight, left)
-        recorder.record(duration, direction*speed[:, None], free*speed[:, None], hit)
+        recorder.record(duration, direction*speed[:, None], free*speed[:, None], hit, x, state)
         left = left - duration
         x = np.clip(x + direction[:, 0]*speed*duration, 0, spacing)
 
@@ -244,7 +250,7 @@ def _trace_endless(recorder, num: int, mode: str, spacing: float, alpha: float, 
         direction[hit] = new
         inside = np.flatnonzero(~hit)
         direction[inside] = free[inside] = _isotropic(len(inside), rng)
-        speed[inside], lifetime[inside] = gas.draw("inside", len(inside), rng)
+        speed[inside], lifetime[inside], state[inside] = gas.draw("inside", len(inside), rng)
         left[inside] = rng.exponential(1.0, len(inside))*lifetime[inside]
 
 
@@ -294,7 +300,7 @@ def field_moments(mode: str, kn: float, alpha: float, num_phonons: int, emission
     averages = FlightAverages(num_phonons, *shape, group=2 if paired else 1)
     for start in range(0, num_phonons, chunk):
         num = min(chunk, num_phonons - start)
-        _, displacement, _, free, birth = _trace(num, mode, 1/kn, alpha, emission, rng, 40, 0.5, paired, second_collision)
+        _, displacement, _, free, birth, *_ = _trace(num, mode, 1/kn, alpha, emission, rng, 40, 0.5, paired, second_collision)
         death = birth + displacement[:, 0]*kn
         passed = (death < 0) | (death > 1)
         death = np.mod(death, 1)
@@ -398,7 +404,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
 
     for start in range(0, num_phonons, chunk):
         num = min(chunk, num_phonons - start)
-        flux, dr, v2, dr_free, _ = _trace(num, mode, L/(v_g*tau_mean), alpha, emission, rng, num_bins, time_step,
+        flux, dr, v2, dr_free, *_ = _trace(num, mode, L/(v_g*tau_mean), alpha, emission, rng, num_bins, time_step,
                                          second_collision=second_collision)
         power = np.abs(np.fft.rfft(flux, size, axis=1))**2*time_step
         one = np.fft.irfft(power, size, axis=1)[:, :num_lags]
