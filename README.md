@@ -6,7 +6,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
-| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `transmission_angle`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
 ![How pores redistribute the heat over the phonon spectrum of silicon](figs/redistribution.png)
@@ -44,6 +44,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Transmission spectra](#transmission-spectra)
   - [Green's function method (NEGF)](#greens-function-method-negf)
   - [Thermal resistance of an interface](#thermal-resistance-of-an-interface)
+  - [Transmission against angle](#transmission-against-angle)
   - [Packets localized in all three directions](#packets-localized-in-all-three-directions)
   - [Packets at holes](#packets-at-holes)
   - [Packets between rows of pores](#packets-between-rows-of-pores)
@@ -1158,6 +1159,66 @@ At 300 K:
 - **Limits.** The calculation is harmonic, the crystals are strained to share a cell, and the interfaces are flat, without mixing of the elements or defects. Nothing is fitted.
 - **Tersoff.** With this potential, Si/SiC has modes at 40 to 90 THz that are not physical ([Example 6](examples/Ex6-Participation-Ratio)). They lie above the modes of silicon, which end at 16.3 THz, so no heat passes through them here.
 
+### Transmission against angle
+
+Which phonons pass, and at which angles? [`util.transmission_angle`](src/util/transmission_angle.py) sends every phonon with one frequency at the interface, one after the other, with the S matrix of the [Green's function](#greens-function-method-negf) (`Interface.scattering`). For each it returns the band, the group velocity, the share of the energy that passes, and how much of that keeps its wave vector in the plane. [Example 18](examples/Ex18-Transmission-Angle) does this for Si/Ge along [001] and annealed Si/3C-SiC along [001] and [111], from both sides.
+
+The angle here is that of the group velocity to the normal, which is the direction of the energy. The Landauer formula counts phonons evenly over the wave vectors in the plane, so the number that arrives at an angle already contains the factor $`\cos\theta`$ of the heat flux. `angle_average` returns the mean transmission and this number for each interval of angles, and their products add up to the conductance.
+
+![Transmission against frequency and angle at three interfaces](figs/transmission_angle.png)
+
+*Mean transmission at each frequency and angle, over all directions in the plane. T: the two transverse acoustic bands, L: the longitudinal one, counted from below at each wave vector. Gray: no phonon among those computed. Tersoff potential, one annealed sample for each Si/SiC interface.*
+
+![Transmission over the in-plane wave vectors, Si/Ge](figs/transmission_plane_ge.png)
+
+*Si/Ge [001]: the same at five frequencies, over the wave vectors in the plane. Each square is the Brillouin zone of the interface cell, with x along [110] and y along [1̄10]. Waves of germanium beyond the largest wave vector of silicon at the same frequency are reflected completely (rows 3 and 4).*
+
+![Transmission over the in-plane wave vectors, Si/SiC](figs/transmission_plane_sic.png)
+
+*Si/3C-SiC [001]. Now silicon is the slow crystal, and its waves are the ones that are reflected. Each square is the zone of the crystal that the phonon comes from.*
+
+![Long waves against elasticity, and the heat at each angle](figs/transmission_angle_heat.png)
+
+*(a) Waves of 0.05 THz in a mirror plane (symbols, Green's function) and the elastic limit (lines). The transverse wave moves along the interface. (b) Share of the heat that phonons from silicon with a smaller angle carry through the interface. The dotted line is for an isotropic crystal and a transmission that does not depend on the angle. (c) Share of the arriving heat that passes at each angle, and the part of it that keeps its wave vector in the plane.*
+
+At 300 K, for phonons from silicon:
+
+| Interface | $`h`$ (MW/m²/K) | Heat that passes below 30° | Above 60° | Of the heat that passes, diffracted |
+| --- | --- | --- | --- | --- |
+| Si/Ge [001] | 307.4 (307.4) | 35 % | 17 % | none |
+| Si/3C-SiC [001] | 364.8 (365.4) | 32 % | 12 % | 67 % |
+| Si/3C-SiC [111] | 362.4 (362.5) | 29 % | 24 % | 74 % |
+
+In brackets: the same interface in the [previous section](#thermal-resistance-of-an-interface), from the trace formula on another mesh.
+
+- **Total reflection.** From the fast crystal, long waves pass at almost any angle. From the slow one, transmission falls at a critical angle: about 45° for longitudinal waves of germanium and, in the energy direction, 25 to 45° for its transverse ones. Longitudinal waves do not stop there completely, because they still pass as transverse waves. In an anisotropic crystal, waves with quite different wave vectors can carry energy at the same angle, so a mean at one angle can mix waves that pass with waves that do not, as for the transverse waves of silicon at SiC [001].
+- **Frequency.** From silicon to germanium the map hardly changes below 4 THz, so long waves describe it. Above 5 THz germanium has no transverse waves left at small angles, and what silicon sends in its transverse bands mostly returns.
+- **Diffraction.** Si/Ge fits atom on atom, so every phonon keeps its wave vector in the plane and follows the law of refraction. Si/SiC does not fit. Below 2 THz its phonons are refracted as well, above 5 THz most of them leave in other directions, and that also opens angles beyond the critical one.
+- **Heat.** The angles that carry the heat are not special: half of it passes within 42 to 44° of the normal, against 45° for equal transmission at all angles in an isotropic crystal.
+
+**Long waves.** `elastic_transmission` solves the same problem for two elastic crystals of any symmetry, with conversion between longitudinal and transverse waves, which `acoustic_mismatch` leaves out. `elastic_constants` takes the constants from the same force constants. Nothing is fitted, and at 0.05 THz both agree within 0.003 for Si/Ge and 0.005 for Si/SiC. The stress has to be included: Si and Ge are strained to a common cell, by about 3 GPa in the plane, and without it the transmission of long waves is off by 0.005 to 0.01 at most angles, and by 0.03 near a critical one.
+
+```python
+import numpy as np
+from util.transmission_angle import elastic_transmission
+
+one = np.eye(3)
+def cubic(c11, c12, c44):  # Pa, axes along the edges of the cube
+    return (c12*np.einsum('ij,kl->ijkl', one, one)
+            + c44*(np.einsum('ik,jl->ijkl', one, one) + np.einsum('il,jk->ijkl', one, one))
+            + (c11 - c12 - 2*c44)*np.einsum('ai,aj,ak,al->ijkl', one, one, one, one))
+
+silicon, germanium = cubic(165.7e9, 63.9e9, 79.6e9), cubic(128.5e9, 48.3e9, 66.8e9)
+theta = [0, 20, 40, 60, 80]  # Angle of the wave vector to the normal, degrees
+there, angle = elastic_transmission([silicon, germanium], [2329, 5323], theta, phi=45, band=2)
+back, _ = elastic_transmission([germanium, silicon], [5323, 2329], theta, phi=45, band=2)
+print(there.round(2))  # 0.98 0.98 0.97 0.93 0.66: silicon to germanium
+print(back.round(2))   # 0.98 0.97 0.21 0.09 0: back, with total reflection of the longitudinal part
+print(angle.round())   # 0 30 45 58 77: the energy of this wave travels at another angle than the wave vector
+```
+
+**Limits.** The calculation is harmonic and the interfaces are flat, without mixing. One Si/SiC sample is shown for each direction; the conductances of the six interfaces in the [previous section](#thermal-resistance-of-an-interface) span 9 % along [001] and 12 % along [111]. Bands are counted from below, so at high frequency and large angles "transverse" and "longitudinal" are only names.
+
 ### Packets localized in all three directions
 
 The packets above are plane waves across the box: the sum runs over wave vectors on one line. With a three-dimensional set of wave vectors around $`\mathbf{q}_o`$ the packet is a compact cloud that moves, spreads and hits an interface at any angle. [`util.wavepacket_3d`](src/util/wavepacket_3d.py) builds it:
@@ -1210,7 +1271,7 @@ At the relaxed Si/Ge [001] interface (245,760 atoms), with x along [110] and z a
 - **In silicon alone**, the motion in LAMMPS equals the exact harmonic one within 0.6 % after 1 ps (longitudinal, off the axes) and 0.13 % after 1.6 ps (transverse, along [111]).
 - **Conversion.** The longitudinal packet at an angle comes back mostly as a transverse one: 14 % of the energy against 3 %. At a right angle, a packet that is narrow in space still holds waves with small angles, and they convert about 2 % (longitudinal).
 - **Time.** Slow waves leave the interface late. The longitudinal packet at an angle reads 0.837 after 2.4 ps, 0.832 after 3 ps and 0.831 after 4 ps. The run also has to end before reflected waves arrive at the other interface of the periodic box.
-- **Limits.** The Green's function is harmonic and for a flat interface. Packets this narrow average over a range of angles, so a map of transmission against angle needs a smaller σ and a wider box.
+- **Limits.** The Green's function is harmonic and for a flat interface. Packets this narrow average over a range of angles. See [above](#transmission-against-angle) for a map of single waves.
 
 ### Packets at holes
 
@@ -1440,6 +1501,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex15-Phonon-Spectrum`](examples/Ex15-Phonon-Spectrum) | From an interatomic potential to the heat between pores: LAMMPS, phono3py and the ray tracing with the full spectrum. About 20 minutes on 4 cores. `SPECTRUM.py` alone takes a minute and needs neither LAMMPS nor phono3py. |
 | [`Ex16-Rough-Pores`](examples/Ex16-Rough-Pores) | Silicon between pores with a roughness from 0 to 1 nm: long waves see a mirror, short ones a rough surface. Conductivity, share of the low frequencies and dip. About 3 minutes on 4 cores. |
 | [`Ex17-Pore-Stack`](examples/Ex17-Pore-Stack) | Packets between two, four and eight rows of pores in silicon, as waves and as particles, and the HCACF of the same crystals. About an hour on 4 cores. Needs LAMMPS. |
+| [`Ex18-Transmission-Angle`](examples/Ex18-Transmission-Angle) | Transmission of every phonon against frequency and angle at Si/Ge and annealed Si/3C-SiC interfaces, against elasticity for long waves. About 40 minutes on 4 cores. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1472,6 +1534,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── wavepacket_3d.py          Packets localized in all three directions, their path and transmission
 │   ├── hole_scattering.py        Holes in a crystal, absorbing layers and the energy budget of a packet
 │   ├── interface_conductance.py  Transmission of any flat or annealed interface (NEGF), Landauer conductance
+│   ├── transmission_angle.py     Transmission of every phonon against its angle, and elastic waves
 │   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
 │   ├── mismatch_models.py        Acoustic and diffuse mismatch models
@@ -1492,7 +1555,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, and `pore_stack.png` from Example 17.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, and `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18.
 
 ## References
 
