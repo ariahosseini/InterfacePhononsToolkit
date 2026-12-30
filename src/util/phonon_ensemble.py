@@ -2,8 +2,11 @@
 Event-based Monte Carlo ray tracing of many phonons at once, for the four mean-field scattering models of P2
 
 ray_tracing.py steps one phonon along a time grid. This module moves an array of phonons from one row of scatterers to
-the next, so the flight times are exact and parameter sweeps are affordable. The physics is the same, and the tests check
-the two against each other and against scattering_limits.py.
+the next, so the flight times are exact and parameter sweeps are affordable. The tests check the two against each other and
+against scattering_limits.py.
+
+Two defaults differ from P2: diffuse surfaces emit by the cosine law, and the energy of a phonon that scatters inside the
+crystal is emitted again. ray_tracing.PUBLISHED restores the model of P2: simulate_ensemble(..., **PUBLISHED).
 
 P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2.
 
@@ -15,8 +18,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .endless_paths import _control_variate, average, default_window
+from .endless_paths import GRAY, _control_variate, average, default_window
 from .ray_tracing import check_emission
+from .temperature_field import FlightAverages
 
 MODES = ("SpecWall", "DiffWall", "SpecCyli", "DiffCyli")
 
@@ -87,6 +91,19 @@ def _emit(normal: np.ndarray, emission: str, rng) -> np.ndarray:
     return direction - 2*np.minimum(projection, 0)*normal
 
 
+def check_scatterers(mode: str, alpha: float, emission: str) -> None:
+
+    """
+    Raise ValueError for arguments that "scatter" does not know
+    """
+
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}, not {mode!r}")
+    if not 0 <= alpha <= 1:
+        raise ValueError(f"alpha must be between 0 and 1, not {alpha}")
+    check_emission(emission)
+
+
 def scatter(direction: np.ndarray, mode: str, alpha: float, emission: str, rng) -> np.ndarray:
 
     """
@@ -149,10 +166,12 @@ def scatter(direction: np.ndarray, mode: str, alpha: float, emission: str, rng) 
     return direction
 
 
-def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng, num_bins: int, time_step: float):
+def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng, num_bins: int, time_step: float,
+           paired: bool = False):
 
     """
-    Follow "num" phonons from birth to annihilation, in units where v_g = tau_mean = 1 and rows are "inv_kn" apart
+    Follow "num" phonons from birth to annihilation, in units where v_g = tau_mean = 1 and rows are "inv_kn" apart. If
+    "paired", every other phonon starts like the one before it, in the opposite direction
 
     :returns
         flux: np.ndarray
@@ -163,12 +182,17 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
             Time integral of the squared velocity components [unit-less], shape (num, 3)
         free: np.ndarray
             Displacement of the same phonons if nothing scattered them [unit-less], shape (num, 3)
+        birth: np.ndarray
+            Position between two rows at birth, from 0 to 1 [unit-less], shape (num,)
     """
 
     direction = _isotropic(num, rng)
     life = np.minimum(rng.exponential(1.0, num), num_bins*time_step*(1 - 1e-12))
-    free = direction*life[:, None]
     x = rng.uniform(0, inv_kn, num)  # Position between two rows
+    if paired:
+        direction[1::2], life[1::2], x[1::2] = -direction[::2], life[::2], x[::2]
+    free = direction*life[:, None]
+    birth = x/inv_kn
     now = np.zeros(num)
     displacement = np.zeros((num, 3))
     v_squared = np.zeros((num, 3))
@@ -207,55 +231,119 @@ def _trace(num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng,
         with np.errstate(divide="ignore"):
             flight = inv_kn/np.abs(new[:, 0])  # The next row is one spacing away on either side
 
-    return np.cumsum(steps, axis=1)[:, :num_bins], displacement, v_squared, free
+    return np.cumsum(steps, axis=1)[:, :num_bins], displacement, v_squared, free, birth
 
 
-def _trace_endless(recorder, num: int, mode: str, inv_kn: float, alpha: float, emission: str, rng):
+def _trace_endless(recorder, num: int, mode: str, spacing: float, alpha: float, emission: str, rng, gas=GRAY):
 
     """
-    Follow "num" phonons that are emitted again where they scatter inside the crystal, until the recorder is full. Units
-    and arguments as in _trace, "recorder" is an endless_paths.Recorder
+    Follow "num" phonons that are emitted again where they scatter inside the crystal, until the recorder is full
+
+    Arguments as in _trace. "recorder" is an endless_paths.Recorder and "gas" an endless_paths.Gas. The gray gas has
+    v_g = tau_mean = 1. "spacing" is the distance of the rows in the unit of length of the gas.
     """
 
     direction = _isotropic(num, rng)
     free = direction.copy()  # Direction of the same phonons if there were no rows
-    left = rng.exponential(1.0, num)  # Time to the next scattering event inside the crystal
-    x = rng.uniform(0, inv_kn, num)  # Position between two rows
+    speed, lifetime = gas.draw("start", num, rng)
+    left = rng.exponential(1.0, num)*lifetime  # Time to the next scattering event inside the crystal
+    x = rng.uniform(0, spacing, num)  # Position between two rows
 
     while not recorder.done:
         ahead = direction[:, 0] > 0
         with np.errstate(divide="ignore"):
-            flight = np.where(ahead, inv_kn - x, x)/np.abs(direction[:, 0])
+            flight = np.where(ahead, spacing - x, x)/np.abs(direction[:, 0])/speed
         hit = flight < left
         duration = np.minimum(flight, left)
-        recorder.record(duration, direction, free, hit)
+        recorder.record(duration, direction*speed[:, None], free*speed[:, None], hit)
         left = left - duration
-        x = np.clip(x + direction[:, 0]*duration, 0, inv_kn)
+        x = np.clip(x + direction[:, 0]*speed*duration, 0, spacing)
 
         new = scatter(direction[hit], mode, alpha, emission, rng)
-        x[hit] = np.where(new[:, 0] > 0, 0, inv_kn)  # Next to the row, in the cell that the phonon enters
+        x[hit] = np.where(new[:, 0] > 0, 0, spacing)  # Next to the row, in the cell that the phonon enters
         direction[hit] = new
         inside = np.flatnonzero(~hit)
         direction[inside] = free[inside] = _isotropic(len(inside), rng)
-        left[inside] = rng.exponential(1.0, len(inside))
+        speed[inside], lifetime[inside] = gas.draw("inside", len(inside), rng)
+        left[inside] = rng.exponential(1.0, len(inside))*lifetime[inside]
+
+
+def _legendre(position, orders) -> np.ndarray:
+
+    """
+    Legendre polynomials [unit-less] of the position between two rows, from 0 to 1, shape (n, len(orders))
+    """
+
+    values = [np.ones(len(position)), 2*position - 1]
+    for n in range(1, max(orders)):
+        values.append(((2*n + 1)*values[1]*values[n] - n*values[n - 1])/(n + 1))
+    return np.column_stack([values[n] for n in orders])
+
+
+def field_shape(mode: str, emission: str) -> tuple:
+
+    """
+    Number of odd and even functions of the position in "field_moments", see temperature_field.py. Walls that are specular or
+    emit by the cosine law obey detailed balance and need no even ones
+    """
+
+    balanced = mode == "SpecWall" or (mode == "DiffWall" and emission == "cosine")
+    return (6, 0) if balanced else (6, 4)
+
+
+def field_moments(mode: str, kn: float, alpha: float, num_phonons: int, emission: str, rng, chunk: int = 5000):
+
+    """
+    Averages over the flights of a gray gas from which temperature_field.conductivity gets kappa_x/kappa_bulk
+
+    :arg
+        mode, alpha, num_phonons, emission, rng, chunk: see simulate_ensemble. num_phonons and chunk must be even
+        kn: float
+            Knudsen number [unit-less]
+    :returns
+        moments, jumps: np.ndarray
+            One row for each block of phonons [unit-less], see FlightAverages.moments and jump_moments. The functions are
+            Legendre polynomials, see field_shape
+    """
+
+    shape = field_shape(mode, emission)
+    odd, even = range(1, 2*shape[0], 2), range(2, 2*shape[1] + 1, 2)
+    # Without detailed balance, phonons in pairs with opposite directions: at small Kn most of their noise cancels
+    paired = shape[1] > 0
+    averages = FlightAverages(num_phonons, *shape, group=2 if paired else 1)
+    for start in range(0, num_phonons, chunk):
+        num = min(chunk, num_phonons - start)
+        _, displacement, _, free, birth = _trace(num, mode, 1/kn, alpha, emission, rng, 40, 0.5, paired)
+        death = birth + displacement[:, 0]*kn
+        passed = (death < 0) | (death > 1)
+        death = np.mod(death, 1)
+        extra = (_legendre(birth, even), _legendre(death, even)) if paired else ()
+        # Lengths over the distance of the rows, the same unit for all Knudsen numbers, because modes share the field
+        averages.add(np.arange(num), kn*displacement[:, 0], kn*free[:, 0], _legendre(birth, odd), _legendre(death, odd),
+                     *extra, jumps=passed)
+    return averages.moments(kn**2/3), averages.jump_moments(kn**2/3)
 
 
 def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: float, num_phonons: int = 20000,
-                      emission: str = "uniform", rng=None, max_time: float = 20.0, time_step: float = 0.005,
-                      max_lag: float = 5.0, chunk: int = 2000, re_emission: bool = False,
+                      emission: str = "cosine", rng=None, max_time: float = 20.0, time_step: float = 0.005,
+                      max_lag: float = 5.0, chunk: int = 2000, re_emission: bool = True,
                       window: float | None = None) -> EnsembleResult:
 
     """
     Heat current auto-correlation and thermal conductivity of a gray phonon gas between rows of scatterers
 
-    Each phonon starts at a random position in a random direction and lives for an exponentially distributed time (P2
-    section 3.2.2, Eqs. 13 and 14). The conductivity is <displacement^2> / (2 tau_mean), the integral of the
-    auto-correlation over all times, and has no time-step error. The auto-correlation is that of the flux averaged over
-    time bins: it is smoothed over one time step.
+    Each phonon starts at a random position in a random direction and flies for an exponentially distributed time (P2
+    section 3.2.2, Eqs. 13 and 14), until it scatters inside the crystal. Its energy then leaves the same place in a random
+    direction and the path goes on, see endless_paths.py. The conductivity is half the growth rate of <displacement^2> at
+    long times, the integral of the auto-correlation over all times, and has no time-step error. All averages are over
+    time in the steady state. The auto-correlation is that of the flux averaged over time bins: it is smoothed over one
+    time step.
 
-    By default the path ends where the phonon scatters inside the crystal, as in P2. With re_emission its energy leaves
-    the same place in a random direction and the path goes on, see endless_paths.py. The conductivity then is half the
-    growth rate of <displacement^2> at long times, and all averages are over time in the steady state.
+    With re_emission=False the path ends at the first scattering event inside the crystal, as in P2, and the conductivity
+    is <displacement^2> / (2 tau_mean). It is then too high across the rows, unless Kn is large.
+
+    Paths are long for small Kn, their number of flights grows as 1/Kn^2. phonon_spectrum.suppression_table gets the same
+    conductivity from single flights.
 
     :arg
         mode: str
@@ -271,7 +359,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
         num_phonons: int
             Number of phonons, 20,000 in P2
         emission: str
-            Law for the direction after a diffuse reflection, "uniform" or "cosine", see
+            Law for the direction after a diffuse reflection, "cosine" or "uniform", see
             ray_tracing.random_half_space_direction. Ignored by the specular modes
         rng: None, int or np.random.Generator
             Generator or its seed. None takes a new seed from the operating system
@@ -285,7 +373,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
         chunk: int
             Number of phonons held in memory together
         re_emission: bool
-            True emits the energy of a phonon again where it scatters inside the crystal
+            True emits the energy of a phonon again where it scatters inside the crystal. False loses it
         window: float
             Only for re_emission: time after which the flux has forgotten its past, in units of tau_mean [unit-less]. A
             path lasts 5 windows. Default: endless_paths.default_window. Compare kappa_half with kappa to check it
@@ -293,11 +381,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
         result: EnsembleResult
     """
 
-    if mode not in MODES:
-        raise ValueError(f"mode must be one of {MODES}, not {mode!r}")
-    if not 0 <= alpha <= 1:
-        raise ValueError(f"alpha must be between 0 and 1, not {alpha}")
-    check_emission(emission)
+    check_scatterers(mode, alpha, emission)
     rng = np.random.default_rng(rng)
 
     num_bins = int(round(max_time/time_step))
@@ -329,7 +413,7 @@ def simulate_ensemble(mode: str, v_g: float, tau_mean: float, L: float, alpha: f
 
     for start in range(0, num_phonons, chunk):
         num = min(chunk, num_phonons - start)
-        flux, dr, v2, dr_free = _trace(num, mode, L/(v_g*tau_mean), alpha, emission, rng, num_bins, time_step)
+        flux, dr, v2, dr_free, _ = _trace(num, mode, L/(v_g*tau_mean), alpha, emission, rng, num_bins, time_step)
         power = np.abs(np.fft.rfft(flux, size, axis=1))**2*time_step
         one = np.fft.irfft(power, size, axis=1)[:, :num_lags]
         acf += one.sum(axis=0)

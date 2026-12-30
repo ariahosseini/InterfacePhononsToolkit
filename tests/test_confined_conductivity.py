@@ -53,7 +53,7 @@ def test_film_agrees_with_diffuse_walls_of_the_ray_tracing_model():
 
 
 def test_film_conductivity_agrees_with_ray_tracing():
-    run = simulate_ensemble('DiffWall', 1.0, 1.0, 1.0, alpha=1.0, num_phonons=20000, emission='cosine', rng=3)
+    run = simulate_ensemble('DiffWall', 1.0, 1.0, 1.0, alpha=1.0, num_phonons=20000, rng=3, time_step=0.5)
     assert 3 * run.kappa[1] == pytest.approx(film_in_plane(1, 1), abs=4 * 3 * run.kappa_se[1])
 
 
@@ -172,10 +172,12 @@ def walk_through_planes(kn, reflection, mirror, num, duration, rng):
 
 @pytest.mark.parametrize('mirror', [True, False])
 def test_planes_against_phonons_that_are_emitted_again(mirror):
-    """The ray tracing model leaves this emission out, so more heat passes in it"""
+    """Without this emission, as in the published ray tracing model, more heat passes"""
     value, error = walk_through_planes(1, 0.9, mirror, 5000, 150, np.random.default_rng(4))
     assert stack_cross_plane(1, 1, 0.9) == pytest.approx(value, abs=0.05 * value + 3 * error)
-    assert wall_conductivity(1, 0.9, 'specular' if mirror else 'cosine')[0] > 2 * value
+    reflection = 'specular' if mirror else 'cosine'
+    assert wall_conductivity(1, 0.9, reflection)[0] == pytest.approx(value, abs=4 * error)
+    assert wall_conductivity(1, 0.9, reflection, re_emission=False)[0] > 2 * value
 
 
 def test_sphere_against_random_flights():

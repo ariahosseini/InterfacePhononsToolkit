@@ -49,11 +49,11 @@ If the python code  is run for different qpoints (`q_center` in WAVEPACKET.py), 
 
 ## Ex4-Scattering-Models
 
-Run `python SWEEP.py sweep.npz` to sweep the four pore scattering models over the pore fraction and the Knudsen number, as in Figs. 5 to 7 of Hosseini et al., Materials Today Physics 27, 100719 (2022). It takes about 30 minutes on 4 cores; add `--phonons 1000` for a quick look. The script prints the dip of the auto-correlation, the exponents of Eq. 15 and the scattering strength, and saves the curves. Do not commit the output file.
+Run `python SWEEP.py sweep.npz --published` to sweep the four pore scattering models over the pore fraction and the Knudsen number, as in Figs. 5 to 7 of Hosseini et al., Materials Today Physics 27, 100719 (2022). Without `--published` the energy of phonons that scatter inside the crystal is emitted again. It takes about 40 minutes on 4 cores, and about 70 minutes without `--published`; add `--phonons 1000` for a quick look. The script prints the dip of the auto-correlation, the exponents of Eq. 15 and the scattering strength, and saves the curves. Do not commit the output file.
 
 ## Ex5-Pore-Ray-Tracing
 
-Run `python SUPPRESSION.py` to compute the suppression of the conductivity by aligned and staggered pores and compare it with the fits of Greaney et al., Nanomaterials 14, 795 (2024). It takes less than a minute. This is the calculation of the parallel notebook in Ex3, without Google Drive. `--emission`, `--specularity` and `--thermalization` change what happens at the pores.
+Run `python SUPPRESSION.py` to compute the suppression of the conductivity by aligned and staggered pores and compare it with the fits of Greaney et al., Nanomaterials 14, 795 (2024). It takes less than a minute. With `--published` this is the calculation of the parallel notebook in Ex3 and of the paper, without Google Drive. By default the pores emit by the cosine law and the energy of phonons that scatter inside the crystal is emitted again, which gives lower values. `--specularity` and `--thermalization` change what happens at the pores.
 
 ## Ex6-Participation-Ratio
 
@@ -131,4 +131,4 @@ Datafiles/silicon-300K.csv.gz comes from the example Si-PBEsol of phono3py 4.16 
 
 ## Ex12-Re-emission
 
-Run `python COMPARE.py` to compare paths that end where a phonon scatters inside the crystal with energy that is emitted again there, for the palisade models of P2 and the resolved pores of P3, Fig. 7. The table has the conductivity across the pores and the dip of the autocorrelation. It takes a few minutes on 4 cores; `--phonons 1000` gives a quick look.
+Run `python COMPARE.py` to compare the published ray tracing model with the default of the toolkit. It runs the published model, the cosine law alone, energy that is emitted again alone, and both, for the four models of the 2022 paper, the resolved pores of the 2024 paper (Fig. 7) and silicon with its phonon spectrum between those pores. The tables have the conductivity across the pores and the dip of the autocorrelation. It takes about 4 minutes on 4 cores; `--phonons 1000` gives a quick look.

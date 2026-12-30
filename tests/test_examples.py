@@ -59,7 +59,7 @@ def test_ray_tracing_example(tmp_path, monkeypatch):
 
 def test_scattering_model_sweep():
     sweep = load(EXAMPLES / 'Ex4-Scattering-Models' / 'SWEEP.py')
-    point = sweep.run(('SpecWall', 'uniform', 1.0, 2.5, 500, 0))
+    point = sweep.run(('SpecWall', 'cosine', 1.0, 2.5, 500, True, 0))
     data = {key: value[None, None, None] for key, value in point.items()} | {'time': point['time']}
     time_dip, acf_dip = sweep.dips(data)
     assert time_dip.shape == (1, 1, 1)
@@ -68,10 +68,14 @@ def test_scattering_model_sweep():
 
 def test_pore_suppression():
     """Diffuse pores against the published fits, where these describe the published Monte Carlo points (Kn < 2)"""
-    results = load(EXAMPLES / 'Ex5-Pore-Ray-Tracing' / 'SUPPRESSION.py').main(phonons=20000, points=9)
-    for kn, s, s_se, published in results.values():
+    script = load(EXAMPLES / 'Ex5-Pore-Ray-Tracing' / 'SUPPRESSION.py')
+    results, default = script.main(phonons=20000, points=9, published=True), script.main(phonons=5000, points=9)
+    for kn, s, s_se, fit in results.values():
         close = kn < 2
-        assert np.all(np.abs(s - published)[close] < 4 * s_se[close] + 0.01)
+        assert np.all(np.abs(s - fit)[close] < 4 * s_se[close] + 0.01)
+    # Energy that is emitted again lets less heat through dense columns of pores
+    kn, s, *_ = default['aligned']
+    assert np.all((s < 0.7 * results['aligned'][1])[(kn > 0.1) & (kn < 2)])
 
 
 def test_participation_ratio_structures():
@@ -377,13 +381,13 @@ def test_confined_conductivity(capsys):
 
 
 def test_re_emission_comparison(capsys, monkeypatch):
-    """Dense rows of pores let less heat through if the energy is emitted again, and the dip gets deeper"""
+    """Both changes let less heat through dense rows of pores and make the dip deeper"""
     script = load(EXAMPLES / 'Ex12-Re-emission' / 'COMPARE.py')
-    for case in (('DiffCyli', 1.0, 1.0), ('aligned', None, 1.0)):
-        ends, again = (script.simulate((*case, flag, 1000, 1)) for flag in (False, True))
-        assert again[0] < 0.7 * ends[0]
-        assert again[2] < -0.1
     monkeypatch.setattr(script, 'ProcessPoolExecutor', ThreadPoolExecutor)  # Other processes cannot import the script
-    cases = [('SpecCyli', 0.5, 2.5)]
-    assert script.main(20, 0, cases, []).keys() == set(cases)
-    assert 'SpecCyli' in capsys.readouterr().out
+    gray, crystal = script.main(400, 0, [('DiffCyli', 1.0, 2.5)], [('aligned', None, 1.0)], [54.3e-9])
+    for lines in gray.values():
+        assert np.all(lines[1:3, 0] < lines[0, 0] + 3 * np.hypot(lines[1:3, 1], lines[0, 1]))
+        assert lines[3, 0] < 0.6 * lines[0, 0]
+        assert lines[3, 2] < -0.15
+    assert crystal['aligned', 'both'][0, 0] < 0.7 * crystal['aligned', 'published'][0, 0]
+    assert 'published' in capsys.readouterr().out

@@ -1,15 +1,22 @@
 """
 Conductivity and heat current auto-correlation of a full phonon spectrum between rows of scatterers
 
-The "multi-gray" model of P3 section 5: every phonon mode is a gray gas of its own, and the modes are summed. A gray gas
-between rows a distance d apart depends only on its Knudsen number Kn = v*tau/d once time is measured in lifetimes, so
-the Monte Carlo ray tracing runs once per Knudsen number and not once per mode (suppression_table). Each mode is then
-looked up in that table (multigray_conductivity, multigray_acf).
+A gray gas between rows a distance d apart depends only on its Knudsen number Kn = v*tau/d once time is measured in
+lifetimes, so the Monte Carlo ray tracing runs once per Knudsen number and not once per mode (suppression_table). Each mode
+is then looked up in that table. There are two models:
 
-What the model contains: the lifetimes. A phonon-phonon scattering event ends the life of a phonon, so three-phonon (or
-higher) scattering is included to the extent that the lifetimes include it. What it leaves out: correlations across such
-an event (this is the relaxation time approximation, so normal scattering resists the heat flow like Umklapp scattering),
-any effect of the pores on the lifetimes, and anisotropy: a mode travels in all directions at its speed |v|, as in P3.
+    re_emission=True (default): where a phonon scatters inside the crystal, its energy is emitted again at the same place,
+        in the mode i with a probability in proportion to C_i/tau_i. The modes exchange energy and share one temperature
+        field, see temperature_field.py. The conductivity follows from the table (multigray_conductivity), and the
+        auto-correlation from paths through the modes (spectrum_acf).
+    re_emission=False: the "multi-gray" model of P3 section 5. The path of a phonon ends there, and every mode is a gray gas
+        of its own, so conductivities and auto-correlations add up (multigray_conductivity, multigray_acf). This lets too
+        much heat through where a dense row lies across the heat flow.
+
+Both contain the lifetimes. A phonon-phonon scattering event ends the flight of a phonon, so three-phonon (or higher)
+scattering is included to the extent that the lifetimes include it. Both are relaxation time approximations: the direction
+is random after each event, so normal scattering resists the heat flow like Umklapp scattering. They leave out any effect
+of the pores on the lifetimes, and anisotropy: a mode travels in all directions at its speed |v|, as in P3.
 
 The volume of the pores is not included either. The mean-field rows have none. For pores with the volume fraction phi,
 multiply the results by (1 - phi): that is S_V in P3 Eq. 11. P3 Eq. 10 prints phi in its place, which contradicts Eq. 11
@@ -26,7 +33,9 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import curve_fit
 
-from .phonon_ensemble import simulate_ensemble
+from .endless_paths import Gas, flux_correlation
+from .phonon_ensemble import _trace_endless, check_scatterers, field_moments, field_shape, simulate_ensemble
+from .temperature_field import carried, conductivity, displacement_only, solve
 
 BOLTZMANN = 1.380649e-23  # [J/K]
 ELECTRONVOLT = 1.602176634e-19  # [J]
@@ -125,9 +134,14 @@ class SuppressionTable:
     suppression, suppression_se: S(Kn) = kappa_x/kappa_bulk of a gray gas (P3 Eq. 10 without the volume factor) and its
         standard error [unit-less], shape (m,). At small alpha*Kn only a handful of phonons meet a scatterer. The
         suppression is then close to 1, and its standard error is a rough estimate
-    lag: correlation times over the mean lifetime, each row with its own [unit-less], shape (m, n)
+    lag: correlation times over the mean lifetime, each row with its own [unit-less], shape (m, n). None (n = 0) with
+        re_emission
     acf, acf_se: auto-correlation of the flux along x over the bulk value at time 0 (A of P3 Eq. 9) and its standard
         error [unit-less], shape (m, n)
+    moments: only with re_emission: averages over flights from which the conductivity of any spectrum follows, see
+        temperature_field.py [unit-less], shape (m, blocks of phonons, size)
+    jumps: only with re_emission: part of moments[0] that grows as 1/Kn towards smaller Kn [unit-less], shape (blocks, size)
+    fields: only with re_emission: number of odd and even functions of the place in "moments"
     """
 
     kn: np.ndarray
@@ -136,52 +150,108 @@ class SuppressionTable:
     lag: np.ndarray
     acf: np.ndarray
     acf_se: np.ndarray
+    moments: np.ndarray | None = None
+    jumps: np.ndarray | None = None
+    fields: tuple | None = None
 
 
-def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000, emission: str = "uniform",
-                      rng=None, correlation: bool = True, time_step: float = 0.04,
-                      max_lag: float = 8.0) -> SuppressionTable:
+def field_table(kn, rows, fields) -> SuppressionTable:
 
     """
-    Run the ray tracing of phonon_ensemble.simulate_ensemble over a range of Knudsen numbers
-
-    There are two runs for each Knudsen number: one for the suppression, which needs no time grid, and one for the
-    auto-correlation. At large Knudsen numbers the auto-correlation falls within a small part of a lifetime, so the time
-    grid gets finer. To keep the cost the same, that run then has fewer phonons, num_phonons*10/Kn above Kn = 10. They
-    meet many rows each.
+    Table with re_emission from the averages over flights of each Knudsen number
 
     :arg
-        mode, alpha, num_phonons, emission: see simulate_ensemble. num_phonons is for each Knudsen number
+        rows: list of tuples
+            Results of phonon_ensemble.field_moments for each Knudsen number
+        fields: tuple
+            Number of odd and even functions of the place
+    """
+
+    moments = np.array([row[0] for row in rows])
+    values, errors = np.array([conductivity(row, fields) for row in moments]).T
+    empty = np.empty((len(kn), 0))
+    return SuppressionTable(kn, values, errors, empty, empty, empty, moments, rows[0][1], fields)
+
+
+def check_correlation(correlation, re_emission: bool) -> bool:
+
+    """
+    Whether a table gets the auto-correlation: by default, if it can have one
+    """
+
+    if correlation and re_emission:
+        raise ValueError("a table with re_emission has no auto-correlation, use spectrum_acf or pore_spectrum_acf")
+    return not re_emission if correlation is None else correlation
+
+
+def knudsen_grid(kn, default) -> np.ndarray:
+
+    """
+    The Knudsen numbers of a table, ascending [unit-less]
+    """
+
+    kn = default if kn is None else np.unique(np.asarray(kn, dtype=float))
+    if kn.size == 0 or not kn[0] > 0:
+        raise ValueError("Knudsen numbers must be positive")
+    return kn
+
+
+def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000, emission: str = "cosine",
+                      rng=None, correlation: bool | None = None, time_step: float = 0.04,
+                      max_lag: float = 8.0, re_emission: bool = True) -> SuppressionTable:
+
+    """
+    Run the ray tracing of phonon_ensemble over a range of Knudsen numbers
+
+    With re_emission only single flights are traced, see temperature_field.py. Without it there are two runs for each
+    Knudsen number: one for the suppression, which needs no time grid, and one for the auto-correlation. At large Knudsen
+    numbers the auto-correlation falls within a small part of a lifetime, so the time grid gets finer. To keep the cost the
+    same, that run then has fewer phonons, num_phonons*10/Kn above Kn = 10. They meet many rows each.
+
+    :arg
+        mode, alpha, num_phonons, emission: see simulate_ensemble. num_phonons is for each Knudsen number, and is rounded up
+            to an even one with re_emission
         kn: array_like
             Knudsen numbers [unit-less]. Default: 41 values from 0.01 to 1000, evenly spaced on a logarithmic scale
         rng: None, int or np.random.Generator
             Generator or its seed. All runs get independent random numbers
         correlation: bool
-            False leaves out the auto-correlation, which takes most of the time. The table then has no lags
+            Only without re_emission, and then the default: compute the auto-correlation, which takes most of the time.
+            Else the table has no lags
         time_step: float
             Time resolution of the auto-correlation, over the time d/v that a phonon needs from row to row [unit-less].
             It is never coarser than 0.01 mean lifetimes
         max_lag: float
             Longest correlation time over the mean lifetime [unit-less]
+        re_emission: bool
+            True conserves the energy of phonons that scatter inside the crystal, see above. ray_tracing.PUBLISHED has the
+            settings of P2 and P3
     :returns
         table: SuppressionTable
     """
 
-    kn = np.logspace(-2, 3, 41) if kn is None else np.unique(np.asarray(kn, dtype=float))
-    if kn.size == 0 or not kn[0] > 0:
-        raise ValueError("Knudsen numbers must be positive")
+    kn = knudsen_grid(kn, np.logspace(-2, 3, 41))
+    correlation = check_correlation(correlation, re_emission)
     rng = np.random.default_rng(rng)
+
+    if re_emission:
+        check_scatterers(mode, alpha, emission)
+        num = num_phonons + num_phonons % 2
+        return field_table(kn, [field_moments(mode, value, alpha, num, emission, rng) for value in kn],
+                           field_shape(mode, emission))
 
     rows = []
     for value in kn:
-        run = simulate_ensemble(mode, 1.0, 1.0, 1/value, alpha, num_phonons, emission, rng, time_step=0.5)
-        rows.append([3*run.kappa_cv[0], 3*run.kappa_cv_se[0], np.empty(0), np.empty(0), np.empty(0)])
+        lag = np.empty(0)
+        run = simulate_ensemble(mode, 1.0, 1.0, 1/value, alpha, num_phonons, emission, rng, time_step=0.5,
+                                re_emission=False)
+        rows.append([3*run.kappa_cv[0], 3*run.kappa_cv_se[0], lag, lag, lag])
         if not correlation:
             continue
         step = min(time_step/value, 0.01)
         few = max(int(num_phonons*min(1, 10/value)), 10)
         run = simulate_ensemble(mode, 1.0, 1.0, 1/value, alpha, few, emission, rng, time_step=step,
-                                max_lag=max_lag, chunk=max(int(4e6*step/20), 1))
+                                max_lag=max_lag, chunk=max(int(4e6*step/20), 1), re_emission=False)
         keep = _thin(len(run.time))
         rows[-1][2:] = run.time[keep], 3*run.acf[keep], 3*run.acf_se[keep]
 
@@ -227,18 +297,20 @@ def _bracket(table: SuppressionTable, kn: np.ndarray):
 def _suppression(table: SuppressionTable, kn: np.ndarray):
 
     """
-    S at each Knudsen number, shape (n,), and its derivative by each row of the table, as (rows, derivatives) pairs
+    S at each Knudsen number, shape (n,), and its derivative by each row of the table, as (rows, derivatives) pairs, for
+    paths that end where a phonon scatters inside the crystal
 
     The scattering strength C of P2 Eq. 1, 1/S = 1 + C Kn, changes slowly with Kn and is interpolated in its place. A
     constant C beyond the ends of the table gives the right limits, S -> 1 and S ~ 1/Kn.
     """
 
     lower, upper, weight = _bracket(table, kn)
-    strength = (1/table.suppression - 1)/table.kn
+    known = table.suppression if table.moments is None else table.moments[:, :, 0].mean(axis=1)
+    strength = (1/known - 1)/table.kn
     value = 1/(1 + kn*((1 - weight)*strength[lower] + weight*strength[upper]))
 
     def derivative(rows, share):
-        return share*value**2*kn/(table.kn[rows]*table.suppression[rows]**2)
+        return share*value**2*kn/(table.kn[rows]*known[rows]**2)
 
     return value, ((lower, derivative(lower, 1 - weight)), (upper, derivative(upper, weight)))
 
@@ -255,12 +327,51 @@ def _mode_knudsen(spectrum: PhononSpectrum, spacing: float):
     return carries, spectrum.mean_free_path[carries]/spacing
 
 
+def _shares(table: SuppressionTable, kn: np.ndarray):
+
+    """
+    How the averages over flights of a mode follow from the rows of the table, all [unit-less]
+
+    The averages over <d^2> follow _suppression. Those that contain the field are close to a + b/Kn in proportion to it, both
+    for small and for large Kn, and are interpolated in this way. The part b/Kn comes from flights that pass a row. Below the
+    table it grows further, see "_mix". Above the table only b is left.
+
+    :returns
+        plain, field: list of (rows, share)
+            Row of the table and its part of the averages of each mode, without and with the field, both of shape (n,)
+    """
+
+    lower, upper, weight = _bracket(table, kn)
+    ended = table.moments[:, :, 0].mean(axis=1)
+    value, _ = _suppression(table, kn)
+    inverse = 1/table.kn
+    with np.errstate(invalid="ignore"):
+        inner = (inverse[lower] - 1/np.clip(kn, table.kn[0], table.kn[-1]))/(inverse[lower] - inverse[upper])
+    inner = np.where(lower == upper, 0, np.clip(inner, 0, 1))
+    beyond = np.minimum(table.kn[-1]/kn, 1)
+    return ([(lower, value*(1 - weight)/ended[lower]), (upper, value*weight/ended[upper])],
+            [(lower, beyond*value*(1 - inner)/ended[lower]), (upper, beyond*value*inner/ended[upper])])
+
+
+def _mix(table: SuppressionTable, kn: np.ndarray, weights: np.ndarray) -> np.ndarray:
+
+    """
+    Sum of the averages over flights of all modes, in the unit of "weights", their bulk conductivities. Shape (blocks, size)
+    """
+
+    plain, field = (np.tensordot(sum(np.bincount(rows, weights*share, minlength=len(table.kn)) for rows, share in shares),
+                                 table.moments, 1) for shares in _shares(table, kn))
+    below = np.sum(weights*np.maximum(table.kn[0]/kn - 1, 0))
+    return np.where(displacement_only(table.fields), plain, field + below*table.jumps)
+
+
 def mode_suppression(spectrum: PhononSpectrum, table: SuppressionTable, spacing: float) -> np.ndarray:
 
     """
-    Suppression S(Kn) of each mode, the quantity of P3 Fig. 7(e, f) without the volume factor [unit-less], shape (n,)
+    Suppression of each mode, the quantity of P3 Fig. 7(e, f) without the volume factor [unit-less], shape (n,)
 
-    Modes that carry no heat have the value 1.
+    The heat that the mode carries over what it carries in the bulk. With re_emission it depends on all modes, because they
+    share one temperature field. Modes that carry no heat have the value 1.
 
     :arg
         spacing: float
@@ -269,14 +380,26 @@ def mode_suppression(spectrum: PhononSpectrum, table: SuppressionTable, spacing:
 
     carries, kn = _mode_knudsen(spectrum, spacing)
     values = np.ones(len(spectrum.speed))
-    values[carries] = _suppression(table, kn)[0]
+    if table.moments is None or not len(carries):
+        values[carries] = _suppression(table, kn)[0]
+        return values
+
+    bulk = spectrum.kappa[carries]
+    total, field, density = solve(_mix(table, kn, bulk).mean(axis=0), table.fields)
+    alone, exchanged = carried(table.moments.mean(axis=1), table.fields, field, density)
+    each = sum(share*part[rows] for part, shares in zip((alone, exchanged), _shares(table, kn)) for rows, share in shares)
+    # Without detailed balance the parts do not add up exactly
+    values[carries] = each*total/np.sum(bulk*each)
     return values
 
 
 def multigray_conductivity(spectrum: PhononSpectrum, table: SuppressionTable, spacing: float):
 
     """
-    Conductivity along x, across the rows of scatterers: the sum of C v^2 tau S(v tau/d) / 3 over the modes
+    Conductivity along x, across the rows of scatterers
+
+    With re_emission, all modes exchange energy and share one temperature field, see temperature_field.py. Without it, the
+    result is the sum of C v^2 tau S(v tau/d) / 3 over the modes.
 
     The standard error is that of the Monte Carlo table. It does not include the interpolation between Knudsen numbers,
     which is off by about 0.1 % with the default ones, and up to 1 % where walls reflect everything (alpha = 1).
@@ -291,6 +414,8 @@ def multigray_conductivity(spectrum: PhononSpectrum, table: SuppressionTable, sp
 
     carries, kn = _mode_knudsen(spectrum, spacing)
     bulk = spectrum.kappa[carries]
+    if table.moments is not None:
+        return conductivity(_mix(table, kn, bulk), table.fields)
     value, derivatives = _suppression(table, kn)
     by_row = sum(np.bincount(rows, bulk*slope, minlength=len(table.kn)) for rows, slope in derivatives)
     return float(np.sum(bulk*value)), float(np.sqrt(np.sum((by_row*table.suppression_se)**2)))
@@ -299,7 +424,8 @@ def multigray_conductivity(spectrum: PhononSpectrum, table: SuppressionTable, sp
 def multigray_acf(spectrum: PhononSpectrum, table: SuppressionTable, spacing: float, time):
 
     """
-    Heat current auto-correlation along x of the whole spectrum: P3 Eq. 9 without its prefactor k_B T^2/V
+    Heat current auto-correlation along x of the whole spectrum: P3 Eq. 9 without its prefactor k_B T^2/V. For tables
+    without re_emission; spectrum_acf and pore_ray_tracing.pore_spectrum_acf conserve the energy
 
     Its integral over the time is the conductivity [W/(m K)], with more noise than multigray_conductivity.
 
@@ -319,7 +445,7 @@ def multigray_acf(spectrum: PhononSpectrum, table: SuppressionTable, spacing: fl
     """
 
     if table.lag.shape[1] == 0:
-        raise ValueError("this table was made without the auto-correlation")
+        raise ValueError("this table was made without the auto-correlation. With re_emission use spectrum_acf")
     time = np.atleast_1d(np.asarray(time, dtype=float))
     carries, kn = _mode_knudsen(spectrum, spacing)
     amplitude = spectrum.heat_capacity[carries]*spectrum.speed[carries]**2/3
@@ -342,6 +468,53 @@ def multigray_acf(spectrum: PhononSpectrum, table: SuppressionTable, spacing: fl
         acf += total
         variance += error**2
     return acf, np.sqrt(variance)
+
+
+def correlation_of_spectrum(spectrum: PhononSpectrum, trace, time, num_phonons: int, chunk: int):
+
+    """
+    Auto-correlation along x and its standard error [W/(m K s)] from paths through all modes, shape (n,)
+
+    :arg
+        trace: callable
+            trace(recorder, num, gas) follows "num" phonons of an endless_paths.Gas in SI units until recorder.done
+    """
+
+    live = (spectrum.heat_capacity > 0) & (spectrum.lifetime > 0)
+    capacity = spectrum.heat_capacity[live]
+    gas = Gas(capacity, spectrum.speed[live], spectrum.lifetime[live])
+    acf, acf_se = flux_correlation(lambda recorder, num: trace(recorder, num, gas), time, num_phonons, chunk)
+    return acf[:, 0]*capacity.sum(), acf_se[:, 0]*capacity.sum()
+
+
+def spectrum_acf(spectrum: PhononSpectrum, mode: str, alpha: float, spacing: float, time, num_phonons: int = 20000,
+                 emission: str = "cosine", rng=None, chunk: int = 2000):
+
+    """
+    Heat current auto-correlation along x of the whole spectrum, with energy that is emitted again in other modes: P3 Eq. 9
+    without its prefactor k_B T^2/V
+
+    Its integral over all times is the conductivity [W/(m K)]. In a real crystal a few long flights carry much of the heat,
+    so take the conductivity from multigray_conductivity, which has far less noise. Modes with the lifetime 0 are left out.
+
+    :arg
+        mode, alpha, emission, chunk: see phonon_ensemble.simulate_ensemble
+        spacing: float
+            Distance d between the rows of scatterers [m]
+        time: array_like
+            Correlation times, evenly spaced from 0 [s], shape (n,). The flux is averaged over one step
+    :returns
+        acf, acf_se: np.ndarray
+            Auto-correlation and its standard error [W/(m K s)], shape (n,)
+    """
+
+    check_scatterers(mode, alpha, emission)
+    if not spacing > 0:
+        raise ValueError(f"spacing must be positive, not {spacing}")
+    rng = np.random.default_rng(rng)
+    return correlation_of_spectrum(
+        spectrum, lambda recorder, num, gas: _trace_endless(recorder, num, mode, spacing, alpha, emission, rng, gas), time,
+        num_phonons, chunk)
 
 
 def cumulative_conductivity(spectrum: PhononSpectrum, table: SuppressionTable = None, spacing: float = None):

@@ -7,9 +7,12 @@ Physics 27, 100719 (2022), arXiv:2110.11566v2.
 Every function returns values relative to the bulk and takes the Knudsen number kn = v_g*tau_mean/d [unit-less] and
 alpha, the reflection probability of a wall or the pore diameter over the pore spacing of a palisade [unit-less].
 
-Method: a phonon annihilates at a constant rate, so its expected future displacement F depends only on its present state,
-and half the mean squared displacement is the time integral of <v F>. The conductivity over kappa_bulk is three times
-that, averaged over an isotropic birth, in units where v_g = tau_mean = 1.
+Two models: "re_emission" conserves the energy of a phonon that scatters inside the crystal, as the ray tracing does by
+default (endless_paths.py). Without it the path ends there, as in P2.
+
+Method for paths that end: a phonon annihilates at a constant rate, so its expected future displacement F depends only on
+its present state, and half the mean squared displacement is the time integral of <v F>. The conductivity over kappa_bulk
+is three times that, averaged over an isotropic birth, in units where v_g = tau_mean = 1.
 """
 
 import numpy as np
@@ -30,7 +33,8 @@ def _quadrature(num: int = 400):
 def specular_wall_acf(time, kn: float, alpha: float) -> np.ndarray:
 
     """
-    Exact x auto-correlation of the specular wall model over its bulk value at time 0 [unit-less], shape of "time"
+    Exact x auto-correlation of the specular wall model over its bulk value at time 0 [unit-less], shape of "time", for
+    paths that end where a phonon scatters inside the crystal (re_emission=False)
 
     A phonon with direction cosine mu meets floor(u) walls, or one more with probability u - floor(u), in the time
     u*d/(mu*v_g), and each wall multiplies its mean velocity by 1 - 2 alpha.
@@ -49,7 +53,7 @@ def specular_wall_acf(time, kn: float, alpha: float) -> np.ndarray:
     return 3*np.exp(-time)*np.sum(weights*mu**2*factor**walls*(1 - part + part*factor), axis=1)
 
 
-def wall_conductivity(kn: float, alpha: float, reflection: str) -> np.ndarray:
+def wall_conductivity(kn: float, alpha: float, reflection: str, re_emission: bool = True) -> np.ndarray:
 
     """
     Exact conductivity of the wall models over kappa_bulk along x, y, z [unit-less], shape (3,)
@@ -57,7 +61,16 @@ def wall_conductivity(kn: float, alpha: float, reflection: str) -> np.ndarray:
     :arg
         reflection: str
             "specular", or the emission law of a diffuse wall, "uniform" or "cosine"
+        re_emission: bool
+            True conserves the energy of phonons that scatter inside the crystal. This changes the value along x only. It
+            is not available for "uniform"
     """
+
+    if re_emission:
+        if reflection == "uniform":
+            raise ValueError('there is no exact result for "uniform" emission with re_emission=True')
+        ends = wall_conductivity(kn, alpha, reflection, re_emission=False)
+        return np.array([_planes(kn, alpha, reflection == "specular"), *ends[1:]])
 
     mu, weights = _quadrature()
     flight = 1/(kn*mu)  # Time between walls over tau_mean
@@ -103,6 +116,45 @@ def wall_conductivity(kn: float, alpha: float, reflection: str) -> np.ndarray:
     return np.array([solve(mu, -1), along_y, along_y])
 
 
+def _planes(kn: float, alpha: float, mirror: bool, cells: int = 200) -> float:
+
+    """
+    Conductivity along x through planes over kappa_bulk [unit-less] from the Boltzmann equation, by linear algebra
+
+    In a unit gradient, with x over the distance of the planes, the energy I(x, mu) relaxes to its mean over angles T(x).
+    By symmetry I(1 - x, -mu) = 1 - I(x, mu), so mu > 0 is enough. T is taken as linear between points that get closer
+    towards the planes.
+    """
+
+    mu, weights = _quadrature(64)
+    place = (1 - np.cos(np.pi*np.arange(cells + 1)/cells))/2
+    flown = np.diff(place)[:, None]/(kn*mu)
+    decay = np.exp(-flown)
+    mean = -np.expm1(-flown)/flown
+    # I(x, mu) at each point as a matrix that acts on T, plus "entry" times what enters at x = 0, for each mu
+    inside = np.zeros((cells + 1, len(mu), cells + 1))
+    entry = np.ones((cells + 1, len(mu)))
+    for i in range(cells):
+        inside[i + 1] = inside[i]*decay[i][:, None]
+        inside[i + 1, :, i] += mean[i] - decay[i]
+        inside[i + 1, :, i + 1] += 1 - mean[i]
+        entry[i + 1] = entry[i]*decay[i]
+    # The rest passes on I(1, mu) - 1, and what is reflected is I(0, -mu) = 1 - I(1, mu), or its mean for a diffuse plane
+    back = np.eye(len(mu)) if mirror else np.tile(2*mu*weights, (len(mu), 1))
+    pass_on = (1 - alpha)*np.eye(len(mu)) - alpha*back
+    solution = np.linalg.solve(np.eye(len(mu)) - pass_on*entry[-1],
+                               np.column_stack([pass_on @ inside[-1], -pass_on.sum(axis=1)]))
+    energy = inside + entry[:, :, None]*solution[:, :-1]
+    constant = entry*solution[:, -1]
+
+    average, average_0 = np.einsum("m,imj->ij", weights, energy), constant @ weights
+    # The solution for alpha = 1 is a constant, 1/2, which the symmetry selects
+    temperature = np.linalg.lstsq(np.vstack([np.eye(cells + 1) - (average - average[::-1])/2, np.ones(cells + 1)]),
+                                  np.append((average_0 - average_0[::-1] + 1)/2, (cells + 1)/2), rcond=None)[0]
+    flux = (energy @ temperature + constant) @ (mu*weights)
+    return float(-3/(2*kn)*np.mean(flux + flux[::-1] - 0.5))
+
+
 def dilute_palisade_conductivity(alpha_kn: float, reflection: str) -> np.ndarray:
 
     """
@@ -111,7 +163,8 @@ def dilute_palisade_conductivity(alpha_kn: float, reflection: str) -> np.ndarray
 
     Phonons then cross many rows between collisions and no pore shadows another, so collisions are a Poisson process: a
     phonon with speed fraction s in the x-z plane hits cylinders at the rate alpha*s*v_g/d, with cos(beta)/2 as the
-    density of the angle of incidence (P2 SI D).
+    density of the angle of incidence (P2 SI D). In this limit the mean free path is much longer than the distance of the
+    rows, so energy that is emitted again makes no difference.
 
     :arg
         alpha_kn: float

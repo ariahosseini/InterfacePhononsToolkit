@@ -1,4 +1,4 @@
-"""Phonons that are emitted again where they scatter in the crystal, against exact results. Values over the bulk"""
+"""Phonons that are emitted again where they scatter in the crystal, the default, against exact results. Values over the bulk"""
 
 import numpy as np
 import pytest
@@ -13,11 +13,11 @@ by_layout = pytest.mark.parametrize('layout', LAYOUTS)
 
 
 def walls(mode, kn, alpha, num=4000, emission='cosine', **options):
-    return simulate_ensemble(mode, 1, 1, 1 / kn, alpha, num, emission, rng=1, time_step=0.05, re_emission=True, **options)
+    return simulate_ensemble(mode, 1, 1, 1 / kn, alpha, num, emission, rng=1, time_step=0.05, **options)
 
 
 def pores(lattice, num=4000, **options):
-    return simulate_pores(lattice, 1, 1, num, rng=1, re_emission=True, **{'emission': 'cosine', 'time': [], **options})
+    return simulate_pores(lattice, 1, 1, num, rng=1, **{'emission': 'cosine', 'time': [], **options})
 
 
 def planes(kn, alpha, mirror, cells=200):
@@ -56,17 +56,21 @@ def planes(kn, alpha, mirror, cells=200):
 
 
 def test_the_exact_solution_has_its_own_limits():
+    """And agrees with the one in util.scattering_limits, which takes the temperature as linear in each cell"""
+    for kn, alpha in ((0.3, 0.9), (1, 0.5), (10, 0.9)):
+        for mirror, reflection in ((True, 'specular'), (False, 'cosine')):
+            assert wall_conductivity(kn, alpha, reflection)[0] == pytest.approx(planes(kn, alpha, mirror), abs=5e-5)
     assert planes(1, 0, True) == pytest.approx(1)
     assert planes(1, 1, True) == pytest.approx(0, abs=2e-5)  # Error of the cells
     assert planes(1, 1, False) == pytest.approx(0, abs=2e-5)  # Error of the cells
-    assert planes(1e3, 0.3, True) == pytest.approx(wall_conductivity(1e3, 0.3, 'specular')[0], rel=2e-3)
+    assert planes(1e3, 0.3, True) == pytest.approx(wall_conductivity(1e3, 0.3, 'specular', re_emission=False)[0], rel=2e-3)
     for mirror in (True, False):
         assert planes(1, 0.9, mirror) == pytest.approx(stack_cross_plane(1, 1, 0.9), rel=0.05)
 
 
 @pytest.mark.parametrize('mode', MODES)
 def test_without_scatterers_everything_is_bulk(mode):
-    run = simulate_ensemble(mode, v_g=5.0, tau_mean=0.5, L=1.0, alpha=0.0, num_phonons=4000, rng=2, re_emission=True)
+    run = simulate_ensemble(mode, v_g=5.0, tau_mean=0.5, L=1.0, alpha=0.0, num_phonons=4000, rng=2)
     bulk = 5.0**2 * 0.5 / 3
     assert np.all(np.abs(run.kappa - bulk) < 4 * run.kappa_se)
     assert run.kappa_cv == pytest.approx(np.full(3, bulk))  # Free paths are their own control variate
@@ -81,7 +85,7 @@ def test_closed_walls_let_no_heat_through(mode, kn):
     run = walls(mode, kn, 1.0)
     assert abs(run.kappa[0]) < 4 * run.kappa_se[0] + 1e-4
     assert run.kappa_se[0] < 0.001
-    ends = simulate_ensemble(mode, 1, 1, 1 / kn, 1.0, 4000, 'cosine', rng=1, time_step=0.5)
+    ends = simulate_ensemble(mode, 1, 1, 1 / kn, 1.0, 4000, rng=1, time_step=0.5, re_emission=False)
     assert ends.kappa[0] > 10 * ends.kappa_se[0]
 
 
@@ -92,7 +96,7 @@ def test_planes_match_the_boltzmann_equation(mode, kn, alpha):
     exact = planes(kn, alpha, mode == 'SpecWall')
     assert abs(3 * run.kappa_cv[0] - exact) < 4 * 3 * run.kappa_cv_se[0]
     assert 3 * run.kappa_cv_se[0] < 0.06 * exact
-    assert wall_conductivity(kn, alpha, 'specular' if mode == 'SpecWall' else 'cosine')[0] > 1.1 * exact
+    assert wall_conductivity(kn, alpha, 'specular' if mode == 'SpecWall' else 'cosine', re_emission=False)[0] > 1.1 * exact
 
 
 def test_nothing_changes_along_diffuse_walls():
@@ -104,7 +108,7 @@ def test_nothing_changes_along_diffuse_walls():
 
 def test_nothing_changes_for_long_mean_free_paths():
     run = walls('SpecWall', 30, 0.5, 10000)
-    assert abs(3 * run.kappa[0] - wall_conductivity(30, 0.5, 'specular')[0]) < 4 * 3 * run.kappa_se[0]
+    assert abs(3 * run.kappa[0] - wall_conductivity(30, 0.5, 'specular', re_emission=False)[0]) < 4 * 3 * run.kappa_se[0]
 
 
 def test_correlation_integrates_to_the_conductivity():
@@ -127,7 +131,7 @@ def test_short_mean_free_paths_follow_fouriers_law(specularity):
     run = pores(lattice, 1000, specularity=specularity)
     across = 3 * run.kappa_cv[:2].mean()
     assert across == pytest.approx(solid / (1 - f), abs=4 * 3 * np.hypot(*run.kappa_cv_se[:2]) / 2 + 0.02)
-    assert 3 * simulate_pores(lattice, 1, 1, 1000, specularity, emission='cosine', rng=1, time=[]).kappa_cv[0] > 0.9
+    assert 3 * simulate_pores(lattice, 1, 1, 1000, specularity, rng=1, time=[], re_emission=False).kappa_cv[0] > 0.9
 
 
 @by_layout
@@ -136,7 +140,7 @@ def test_pores_keep_detailed_balance_and_nothing_changes_along_them(layout):
     run = pores(lattice, 10000)
     assert np.all(np.abs(run.v_squared - 1 / 3) < 4 * run.v_squared_se)
     assert abs(run.collisions - lattice.surface_to_volume / 4) < 4 * run.collisions_se
-    ends = simulate_pores(lattice, 1, 1, 10000, emission='cosine', rng=2, time=[])
+    ends = simulate_pores(lattice, 1, 1, 10000, rng=2, time=[], re_emission=False)
     assert abs(run.kappa_cv[2] - ends.kappa_cv[2]) < 4 * np.hypot(run.kappa_cv_se[2], ends.kappa_cv_se[2])
     assert run.kappa_cv[0] < ends.kappa_cv[0] + 2 * ends.kappa_cv_se[0]
     if layout == 'aligned':
@@ -149,19 +153,19 @@ def test_specular_pores_leave_the_motion_along_them_alone():
 
 def test_units_seeds_and_chunks():
     lattice = PoreLattice(8, 3, 1.2)
-    run = simulate_pores(lattice, 5.0, 2.0, 300, rng=3, time=[0, 0.5, 1.0], re_emission=True)
-    same = simulate_pores(PoreLattice(0.8, 0.3, 0.12), 1, 1, 300, rng=3, time=[0, 0.25, 0.5], re_emission=True)
+    run = simulate_pores(lattice, 5.0, 2.0, 300, rng=3, time=[0, 0.5, 1.0])
+    same = simulate_pores(PoreLattice(0.8, 0.3, 0.12), 1, 1, 300, rng=3, time=[0, 0.25, 0.5])
     assert run.kappa == pytest.approx(50 * same.kappa)
     assert run.kappa_half == pytest.approx(50 * same.kappa_half)
     assert run.kappa_time == pytest.approx(50 * same.kappa_time)
     assert run.acf == pytest.approx(25 * same.acf)
     assert run.window == pytest.approx(2 * same.window)
-    assert simulate_pores(lattice, 5.0, 2.0, 301, rng=3, time=[], re_emission=True, chunk=100).kappa.shape == (3,)
+    assert simulate_pores(lattice, 5.0, 2.0, 301, rng=3, time=[], chunk=100).kappa.shape == (3,)
     assert walls('SpecCyli', 2, 0.8, 301, chunk=100, window=5.0).window == 5
 
 
 def test_standard_errors_match_the_scatter_between_seeds():
-    runs = [simulate_pores(PoreLattice(1, 0.4, 0.15), 1, 1, 100, rng=seed, time=[0, 0.5], re_emission=True)
+    runs = [simulate_pores(PoreLattice(1, 0.4, 0.15), 1, 1, 100, rng=seed, time=[0, 0.5])
             for seed in range(60)]
     for name in ('kappa', 'kappa_cv', 'kappa_half', 'acf', 'v_squared', 'collisions'):
         scatter = np.std([getattr(run, name) for run in runs], axis=0, ddof=1)
@@ -177,7 +181,7 @@ def test_grid_records_straight_flights():
     assert grid.position[0] == pytest.approx(np.arange(0.5, 1.51, 0.25)[:, None] * velocity)
 
 
-@pytest.mark.parametrize('wrong', [dict(thermalization=0.5), dict(time=[0, 1, 3]), dict(window=0.0)])
+@pytest.mark.parametrize('wrong', [dict(thermalization=1.5), dict(time=[0, 1, 3]), dict(window=0.0)])
 def test_wrong_options_are_refused(wrong):
     with pytest.raises(ValueError):
         pores(PoreLattice(1, 0.4, 0.15), 10, **wrong)

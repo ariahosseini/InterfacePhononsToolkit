@@ -1,16 +1,26 @@
-"""Pore-resolved ray tracing against exact results: billiard geometry, detailed balance and the first collision"""
+"""
+Pore-resolved ray tracing against exact results: billiard geometry, detailed balance and the first collision
+
+Here paths end where a phonon scatters inside the crystal (re_emission=False). The default is in test_endless_paths.py and
+test_temperature_field.py.
+"""
 
 import numpy as np
 import pytest
 
 from util import phonon_spectrum as ps
 from util import pore_ray_tracing as prt
-from util.pore_ray_tracing import PoreLattice, simulate_pores
+from util.pore_ray_tracing import PoreLattice
+from util.ray_tracing import PUBLISHED
 
 V_G, TAU = 5.0, 2.0  # Mean free path 10
 BULK = V_G**2*TAU/3
 LATTICES = [PoreLattice(8.0, 3.0, 1.2, layout) for layout in prt.LAYOUTS]
 by_layout = pytest.mark.parametrize('lattice', LATTICES, ids=prt.LAYOUTS)
+
+
+def simulate_pores(*arguments, **options):
+    return prt.simulate_pores(*arguments, **{'re_emission': False, **options})
 
 
 def fly(lattice, place, direction, life, specularity=1.0, thermalization=0.0):
@@ -69,7 +79,7 @@ def test_detailed_balance(lattice, specularity, emission):
 
 
 def test_uniform_emission_does_not_keep_the_gas_isotropic():
-    run = simulate_pores(LATTICES[0], V_G, TAU, 20000, rng=2)
+    run = simulate_pores(LATTICES[0], V_G, TAU, 20000, emission='uniform', rng=2)
     assert run.v_squared[0] < 1/3 - 5*run.v_squared_se[0]
     assert run.v_squared[2] > 1/3 + 5*run.v_squared_se[2]
 
@@ -170,14 +180,30 @@ def test_lattice_of_the_2024_paper():
 
 def test_table_feeds_the_sum_over_a_spectrum():
     lattice = PoreLattice(8e-9, 3e-9, 1.2e-9)
-    table = prt.pore_suppression_table(lattice, [0.3, 1.0, 3.0], 3000, rng=8)
+    table = prt.pore_suppression_table(lattice, [0.3, 1.0, 3.0], 3000, rng=8, re_emission=False)
     spectrum = ps.PhononSpectrum([1e6], [5e3], [8e-9/5e3])  # One mode with Kn = 1
     kappa, error = ps.multigray_conductivity(spectrum, table, lattice.spacing)
     direct = simulate_pores(lattice, 5e3, 8e-9/5e3, 20000, rng=9, time=[])
     assert abs(kappa - 1e6*direct.kappa_cv[0]) < 4*np.hypot(error, 1e6*direct.kappa_cv_se[0])
     acf, _ = ps.multigray_acf(spectrum, table, lattice.spacing, [0, 1e-12])
     assert acf == pytest.approx(1e6*5e3**2*np.array([table.acf[1, 0], np.interp(1/1.6, table.lag[1], table.acf[1])])/3)
-    assert prt.pore_suppression_table(lattice, [1.0], 10, correlation=False).lag.shape == (1, 0)
+    assert prt.pore_suppression_table(lattice, [1.0], 10, correlation=False, re_emission=False).lag.shape == (1, 0)
+
+
+def test_defaults_and_the_published_model():
+    def run(**options):
+        return prt.simulate_pores(LATTICES[0], V_G, TAU, 200, rng=1, time=[], **options).kappa
+
+    assert np.array_equal(run(), run(emission='cosine', re_emission=True))
+    assert np.array_equal(run(**PUBLISHED), run(emission='uniform', re_emission=False))
+    assert not np.any(run() == run(**PUBLISHED))
+
+
+def test_published_settings_give_the_published_suppression():
+    """The fit of P3 for the aligned pores of its Fig. 7, which describes its Monte Carlo points up to Kn of about 5"""
+    table = prt.pore_suppression_table(PoreLattice(54.3, 13.03, 5.43), [0.1, 1.0], 20000, rng=1, correlation=False,
+                                       **PUBLISHED)
+    assert table.suppression == pytest.approx(ps.matthiessen_suppression(table.kn, 0.92, 0.17, 0.19), rel=0.08)
 
 
 @pytest.mark.parametrize('arguments', [

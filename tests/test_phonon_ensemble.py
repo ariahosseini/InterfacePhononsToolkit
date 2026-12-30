@@ -1,4 +1,7 @@
-"""Monte Carlo against analytic limits. Units with v_g = tau_mean = 1, values over their bulk value"""
+"""
+Monte Carlo against analytic limits, for paths that end where a phonon scatters inside the crystal (re_emission=False). The
+default is in test_endless_paths.py and test_temperature_field.py. Units with v_g = tau_mean = 1, values over their bulk value
+"""
 
 import numpy as np
 import pytest
@@ -10,15 +13,16 @@ from util.scattering_limits import dilute_palisade_conductivity, specular_wall_a
 LAWS = ["uniform", "cosine"]
 
 
-def conductivity(mode, kn, alpha, emission="uniform", num_phonons=40000, seed=1):
+def conductivity(mode, kn, alpha, emission="cosine", num_phonons=40000, seed=1):
     """kappa over kappa_bulk and its standard error. It has no time-step error, so the time bins can be coarse"""
-    r = simulate_ensemble(mode, 1, 1, 1/kn, alpha, num_phonons, emission, seed, time_step=0.5, chunk=20000)
+    r = simulate_ensemble(mode, 1, 1, 1/kn, alpha, num_phonons, emission, seed, time_step=0.5, chunk=20000,
+                          re_emission=False)
     return 3*r.kappa, 3*r.kappa_se, 3*r.v_squared, 3*r.v_squared_se
 
 
 @pytest.mark.parametrize("mode", MODES)
 def test_without_scatterers_everything_is_bulk(mode):
-    r = simulate_ensemble(mode, v_g=5.0, tau_mean=0.5, L=1.0, alpha=0.0, num_phonons=10000, rng=2)
+    r = simulate_ensemble(mode, v_g=5.0, tau_mean=0.5, L=1.0, alpha=0.0, num_phonons=10000, rng=2, re_emission=False)
     bulk = 5.0**2*0.5/3
     assert np.all(np.abs(r.kappa - bulk) < 4*r.kappa_se)
     assert np.all(r.kappa_se < 0.04*bulk)
@@ -37,12 +41,12 @@ def test_walls_match_the_exact_conductivity(kn, alpha, reflection):
         kappa, error, *_ = conductivity("SpecWall", kn, alpha)
     else:
         kappa, error, *_ = conductivity("DiffWall", kn, alpha, reflection)
-    assert np.all(np.abs(kappa - wall_conductivity(kn, alpha, reflection)) < 4*error)
+    assert np.all(np.abs(kappa - wall_conductivity(kn, alpha, reflection, re_emission=False)) < 4*error)
 
 
 def test_specular_wall_matches_the_exact_correlation():
     """Including the ringing of P2 Fig. 5(c)"""
-    r = simulate_ensemble("SpecWall", 1, 1, 1/2.5, 1.0, 20000, rng=3)
+    r = simulate_ensemble("SpecWall", 1, 1, 1/2.5, 1.0, 20000, rng=3, re_emission=False)
     exact = specular_wall_acf(r.time, 2.5, 1.0)
     assert np.all(np.abs(3*r.acf - exact) < 5*3*r.acf_se + 1e-3)
     assert 3*r.acf.min() == pytest.approx(exact.min(), abs=0.02)
@@ -52,7 +56,7 @@ def test_specular_wall_matches_the_exact_correlation():
 def test_palisades_match_the_dilute_limit(reflection):
     """Rows of thin, far apart pores act as independent cylinders. The model approaches that linearly in alpha"""
     alpha, alpha_kn = 0.02, 1.0
-    mode, law = ("SpecCyli", "uniform") if reflection == "specular" else ("DiffCyli", reflection)
+    mode, law = ("SpecCyli", "cosine") if reflection == "specular" else ("DiffCyli", reflection)
     kappa, error, *_ = conductivity(mode, alpha_kn/alpha, alpha, law, num_phonons=60000)
     exact = dilute_palisade_conductivity(alpha_kn, reflection)
     assert np.all(np.abs(kappa - exact) < 4*error + 1.5*alpha*exact)
@@ -80,7 +84,7 @@ def test_mean_distance_to_the_first_reflection():
     index = np.arange(len(flying))
     while index.size:
         rows[index] += 1
-        index = index[scatter(flying[index], "SpecCyli", alpha, "uniform", rng)[:, 0] == 1]
+        index = index[scatter(flying[index], "SpecCyli", alpha, "cosine", rng)[:, 0] == 1]
     assert rows.mean() - 0.5 == pytest.approx(1/alpha - 0.5, abs=0.04)
 
 
@@ -110,13 +114,13 @@ def test_agrees_with_the_time_stepping_code(mode, emission):
 
 def test_limits_agree_with_each_other():
     for reflection in ("specular", "uniform", "cosine"):
-        assert wall_conductivity(2.5, 0.0, reflection) == pytest.approx(1)
+        assert wall_conductivity(2.5, 0.0, reflection, re_emission=False) == pytest.approx(1)
         assert dilute_palisade_conductivity(0.0, reflection) == pytest.approx(1)
     # The integral of the correlation, and the long-lifetime limit 3/4 (1/alpha - 1)/Kn
     time = np.linspace(0, 20, 4001)
     integral = np.sum(specular_wall_acf(time, 2.5, 0.7)[1:] + specular_wall_acf(time, 2.5, 0.7)[:-1])*0.0025
-    assert integral == pytest.approx(wall_conductivity(2.5, 0.7, "specular")[0], abs=1e-4)
-    assert wall_conductivity(1e4, 0.5, "specular")[0]*1e4 == pytest.approx(0.75, rel=0.01)
+    assert integral == pytest.approx(wall_conductivity(2.5, 0.7, "specular", re_emission=False)[0], abs=1e-4)
+    assert wall_conductivity(1e4, 0.5, "specular", re_emission=False)[0]*1e4 == pytest.approx(0.75, rel=0.01)
 
 
 @pytest.mark.parametrize("wrong", [dict(mode="Wall"), dict(alpha=1.2), dict(emission="lambert")])
@@ -124,3 +128,28 @@ def test_wrong_arguments_are_refused(wrong):
     arguments = dict(mode="DiffWall", v_g=1, tau_mean=1, L=1, alpha=0.5, num_phonons=10) | wrong
     with pytest.raises(ValueError):
         simulate_ensemble(**arguments)
+
+
+@pytest.mark.parametrize("mode", ["DiffWall", "DiffCyli"])
+def test_defaults_and_the_published_model(mode):
+    def run(**options):
+        return simulate_ensemble(mode, 1, 1, 0.5, 0.8, 200, rng=7, time_step=0.05, **options).kappa
+
+    assert np.array_equal(run(), run(emission="cosine", re_emission=True))
+    assert np.array_equal(run(**rt.PUBLISHED), run(emission="uniform", re_emission=False))
+    assert not np.any(run() == run(**rt.PUBLISHED))
+    direction = rt.random_half_space_direction([1, 0, 0], rng=1)
+    assert np.array_equal(direction, rt.random_half_space_direction([1, 0, 0], "cosine", 1))
+    time_steps = [rt.average_phonons(2, 5, 12.5, 101, 1.0, 1.0, 1.0, 0.9, mode, rng=1, **law)[2]
+                  for law in ({}, {"emission": "cosine"}, {"emission": "uniform"})]
+    assert np.array_equal(time_steps[0], time_steps[1]) and not np.array_equal(time_steps[0], time_steps[2])
+
+
+@pytest.mark.parametrize("mode, kappa, depth", [
+    ("SpecWall", 0.0322, -0.392), ("DiffWall", 0.0349, -0.157),
+    ("SpecCyli", 0.0646, -0.133), ("DiffCyli", 0.0635, -0.107)])
+def test_published_settings_give_the_published_results(mode, kappa, depth):
+    """Values at Kn = 2.5 and alpha = 1 that README.md had for the model of P2, with errors of about 1 and 3 %"""
+    run = simulate_ensemble(mode, 1, 1, 1/2.5, 1.0, 10000, rng=8, **rt.PUBLISHED)
+    assert 3*run.kappa[0] == pytest.approx(kappa, rel=0.08)
+    assert 3*run.acf.min() == pytest.approx(depth, rel=0.12)

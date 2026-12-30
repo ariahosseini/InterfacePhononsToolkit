@@ -1,11 +1,14 @@
 """
 Sweep the four mean-field scattering models over alpha and Kn, as in Figs. 5 to 7 of P2
 
-P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2. The diffuse models are run with both
-emission laws. Everything is in units where the group velocity and the mean lifetime are 1.
+P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2. Everything is in units where the group
+velocity and the mean lifetime are 1. The diffuse models are run with both emission laws.
 
-    python SWEEP.py sweep.npz                     # 20,000 phonons per point as in P2, about 30 minutes on 4 cores
+    python SWEEP.py sweep.npz --published         # The model of P2: paths end where a phonon scatters inside the crystal
+    python SWEEP.py sweep.npz                     # That energy is emitted again, the default of the toolkit
     python SWEEP.py sweep.npz --phonons 1000      # quick look
+
+With 20,000 phonons per point as in P2 this takes about 40 minutes on 4 cores with --published, and about 70 minutes without.
 
 The file holds one array per quantity with the axes (model, alpha, Kn, ...). It is simulation output: do not commit it.
 """
@@ -19,8 +22,8 @@ import numpy as np
 from util.hcacf_analysis import find_dip, fit_dip_power_law, scattering_strength
 from util.phonon_ensemble import simulate_ensemble
 
-MODELS = [("SpecCyli", "uniform"), ("DiffCyli", "uniform"), ("DiffCyli", "cosine"),
-          ("SpecWall", "uniform"), ("DiffWall", "uniform"), ("DiffWall", "cosine")]
+MODELS = [("SpecCyli", "cosine"), ("DiffCyli", "uniform"), ("DiffCyli", "cosine"),
+          ("SpecWall", "cosine"), ("DiffWall", "uniform"), ("DiffWall", "cosine")]
 LABELS = ["specular palisade", "diffuse palisade, uniform", "diffuse palisade, cosine",
           "specular wall", "diffuse wall, uniform", "diffuse wall, cosine"]
 ALPHAS = np.linspace(0, 1, 21)
@@ -30,9 +33,11 @@ MAX_FREQUENCY = 2.5  # Range of P2 Fig. 5(i-l), in units of 1/tau_mean
 
 
 def run(job):
-    """One point of the sweep: values over their bulk value, "job" is (mode, emission, alpha, kn, phonons, seed)"""
-    mode, emission, alpha, kn, phonons, seed = job
-    result = simulate_ensemble(mode, 1.0, 1.0, 1/kn, alpha, phonons, emission, np.random.default_rng(seed))
+    """One point of the sweep: values over their bulk value, "job" is (mode, emission, alpha, kn, phonons, re_emission,
+    seed)"""
+    mode, emission, alpha, kn, phonons, re_emission, seed = job
+    result = simulate_ensemble(mode, 1.0, 1.0, 1/kn, alpha, phonons, emission, np.random.default_rng(seed),
+                               re_emission=re_emission)
     shown = result.frequency <= MAX_FREQUENCY
     return dict(time=result.time, acf=3*result.acf, acf_se=3*result.acf_se, kappa_time=3*result.kappa_time,
                 kappa=3*result.kappa, kappa_se=3*result.kappa_se, v_squared=3*result.v_squared,
@@ -73,12 +78,13 @@ def main():
     parser.add_argument("output", help="npz file; an existing one is summarized, not computed again")
     parser.add_argument("--phonons", type=int, default=20000, help="phonons per point")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--published", action="store_true", help="end the paths where a phonon scatters in the crystal")
     args = parser.parse_args()
 
     if not os.path.exists(args.output):
         grid = [(mode, emission, alpha, kn) for mode, emission in MODELS for alpha in ALPHAS for kn in KNS]
         seeds = np.random.SeedSequence(args.seed).spawn(len(grid))
-        jobs = [(*point, args.phonons, seed) for point, seed in zip(grid, seeds)]
+        jobs = [(*point, args.phonons, not args.published, seed) for point, seed in zip(grid, seeds)]
         with ProcessPoolExecutor() as pool:
             results = list(pool.map(run, jobs, chunksize=4))
         shape = (len(MODELS), len(ALPHAS), len(KNS))

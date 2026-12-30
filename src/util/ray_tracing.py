@@ -6,6 +6,9 @@ Units: every function works in any consistent set of units. With time in ps and 
 are in nm/ps (= km/s), auto-correlations of the flux are in velocity^2 * time and their integrals in
 velocity^2 * time^2. Angles are in radians.
 
+This is the model of P2, stepped along a time grid, one phonon at a time: the path ends where the phonon scatters inside the
+crystal. phonon_ensemble.py is faster, has no time-step error, and conserves the energy at that point.
+
 References: P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2.
 
 Random numbers: every sampling function takes "rng", which is one of
@@ -20,6 +23,10 @@ from scipy import integrate
 from .autocorrelation_func import acf, acf_fft
 
 EMISSION_LAWS = ("uniform", "cosine")  # How a diffuse surface re-emits, see random_half_space_direction
+
+# The ray tracing model of P2 and P3 (Greaney et al., Nanomaterials 14, 795 (2024)). Pass it to simulate_ensemble,
+# simulate_pores, suppression_table or pore_suppression_table as **PUBLISHED
+PUBLISHED = {"emission": "uniform", "re_emission": False}
 
 
 def time_index(time: float, max_time: float, time_steps: int) -> int:
@@ -57,13 +64,13 @@ def random_direction(rng=None):
     return theta, phi
 
 
-def random_half_space_direction(normal, emission: str = "uniform", rng=None) -> np.ndarray:
+def random_half_space_direction(normal, emission: str = "cosine", rng=None) -> np.ndarray:
 
     """
     Direction in which a diffuse surface re-emits a phonon: a random unit vector n with n.normal >= 0
 
     P2 section 3.2.2 and SI D say "a new random direction is then selected for the phonon in the half-space defined by
-    this normal vector" and do not name the distribution over the half-space, so it is an argument.
+    this normal vector" and do not name the distribution over the half-space. The published curves match "uniform".
 
     :arg
         normal: array_like
@@ -72,7 +79,8 @@ def random_half_space_direction(normal, emission: str = "uniform", rng=None) -> 
             "uniform" : uniform over the solid angle, the density of cos(angle to the normal) is 1. The mean of
                         cos(angle) is 1/2. It does not keep an isotropic phonon gas isotropic.
             "cosine"  : Lambert's law, the density of cos(angle to the normal) is 2 cos(angle). The mean of
-                        cos(angle) is 2/3. It balances the flux of an isotropic gas on the surface (detailed balance).
+                        cos(angle) is 2/3. It balances the flux of an isotropic gas on the surface (detailed balance),
+                        as equilibrium requires. This is the default
         rng: None, int or np.random.Generator
             Source of random numbers, see the module docstring
     :returns
@@ -267,7 +275,7 @@ def get_random_phonon_spec_wall_fft(tau_max: float, time_intervals: int,
 
 def get_random_phonon_diff_wall(tau_max: float, time_intervals: int,
                                     v_g: float, tau_mean: float, L: float, P_reflection: float, rng=None,
-                                    emission: str = "uniform"):
+                                    emission: str = "cosine"):
 
     """
     compute auto-correlation for phonons between walls with diffusive scatting (P2 section 3.2.2)
@@ -445,7 +453,7 @@ def get_random_phonon_spec_cyli(tau_max: float, time_intervals: int,
 
 def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
                                     v_g: float, tau_mean: float, L: float, alpha: float, rng=None,
-                                    emission: str = "uniform"):
+                                    emission: str = "cosine"):
 
     """
     compute auto-correlation for phonons between cylindrical pores with diffusive scattering
@@ -546,7 +554,7 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
 
 def average_phonons(num_blocks: int, samples_per_block: int, tau_max: float,
                     time_intervals: int, v_g: float, tau_mean: float, L: float, alpha: float, mode: str, rng=None,
-                    emission: str = "uniform"):
+                    emission: str = "cosine"):
 
     """
     Average over num_blocks of samples_per_block
