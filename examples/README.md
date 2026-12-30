@@ -132,3 +132,9 @@ Datafiles/silicon-300K.csv.gz comes from the example Si-PBEsol of phono3py 4.16 
 ## Ex12-Re-emission
 
 Run `python COMPARE.py` to compare the published ray tracing model with the default of the toolkit. It runs the published model, each change alone (the cosine law, energy that is emitted again, and for rows of cylinders the second collision), and all of them, for the four models of the 2022 paper, the resolved pores of the 2024 paper (Fig. 7) and silicon with its phonon spectrum between those pores. The tables have the conductivity across the pores and the dip of the autocorrelation. It takes about 4 minutes on 4 cores; `--phonons 1000` gives a quick look.
+
+## Ex13-Normal-Collisions
+
+Run `python NORMAL.py` to see how much more heat passes if normal collisions conserve momentum: silicon at 100 and 300 K and a gray gas between the resolved pores of the 2024 paper (Fig. 7), with the dip of the autocorrelation. It takes about a minute on 4 cores; `--phonons 1000` gives a quick look.
+
+Datafiles/silicon-100K-normal.csv.gz and silicon-300K-normal.csv.gz come from the example Si-PBEsol of phono3py 4.16, as in Ex11: `phono3py-load --mesh 31 31 31 --br --nu --isotope --ts 100 300`, then the columns of `load_phono3py_normal`, for modes with a lifetime. The primitive cell has the vectors (0, 1, 1), (1, 0, 1) and (1, 1, 0) times 2.71678 angstrom.

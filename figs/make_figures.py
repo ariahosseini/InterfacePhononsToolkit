@@ -37,6 +37,13 @@ from util.confined_conductivity import (
 from util.dynam import acoustic_phonon, brillouin_zone_modes, dynamical_matrix, phonon_bands, wavepacket
 from util.hcacf_analysis import scattering_strength
 from util.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
+from util.normal_scattering import (
+    NormalSpectrum,
+    callaway_conductivity,
+    drift_conductivity,
+    pore_drift_acf,
+    pore_drift_table,
+)
 from util.palisade import meet_row, mirror
 from util.phonon_ensemble import _emit, scatter, simulate_ensemble
 from util.phonon_spectrum import (
@@ -51,6 +58,7 @@ from util.scattering_limits import specular_wall_acf, wall_conductivity
 
 HERE = Path(__file__).parent
 SILICON = HERE.parent / "examples" / "Ex11-Confined-Conductivity" / "Datafiles" / "silicon-300K.csv.gz"
+SILICON_NORMAL = HERE.parent / "examples" / "Ex13-Normal-Collisions" / "Datafiles"
 DATA = HERE.parent / "examples" / "Ex1-Phonon-Wavepacket" / "Datafiles"
 
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
@@ -540,6 +548,63 @@ def re_emission():
     return fig
 
 
+def drift_table_of_pores(layout):
+    return pore_drift_table(PoreLattice(54.3, 13.03, 5.43, layout), None, 40000, rng=1)
+
+
+def drift_correlation(normal):
+    lattice = PoreLattice(1, 13.03/54.3, 0.1)  # Kn = 1
+    return pore_drift_acf(NormalSpectrum([3.0], [1.0], [1.0], [normal], [1.0]), lattice, np.linspace(0, 4, 201), 10000, rng=2)
+
+
+def normal_collisions():
+
+    """
+    Normal collisions that conserve momentum, between the diffuse pores of P3 Fig. 7: a gray gas, its HCACF, and silicon
+    """
+
+    fig, (ax_k, ax_t, ax_si) = plt.subplots(1, 3, figsize=(10.5, 3.9))
+    layouts, shares = ("aligned", "staggered"), ((0.0, INK), (0.5, BLUE), (0.8, ORANGE))
+    with ProcessPoolExecutor() as pool:
+        tables, runs = pool.map(drift_table_of_pores, layouts), pool.map(drift_correlation, (0.5, 0.8))
+        tables, runs = dict(zip(layouts, tables)), list(runs)
+
+    kns = np.logspace(-1.5, 1.5, 25)
+    for layout, style in zip(layouts, ("-", "--")):
+        for normal, color in shares:
+            kappa = [drift_conductivity(NormalSpectrum([3/kn], [1.0], [kn], [normal], [1.0]), tables[layout], 1.0).kappa
+                     for kn in kns]
+            ax_k.plot(kns, kappa, style, color=color, linewidth=1.5,
+                      label=f"{100*normal:.0f} % normal" if layout == "aligned" else None)
+    ax_k.plot([], [], "--", color=MUTED, label="staggered pores")
+    ax_k.set(title="(a) One mean free path", xlabel="Kn, all collisions", ylabel=r"$\kappa_x$ over the bulk without drift",
+             xscale="log", yscale="log")
+    ax_k.legend()
+
+    curves = [(runs[0].without, runs[0].without_se), *((run.acf, run.acf_se) for run in runs)]
+    for (normal, color), (acf, error) in zip(shares, curves):
+        ax_t.plot(runs[0].time, acf, color=color, linewidth=1.5, label=f"{100*normal:.0f} % normal")
+        ax_t.fill_between(runs[0].time, acf - error, acf + error, color=color, alpha=0.2, linewidth=0)
+    ax_t.axhline(0, color=MUTED, linewidth=0.8)
+    ax_t.set(title="(b) HCACF, aligned pores, Kn = 1", xlabel=r"Correlation time $\tau/\bar\theta$",
+             ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$")
+    ax_t.legend()
+
+    spacings = np.logspace(1.5, 4.5, 25)
+    for temperature, color in ((100, BLUE), (300, ORANGE)):
+        file = SILICON_NORMAL / f"silicon-{temperature}K-normal.csv.gz"
+        spectrum = NormalSpectrum(*np.loadtxt(file, delimiter=",", unpack=True))
+        for layout, style in zip(layouts, ("-", "--")):
+            gain = [100*drift_conductivity(spectrum, tables[layout], 1e-9*spacing).gain for spacing in spacings]
+            ax_si.plot(spacings, gain, style, color=color, linewidth=1.5, label=f"{temperature} K, {layout}")
+        ax_si.axhline(100*(callaway_conductivity(spectrum)/spectrum.kappa.sum() - 1), color=color, linestyle=":",
+                      linewidth=1.2, label=f"{temperature} K, bulk")
+    ax_si.set(title="(c) Silicon, all phonons", xlabel="Spacing $d$ of the pores (nm)", xscale="log",
+              ylabel=r"Gain of $\kappa_x$ (%)", ylim=(0, None))
+    ax_si.legend(fontsize=8)
+    return fig
+
+
 def confined():
 
     """
@@ -773,6 +838,7 @@ def mismatch_full_band():
 
 FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, palisade=palisade, hcacf=hcacf,
                conductivity=conductivity, super_suppression=super_suppression, pores=pores, re_emission=re_emission,
+               normal_collisions=normal_collisions,
                confined=confined, silicon_packet=silicon_packet, band_crossing=band_crossing, mismatch=mismatch,
                mismatch_full_band=mismatch_full_band)
 
