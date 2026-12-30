@@ -175,6 +175,10 @@ Datafiles:
 - p3-fig7a.csv has the curves of Fig. 7(a) of the 2024 paper, read off the figure to about 0.02: `md` is molecular dynamics and `mc` the ray tracing. Places where curves cover each other are empty. `python figs/make_figures.py paper` draws the comparison.
 - silicon-kappa-m313131.hdf5 in src/util/data, which `load_silicon` reads, comes from the example Si-PBEsol of phono3py 4.16 (in its source package on PyPI, BSD license), with `phono3py-load --mesh 31 31 31 --br --isotope --ts "100 200 300 400 500 600"` and TRIM.py. It has the lifetimes with natural isotopes in the relaxation time approximation and gives 123.9 W/(m K) at 300 K. The measured value is about 148 W/(m K).
 
+## Ex16-Rough-Pores
+
+Run `python ROUGHNESS.py` to see how the roughness of the pores changes the heat between them, in silicon at 300 K. Long waves see a smooth pore and short ones a rough one (Ziman's formula, `util.rough_surface`). The tables have the share of mirror reflections, the conductivity and the share of the heat below 4 THz for five values of the roughness, a mirror and diffuse pores, at three sizes of the pores of the 2024 paper (Fig. 7), and the dip of the autocorrelation. It takes about 3 minutes on 4 cores; `--phonons 2000` gives a quick look.
+
 ## Ex17-Pore-Stack
 
 Run `./run.sh` to follow packets between rows of pores in silicon, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), about 6 GB of memory and about an hour on 4 cores. The rows are `small` (pores 1.9 nm wide, 3.8 nm apart) and `narrow` (2.7 nm wide) of Example 14, whose scripts relax them, compute their force constants and the table of their S matrix.

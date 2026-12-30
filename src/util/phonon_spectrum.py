@@ -40,11 +40,14 @@ from scipy.optimize import curve_fit
 
 from .endless_paths import Gas, flux_correlation
 from .phonon_ensemble import _trace_endless, check_scatterers, field_moments, field_shape, simulate_ensemble
+from .rough_surface import check_k_eta, mean_specularity
 from .temperature_field import carried, conductivity, displacement_only, solve
 
 BOLTZMANN = 1.380649e-23  # [J/K]
 ELECTRONVOLT = 1.602176634e-19  # [J]
 SILICON = Path(__file__).parent/"data"/"silicon-kappa-m313131.hdf5"  # See load_silicon
+SILICON_CELL = 2.71678*np.array([[0, 1, 1], [1, 0, 1], [1, 1, 0]])  # Vectors of its primitive cell in rows [angstrom]
+K_ETA = (0, 0.1, 0.2, 0.3, 0.4, 0.55, 0.75, 1, 1.5, 2.5, 5, np.inf)  # Of a RoughnessTable [unit-less]
 
 
 @dataclass
@@ -58,12 +61,15 @@ class PhononSpectrum:
     speed: magnitude of the group velocity [m/s]
     lifetime: mean lifetime [s]. Zero for modes that carry no heat
     frequency: not angular [THz], or None if it is not known. Only "distribution" needs it
+    wave_number: length of the wave vector in the first Brillouin zone, 2 pi over the wavelength [rad/m], or None if it is
+        not known. Only rough surfaces need it
     """
 
     heat_capacity: np.ndarray
     speed: np.ndarray
     lifetime: np.ndarray
     frequency: np.ndarray | None = field(default=None, kw_only=True)
+    wave_number: np.ndarray | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         arrays = [np.asarray(values, dtype=float).ravel() for values in (self.heat_capacity, self.speed, self.lifetime)]
@@ -76,6 +82,10 @@ class PhononSpectrum:
             self.frequency = np.asarray(self.frequency, dtype=float).ravel()
             if len(self.frequency) != len(self.speed) or not np.all(np.isfinite(self.frequency)):
                 raise ValueError("frequency must be finite and have one entry per mode")
+        if self.wave_number is not None:
+            self.wave_number = np.asarray(self.wave_number, dtype=float).ravel()
+            if len(self.wave_number) != len(self.speed) or not np.all(np.isfinite(self.wave_number) & (self.wave_number >= 0)):
+                raise ValueError("wave_number must be finite, not negative, and have one entry per mode")
 
     @property
     def mean_free_path(self) -> np.ndarray:
@@ -110,7 +120,25 @@ class PhononSpectrum:
         return PhononSpectrum([3*kappa/(speed*mean_free_path)], [speed], [mean_free_path/speed])
 
 
-def load_phono3py(path, temperature: float, classical: bool = False, isotopes: bool = True) -> PhononSpectrum:
+def wave_vectors(reduced, cell) -> np.ndarray:
+
+    """
+    The shortest of the equivalent wave vectors, the one in the first Brillouin zone [rad/m], shape (n, 3)
+
+    :arg
+        reduced: array_like
+            Wave vectors in units of the reciprocal lattice, "qpoint" of phono3py [unit-less], shape (n, 3)
+        cell: array_like
+            Vectors of the primitive cell in its rows, as "primitive_cell" in phono3py.yaml [angstrom], shape (3, 3)
+    """
+
+    reciprocal = 2e10*np.pi*np.linalg.inv(np.asarray(cell, dtype=float)).T  # Rows [rad/m]
+    shifts = np.stack(np.meshgrid(*[range(-2, 3)]*3, indexing="ij"), axis=-1).reshape(-1, 3)
+    images = (np.asarray(reduced)[:, None] + shifts) @ reciprocal
+    return images[np.arange(len(images)), np.argmin(np.sum(images**2, axis=-1), axis=1)]
+
+
+def load_phono3py(path, temperature: float, classical: bool = False, isotopes: bool = True, cell=None) -> PhononSpectrum:
 
     """
     Read the spectrum from the kappa-m*.hdf5 file that phono3py writes. phono3py itself is not needed
@@ -130,6 +158,9 @@ def load_phono3py(path, temperature: float, classical: bool = False, isotopes: b
             remain those in the file
         isotopes: bool
             False leaves out the scattering by isotopes, as in molecular dynamics with one mass for each element
+        cell: array_like
+            Vectors of the primitive cell in its rows, as "primitive_cell" in phono3py.yaml [angstrom], shape (3, 3). The
+            hdf5 file does not have them. They give the wave numbers, which only rough surfaces need
     :returns
         spectrum: PhononSpectrum
     """
@@ -148,17 +179,25 @@ def load_phono3py(path, temperature: float, classical: bool = False, isotopes: b
         velocity = file["group_velocity"][:]  # [THz angstrom] = [100 m/s], shape (q, band, 3)
         frequency = file["frequency"][:]  # [THz], shape (q, band)
         weight = file["weight"][:]
+        reduced = file["qpoint"][:] if cell is not None else None
         # The factor is (THz angstrom)^2 eV / (2 pi THz) / volume in SI units, which gives the volume of the unit cell
         volume = (1e12*1e-10)**2*ELECTRONVOLT/(2*np.pi*1e12)/file["kappa_unit_conversion"][()]  # [m^3]
 
     if gamma.shape != capacity.shape:
         raise ValueError(f"gamma has the shape {gamma.shape}, expected {capacity.shape} (grid points, bands)")
+    wave_number = None
+    if cell is not None:
+        size = abs(np.linalg.det(cell))*1e-30
+        if abs(size/volume - 1) > 0.01:
+            raise ValueError(f"the cell has {1e30*size:.4g} cubic angstrom, that of {path} {1e30*volume:.4g}")
+        wave_number = np.repeat(np.linalg.norm(wave_vectors(reduced, cell), axis=1), gamma.shape[1])
 
     if classical:
         capacity = np.full_like(capacity, BOLTZMANN/ELECTRONVOLT)
     capacity = capacity*ELECTRONVOLT*weight[:, None]/(weight.sum()*volume)
     lifetime = np.divide(1e-12, 4*np.pi*gamma, out=np.zeros_like(gamma), where=gamma > 0)
-    return PhononSpectrum(capacity, np.linalg.norm(velocity, axis=-1)*100, lifetime, frequency=frequency)
+    return PhononSpectrum(capacity, np.linalg.norm(velocity, axis=-1)*100, lifetime, frequency=frequency,
+                          wave_number=wave_number)
 
 
 def load_silicon(temperature: float = 300, classical: bool = False, isotopes: bool = True) -> PhononSpectrum:
@@ -174,7 +213,7 @@ def load_silicon(temperature: float = 300, classical: bool = False, isotopes: bo
         temperature, classical, isotopes: see load_phono3py
     """
 
-    return load_phono3py(SILICON, temperature, classical, isotopes)
+    return load_phono3py(SILICON, temperature, classical, isotopes, SILICON_CELL)
 
 
 @dataclass
@@ -206,6 +245,97 @@ class SuppressionTable:
     moments: np.ndarray | None = None
     jumps: np.ndarray | None = None
     fields: tuple | None = None
+
+
+@dataclass
+class RoughnessTable:
+
+    """
+    Suppression tables for surfaces of different roughness, see rough_surface.py
+
+    A mode with the wave number k sees a surface with the rms roughness eta through the product k*eta, so one RoughnessTable
+    serves every roughness, and also every spectrum and every size of the same shape.
+
+    k_eta: wave number times roughness, ascending [unit-less], shape (m,). 0 is a mirror and np.inf diffuse
+    tables: one SuppressionTable for each, with re_emission
+    """
+
+    k_eta: np.ndarray
+    tables: list
+
+    @property
+    def kn(self) -> np.ndarray:
+        """Knudsen numbers [unit-less]"""
+        return self.tables[0].kn
+
+
+def roughness_table(make, k_eta=K_ETA) -> RoughnessTable:
+
+    """
+    Table for a spectrum of phonons between rough pores
+
+        table = roughness_table(lambda k_eta: pore_suppression_table(lattice, kn, rng=rng, k_eta=k_eta))
+        kappa, kappa_se = multigray_conductivity(silicon, table, lattice.spacing, roughness=0.3e-9)
+
+    :arg
+        make: callable
+            make(k_eta) gives the SuppressionTable for one value. Use the same generator of random numbers for all of them
+        k_eta: array_like
+            Wave number times roughness, ascending [unit-less]. Modes beyond the ends are treated like the ends. Between them
+            the averages over flights are interpolated linearly in rough_surface.mean_specularity
+    """
+
+    k_eta = np.asarray(k_eta, dtype=float)
+    check_k_eta(k_eta)
+    if k_eta.ndim != 1 or not len(k_eta) or np.any(k_eta[1:] <= k_eta[:-1]):
+        raise ValueError("k_eta must ascend")
+    tables = [make(value) for value in k_eta]
+    if any(table.moments is None for table in tables):
+        raise ValueError("a RoughnessTable needs tables with re_emission")
+    return RoughnessTable(k_eta, tables)
+
+
+def spectrum_k_eta(spectrum: PhononSpectrum, roughness: float) -> np.ndarray:
+
+    """
+    Wave number times "roughness" [m] for the modes of the Gas in correlation_of_spectrum [unit-less]
+    """
+
+    return _wave_numbers(spectrum, roughness)[_live(spectrum)]*roughness
+
+
+def _wave_numbers(spectrum: PhononSpectrum, roughness) -> np.ndarray:
+
+    """
+    Wave numbers of the spectrum [rad/m], after a check that there are any, and that "roughness" [m] is valid
+    """
+
+    if roughness is None or not 0 <= roughness < np.inf:
+        raise ValueError(f"rough surfaces need a finite roughness that is not negative [m], not {roughness}")
+    if spectrum.wave_number is None:
+        raise ValueError("this spectrum has no wave numbers. load_silicon has them, and load_phono3py with cell=...")
+    return spectrum.wave_number
+
+
+def _live(spectrum: PhononSpectrum) -> np.ndarray:
+    """True for the modes that take part in the exchange of energy, shape (n,)"""
+    return (spectrum.heat_capacity > 0) & (spectrum.lifetime > 0)
+
+
+def _by_roughness(spectrum: PhononSpectrum, table, modes: np.ndarray, roughness):
+
+    """
+    The tables to look the modes with the numbers "modes" up in, and the share of each table: list of (SuppressionTable,
+    share), share of shape (len(modes),)
+    """
+
+    if not isinstance(table, RoughnessTable):
+        if roughness is not None:
+            raise ValueError("a roughness needs a RoughnessTable, see roughness_table")
+        return [(table, np.ones(len(modes)))]
+    place = -mean_specularity(_wave_numbers(spectrum, roughness)[modes]*roughness)  # Ascends with the roughness
+    return [(one, np.interp(place, -mean_specularity(table.k_eta), unit))
+            for one, unit in zip(table.tables, np.eye(len(table.tables)))]
 
 
 def field_table(kn, rows, fields) -> SuppressionTable:
@@ -252,7 +382,7 @@ def knudsen_grid(kn, default) -> np.ndarray:
 def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000, emission: str = "cosine",
                       rng=None, correlation: bool | None = None, time_step: float = 0.04,
                       max_lag: float = 8.0, re_emission: bool = True,
-                      second_collision: bool = True) -> SuppressionTable:
+                      second_collision: bool = True, k_eta: float | None = None) -> SuppressionTable:
 
     """
     Run the ray tracing of phonon_ensemble over a range of Knudsen numbers
@@ -282,6 +412,9 @@ def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000
             settings of P2 and P3
         second_collision: bool
             Only for the palisades, see simulate_ensemble
+        k_eta: float
+            Only for the diffuse modes: wave number times rms roughness, the same for all Knudsen numbers, see
+            simulate_ensemble [unit-less]. A spectrum needs a table for several values, see roughness_table
     :returns
         table: SuppressionTable
     """
@@ -291,16 +424,17 @@ def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000
     rng = np.random.default_rng(rng)
 
     if re_emission:
-        check_scatterers(mode, alpha, emission)
+        check_scatterers(mode, alpha, emission, k_eta)
         num = num_phonons + num_phonons % 2
-        return field_table(kn, [field_moments(mode, value, alpha, num, emission, rng, second_collision=second_collision)
+        return field_table(kn, [field_moments(mode, value, alpha, num, emission, rng, second_collision=second_collision,
+                                              k_eta=k_eta)
                                 for value in kn], field_shape(mode, emission, second_collision))
 
     rows = []
     for value in kn:
         lag = np.empty(0)
         run = simulate_ensemble(mode, 1.0, 1.0, 1/value, alpha, num_phonons, emission, rng, time_step=0.5,
-                                re_emission=False, second_collision=second_collision)
+                                re_emission=False, second_collision=second_collision, k_eta=k_eta)
         rows.append([3*run.kappa_cv[0], 3*run.kappa_cv_se[0], lag, lag, lag])
         if not correlation:
             continue
@@ -308,7 +442,7 @@ def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000
         few = max(int(num_phonons*min(1, 10/value)), 10)
         run = simulate_ensemble(mode, 1.0, 1.0, 1/value, alpha, few, emission, rng, time_step=step,
                                 max_lag=max_lag, chunk=max(int(4e6*step/20), 1), re_emission=False,
-                                second_collision=second_collision)
+                                second_collision=second_collision, k_eta=k_eta)
         keep = _thin(len(run.time))
         rows[-1][2:] = run.time[keep], 3*run.acf[keep], 3*run.acf_se[keep]
 
@@ -422,7 +556,8 @@ def _mix(table: SuppressionTable, kn: np.ndarray, weights: np.ndarray) -> np.nda
     return np.where(displacement_only(table.fields), plain, field + below*table.jumps)
 
 
-def mode_suppression(spectrum: PhononSpectrum, table: SuppressionTable, spacing: float) -> np.ndarray:
+def mode_suppression(spectrum: PhononSpectrum, table: SuppressionTable | RoughnessTable, spacing: float,
+                     roughness: float | None = None) -> np.ndarray:
 
     """
     Suppression of each mode, the quantity of P3 Fig. 7(e, f) without the volume factor [unit-less], shape (n,)
@@ -433,24 +568,33 @@ def mode_suppression(spectrum: PhononSpectrum, table: SuppressionTable, spacing:
     :arg
         spacing: float
             Distance d between the rows of scatterers [m]
+        roughness: float
+            Rms roughness of the scatterers, only for a RoughnessTable [m]
     """
 
     carries, kn = _mode_knudsen(spectrum, spacing)
     values = np.ones(len(spectrum.speed))
-    if table.moments is None or not len(carries):
-        values[carries] = _suppression(table, kn)[0]
+    parts = _by_roughness(spectrum, table, carries, roughness)
+    if not len(carries):
+        return values
+    first = parts[0][0]
+    if first.moments is None:
+        values[carries] = _suppression(first, kn)[0]
         return values
 
     bulk = spectrum.kappa[carries]
-    total, field, density = solve(_mix(table, kn, bulk).mean(axis=0), table.fields)
-    alone, exchanged = carried(table.moments.mean(axis=1), table.fields, field, density)
-    each = sum(share*part[rows] for part, shares in zip((alone, exchanged), _shares(table, kn)) for rows, share in shares)
+    total, field, density = solve(sum(_mix(one, kn, bulk*part).mean(axis=0) for one, part in parts), first.fields)
+    each = np.zeros(len(carries))
+    for one, part in parts:
+        carry = carried(one.moments.mean(axis=1), one.fields, field, density)  # Alone, and through the field
+        each += part*sum(share*value[rows] for value, shares in zip(carry, _shares(one, kn)) for rows, share in shares)
     # Without detailed balance the parts do not add up exactly
     values[carries] = each*total/np.sum(bulk*each)
     return values
 
 
-def multigray_conductivity(spectrum: PhononSpectrum, table: SuppressionTable, spacing: float):
+def multigray_conductivity(spectrum: PhononSpectrum, table: SuppressionTable | RoughnessTable, spacing: float,
+                           roughness: float | None = None):
 
     """
     Conductivity along x, across the rows of scatterers
@@ -464,6 +608,8 @@ def multigray_conductivity(spectrum: PhononSpectrum, table: SuppressionTable, sp
     :arg
         spacing: float
             Distance d between the rows of scatterers [m]
+        roughness: float
+            Rms roughness of the scatterers, only for a RoughnessTable [m]. Each mode then has its own specularity
     :returns
         kappa, kappa_se: float
             Conductivity and its standard error [W/(m K)]
@@ -471,8 +617,9 @@ def multigray_conductivity(spectrum: PhononSpectrum, table: SuppressionTable, sp
 
     carries, kn = _mode_knudsen(spectrum, spacing)
     bulk = spectrum.kappa[carries]
-    if table.moments is not None:
-        return conductivity(_mix(table, kn, bulk), table.fields)
+    parts = _by_roughness(spectrum, table, carries, roughness)
+    if parts[0][0].moments is not None:
+        return conductivity(sum(_mix(one, kn, bulk*part) for one, part in parts), parts[0][0].fields)
     value, derivatives = _suppression(table, kn)
     by_row = sum(np.bincount(rows, bulk*slope, minlength=len(table.kn)) for rows, slope in derivatives)
     return float(np.sum(bulk*value)), float(np.sqrt(np.sum((by_row*table.suppression_se)**2)))
@@ -537,7 +684,7 @@ def correlation_of_spectrum(spectrum: PhononSpectrum, trace, time, num_phonons: 
             trace(recorder, num, gas) follows "num" phonons of an endless_paths.Gas in SI units until recorder.done
     """
 
-    live = (spectrum.heat_capacity > 0) & (spectrum.lifetime > 0)
+    live = _live(spectrum)
     capacity = spectrum.heat_capacity[live]
     gas = Gas(capacity, spectrum.speed[live], spectrum.lifetime[live])
     acf, acf_se = flux_correlation(lambda recorder, num: trace(recorder, num, gas), time, num_phonons, chunk)
@@ -545,7 +692,8 @@ def correlation_of_spectrum(spectrum: PhononSpectrum, trace, time, num_phonons: 
 
 
 def spectrum_acf(spectrum: PhononSpectrum, mode: str, alpha: float, spacing: float, time, num_phonons: int = 20000,
-                 emission: str = "cosine", rng=None, chunk: int = 2000, second_collision: bool = True):
+                 emission: str = "cosine", rng=None, chunk: int = 2000, second_collision: bool = True,
+                 roughness: float | None = None):
 
     """
     Heat current auto-correlation along x of the whole spectrum, with energy that is emitted again in other modes: P3 Eq. 9
@@ -560,28 +708,33 @@ def spectrum_acf(spectrum: PhononSpectrum, mode: str, alpha: float, spacing: flo
             Distance d between the rows of scatterers [m]
         time: array_like
             Correlation times, evenly spaced from 0 [s], shape (n,). The flux is averaged over one step
+        roughness: float
+            Rms roughness of the scatterers, only for the diffuse modes [m]. The spectrum must have wave numbers
     :returns
         acf, acf_se: np.ndarray
             Auto-correlation and its standard error [W/(m K s)], shape (n,)
     """
 
-    check_scatterers(mode, alpha, emission)
+    k_eta = None if roughness is None else spectrum_k_eta(spectrum, roughness)
+    check_scatterers(mode, alpha, emission, k_eta)
     if not spacing > 0:
         raise ValueError(f"spacing must be positive, not {spacing}")
     rng = np.random.default_rng(rng)
     return correlation_of_spectrum(
         spectrum, lambda recorder, num, gas: _trace_endless(recorder, num, mode, spacing, alpha, emission, rng, gas,
-                                                          second_collision), time, num_phonons, chunk)
+                                                          second_collision, k_eta), time, num_phonons, chunk)
 
 
-def cumulative_conductivity(spectrum: PhononSpectrum, table: SuppressionTable = None, spacing: float = None):
+def cumulative_conductivity(spectrum: PhononSpectrum, table: SuppressionTable | RoughnessTable = None, spacing: float = None,
+                            roughness: float | None = None):
 
     """
     Conductivity carried by modes up to a given bulk mean free path (P3 Fig. 7(d))
 
     :arg
-        table, spacing:
-            Scatterers and the distance between their rows [m]. Without them the result is that of the bulk
+        table, spacing, roughness:
+            Scatterers, the distance between their rows [m] and, for a RoughnessTable, their roughness [m]. Without them
+            the result is that of the bulk
     :returns
         mean_free_path: np.ndarray
             Bulk mean free paths, ascending [m], shape (n,)
@@ -591,13 +744,13 @@ def cumulative_conductivity(spectrum: PhononSpectrum, table: SuppressionTable = 
 
     kappa = spectrum.kappa
     if table is not None:
-        kappa = kappa*mode_suppression(spectrum, table, spacing)
+        kappa = kappa*mode_suppression(spectrum, table, spacing, roughness)
     order = np.argsort(spectrum.mean_free_path)
     return spectrum.mean_free_path[order], np.cumsum(kappa[order])
 
 
-def distribution(spectrum: PhononSpectrum, over: str = "frequency", edges=None, table: SuppressionTable = None,
-                 spacing: float = None):
+def distribution(spectrum: PhononSpectrum, over: str = "frequency", edges=None, table: SuppressionTable | RoughnessTable = None,
+                 spacing: float = None, roughness: float | None = None):
 
     """
     How the conductivity is distributed over the frequency or the bulk mean free path of the phonons
@@ -608,8 +761,9 @@ def distribution(spectrum: PhononSpectrum, over: str = "frequency", edges=None, 
         edges: array_like
             Limits of the bins, ascending, shape (n + 1,). Default: 0.5 THz each, or 5 for each factor of 10 in the mean free
             path. The default bins contain all heat
-        table, spacing:
-            Scatterers and the distance between their rows [m]. Without them the result is that of the bulk
+        table, spacing, roughness:
+            Scatterers, the distance between their rows [m] and, for a RoughnessTable, their roughness [m]. Without them
+            the result is that of the bulk
     :returns
         edges: np.ndarray
             shape (n + 1,)
@@ -632,7 +786,7 @@ def distribution(spectrum: PhononSpectrum, over: str = "frequency", edges=None, 
             low, high = np.floor(5*np.log10(carried_at.min())), np.floor(5*np.log10(carried_at.max())) + 1
             edges = 10**(np.arange(low, high + 1)/5)
     if table is not None:
-        kappa = kappa*mode_suppression(spectrum, table, spacing)
+        kappa = kappa*mode_suppression(spectrum, table, spacing, roughness)
     return np.asarray(edges, dtype=float), np.histogram(place, edges, weights=kappa)[0]
 
 

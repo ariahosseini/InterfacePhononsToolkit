@@ -429,6 +429,21 @@ def test_normal_collisions(capsys, monkeypatch):
     assert 'Silicon' in capsys.readouterr().out
 
 
+def test_rough_pores(capsys, monkeypatch):
+    """Smoother pores let more heat through, at every size"""
+    script = load(EXAMPLES / 'Ex16-Rough-Pores' / 'ROUGHNESS.py')
+    monkeypatch.setattr(script, 'ProcessPoolExecutor', ThreadPoolExecutor)
+    monkeypatch.setattr(script, 'KN', np.logspace(-2, 2, 7))
+    runs, dips = script.main(phonons=500)
+    for run in runs.values():
+        for spacing in script.SPACINGS:
+            mirror, middle, diffuse = (run.scaled(spacing, script.ROUGHNESS[i]) for i in (0, 3, -1))
+            assert mirror.kappa > diffuse.kappa
+            assert middle.kappa < mirror.kappa + 3 * np.hypot(mirror.kappa_se, middle.kappa_se)
+    assert len(dips) == len(script.ROUGHNESS)
+    assert 'median 1.9 nm' in capsys.readouterr().out
+
+
 @pytest.fixture
 def pore_row_scripts(monkeypatch):
     monkeypatch.syspath_prepend(EXAMPLES / 'Ex14-Pore-Row')

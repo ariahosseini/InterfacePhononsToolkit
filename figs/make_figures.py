@@ -59,6 +59,7 @@ from util.phonon_spectrum import (
 from util.phonon_transport import transport
 from util.pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table, simulate_pores
 from util.ray_tracing import PT, PUBLISHED, random_half_space_direction
+from util.rough_surface import mean_specularity
 from util.scattering_limits import specular_wall_acf, wall_conductivity
 
 HERE = Path(__file__).parent
@@ -824,6 +825,68 @@ def normal_collisions():
     return fig
 
 
+def rough_pores(layout):
+    """Silicon at 300 K between the rough pores of P3 Fig. 7, for all roughnesses and sizes"""
+    pores = PoreLattice(54.3e-9, 13.03e-9, 5.43e-9, layout)
+    return transport(pores, load_silicon(300), kn=np.logspace(-2, 2, 25), num_phonons=40000, rng=31, roughness=0.3e-9)
+
+
+def roughness():
+
+    """
+    Ziman's formula: which phonons see a pore as a mirror, and what that does to the heat between pores in silicon
+    """
+
+    with ProcessPoolExecutor() as pool:
+        aligned, staggered = pool.map(rough_pores, ("aligned", "staggered"))
+    silicon, smooth, very_rough = aligned.spectrum, 0.0, 1e-6  # [m]
+    fig, ((ax_p, ax_k), (ax_f, ax_gain)) = plt.subplots(2, 2, figsize=(10, 7.4))
+    chosen = [(0.1, RAMP(0.0)), (0.3, RAMP(0.5)), (1, RAMP(1.0))]  # Roughness [nm] and color
+
+    wavelength = np.logspace(-0.5, 2, 300)  # [nm]
+    moves = np.flatnonzero((silicon.wave_number > 0) & (silicon.kappa > 0))
+    moves = moves[np.argsort(silicon.wave_number[moves])]
+    ax_p.plot(2e9*np.pi/silicon.wave_number[moves], 100*np.cumsum(silicon.kappa[moves])/silicon.kappa.sum(), color=MUTED,
+              linestyle="--", linewidth=1.4, label="Heat in the bulk\nfrom longer waves")
+    for eta, color in chosen:
+        ax_p.plot(wavelength, 100*mean_specularity(2*np.pi*eta/wavelength), color=color, label=f"Mirror, {eta} nm")
+    ax_p.set(title="(a) Phonons that see a mirror", xlabel="Wavelength (nm)", xscale="log", xlim=(0.32, 100), ylim=(0, 100),
+             ylabel="Share (%)")
+    ax_p.legend(loc="lower right")
+
+    eta = np.append(0, np.logspace(-2, 0.5, 26))  # [nm]
+    for run, style, name in ((aligned, "-", "aligned"), (staggered, "--", "staggered")):
+        for spacing, color in ((54.3, RAMP(1.0)), (200, RAMP(0.5)), (1000, RAMP(0.0))):
+            diffuse = run.scaled(1e-9*spacing, very_rough).kappa
+            ratio = [run.scaled(1e-9*spacing, 1e-9*value).kappa/diffuse for value in eta]
+            ax_k.plot(eta[1:], ratio[1:], style, color=color, label=f"{name}, {spacing:.0f} nm apart")
+    ax_k.set(title="(b) Conductivity against the roughness", xlabel="Rms roughness (nm)", xscale="log", xlim=(0.01, 3),
+             ylabel=r"$\kappa_x$ over that of diffuse pores", ylim=(0.95, None))
+    ax_k.legend(loc="upper right")
+
+    edges = np.arange(0, 16.5, 0.5)  # [THz]
+    curves = [(smooth, AQUA, "Mirror"), *((1e-9*value, color, f"Roughness {value} nm") for value, color in chosen[:2]),
+              (very_rough, ORANGE, "Diffuse")]
+    heat = {value: aligned.scaled(roughness=value).redistribution("frequency", edges)[2] for value, *_ in curves}
+    for value, color, label in curves:
+        ax_f.stairs(2*heat[value], edges, color=color, linewidth=1.8, label=label)
+        run = aligned.scaled(roughness=value)
+        print(f"  {label}: {run.kappa:.2f} +- {run.kappa_se:.2f} W/(m K), "
+              f"{100*heat[value][edges[1:] <= 4].sum()/heat[value].sum():.0f} % below 4 THz")
+        shown = edges[1:] <= 15.5
+        if value != very_rough:
+            ax_gain.stairs(np.where(shown, heat[value]/np.where(shown, heat[very_rough], 1), np.nan), edges, baseline=None,
+                           color=color, linewidth=1.8, label=label)
+    ax_f.set(title="(c) Heat at each frequency, aligned, 54 nm apart", xlabel="Frequency (THz)", xlim=(0, 16),
+             ylabel=r"$\kappa_x$ per THz (W/(m K THz))", ylim=(0, None))
+    ax_gain.axhline(1, color=ORANGE, linewidth=1.8, label="Diffuse")
+    ax_gain.set(title="(d) The same over that between diffuse pores", xlabel="Frequency (THz)", xlim=(0, 16),
+                ylabel="Ratio", ylim=(0.9, None))
+    ax_f.legend(loc="upper right")
+    ax_gain.legend(loc="upper right")
+    return fig
+
+
 def confined():
 
     """
@@ -1059,7 +1122,7 @@ FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emissi
                conductivity=conductivity, super_suppression=super_suppression, pores=pores,
                redistribution=redistribution, spectrum=spectrum, paper=paper, re_emission=re_emission,
                normal_collisions=normal_collisions,
-               confined=confined, silicon_packet=silicon_packet, band_crossing=band_crossing, mismatch=mismatch,
+               roughness=roughness, confined=confined, silicon_packet=silicon_packet, band_crossing=band_crossing, mismatch=mismatch,
                mismatch_full_band=mismatch_full_band)
 
 
