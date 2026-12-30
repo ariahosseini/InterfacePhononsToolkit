@@ -36,8 +36,10 @@ from .phonon_spectrum import (
     correlation_of_spectrum,
     field_table,
     knudsen_grid,
+    spectrum_k_eta,
 )
 from .ray_tracing import check_emission
+from .rough_surface import check_k_eta, reflect_rough
 from .temperature_field import FlightAverages
 
 LAYOUTS = ("aligned", "staggered")
@@ -95,16 +97,17 @@ class PoreLattice:
         return PoreLattice(self.spacing/length, self.pitch/length, self.radius/length, self.layout)
 
 
-def check_options(specularity: float, thermalization: float, emission: str) -> None:
+def check_options(specularity: float, thermalization: float, emission: str, k_eta=None) -> None:
 
     """
-    Raise ValueError unless the probabilities are between 0 and 1 and the emission law is known
+    Raise ValueError unless the probabilities are between 0 and 1, the emission law is known and the roughness fits to both
     """
 
     for name, value in (("specularity", specularity), ("thermalization", thermalization)):
         if not 0 <= value <= 1:
             raise ValueError(f"{name} must be between 0 and 1, not {value}")
     check_emission(emission)
+    check_k_eta(k_eta, specularity, emission)
 
 
 @dataclass
@@ -187,16 +190,19 @@ def _birth_places(num: int, lattice: PoreLattice, rng) -> np.ndarray:
     return places[:num]
 
 
-def _reflect(direction, normal, specularity: float, emission: str, rng) -> np.ndarray:
+def _reflect(direction, normal, specularity: float, emission: str, rng, k_eta=None) -> np.ndarray:
 
     """
-    Directions after a collision with a surface: specular with probability "specularity", else diffuse
+    Directions after a collision with a surface: specular with probability "specularity", else diffuse. With "k_eta", for all
+    phonons or for each, by rough_surface.reflect_rough
 
     :arg
         direction, normal: np.ndarray
             Unit vectors along the velocity and along the outward normal of the pore [unit-less], shape (n, 3)
     """
 
+    if k_eta is not None:
+        return reflect_rough(direction, normal, k_eta, rng)
     new = direction - 2*np.sum(direction*normal, axis=1, keepdims=True)*normal
     diffuse = rng.random(len(new)) >= specularity
     new[diffuse] = _emit(normal[diffuse], emission, rng)
@@ -260,14 +266,14 @@ def _touch(place, direction, flight, lattice: PoreLattice):
 
 
 def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float, thermalization: float, emission: str, rng,
-                   gas=GRAY):
+                   gas=GRAY, k_eta=None):
 
     """
     Follow "num" phonons that are emitted again where they scatter inside the crystal, until the recorder is full
 
     Arguments as in _trace. "recorder" is an endless_paths.Recorder and "gas" an endless_paths.Gas. The gray gas has
     v_g = tau_mean = 1. "lattice" is in the unit of length of the gas. A pore that absorbs a phonon emits its energy again at
-    the same place, by the law "emission" and in any mode of the gas.
+    the same place, by the law "emission" and in any mode of the gas. "k_eta" is one number, or one for each mode of the gas.
     """
 
     place, direction = _birth_places(num, lattice, rng), _isotropic(num, rng)
@@ -290,7 +296,8 @@ def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float,
         place[cross, side[cross]] = -0.5*np.sign(speed[cross, side[cross]])
         if hit.size:
             place[hit], normal = _touch(place[hit], direction[hit], flight[hit], lattice)
-            direction[hit] = _reflect(direction[hit], normal, specularity, emission, rng)
+            each = k_eta if np.ndim(k_eta) == 0 else k_eta[mode[hit]]
+            direction[hit] = _reflect(direction[hit], normal, specularity, emission, rng, each)
             if thermalization:
                 absorbed = rng.random(len(hit)) < thermalization
                 again = hit[absorbed]
@@ -304,7 +311,7 @@ def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float,
 
 
 def _trace(place, direction, life, lattice: PoreLattice, specularity: float, thermalization: float, emission: str,
-           rng) -> _Paths:
+           rng, k_eta: float | None = None) -> _Paths:
 
     """
     Follow phonons from birth to annihilation. "lattice" is in units of the mean free path v_g*tau_mean
@@ -348,7 +355,7 @@ def _trace(place, direction, life, lattice: PoreLattice, specularity: float, the
         if hit.size:
             place[hit], normal = _touch(place[hit], direction[hit], flight[hit], lattice)
             collisions[alive[hit]] += 1
-            new = _reflect(direction[hit], normal, specularity, emission, rng)
+            new = _reflect(direction[hit], normal, specularity, emission, rng, k_eta)
 
             cut = rng.random(len(hit)) < thermalization
             stay, cut_hit = hit[~cut], hit[cut]
@@ -483,7 +490,7 @@ def _field_functions(x, y, lattice: PoreLattice, at_pore=None) -> np.ndarray:
 
 
 def _field_moments(lattice: PoreLattice, num_phonons: int, specularity: float, thermalization: float, emission: str, rng,
-                   chunk: int = 5000):
+                   chunk: int = 5000, k_eta: float | None = None):
 
     """
     Averages over the flights of a gray gas from which temperature_field.conductivity gets kappa_x/kappa_bulk, as from
@@ -496,7 +503,7 @@ def _field_moments(lattice: PoreLattice, num_phonons: int, specularity: float, t
         num = min(chunk, num_phonons - start)
         birth = _birth_places(num, lattice, rng)
         paths = _trace(birth, _isotropic(num, rng), rng.exponential(1.0, num), lattice, specularity, thermalization,
-                       emission, rng)
+                       emission, rng, k_eta)
         flight, phonon, _ = _displacement(paths)
         order = np.argsort(phonon, kind="stable")  # The flights of one phonon next to each other, in the order of time
         flight, phonon = flight[order, :2], phonon[order]
@@ -524,7 +531,8 @@ def _field_moments(lattice: PoreLattice, num_phonons: int, specularity: float, t
 def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonons: int = 20000,
                    specularity: float = 0.0, thermalization: float = 0.0, emission: str = "cosine", rng=None,
                    time=None, chunk: int = 5000, re_emission: bool = True,
-                   window: float | None = None, second_collision: bool = True) -> PoreTracingResult:
+                   window: float | None = None, second_collision: bool = True,
+                   k_eta: float | None = None) -> PoreTracingResult:
 
     """
     Heat current auto-correlation and thermal conductivity of a gray phonon gas between cylindrical pores
@@ -581,11 +589,14 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
             kappa_half with kappa to check it
         second_collision: bool
             No effect. Resolved pores have all collisions, also in the papers. It is here so that **PUBLISHED works
+        k_eta: float
+            Wave number times rms roughness of the pores [unit-less], in place of "specularity". Each collision is then
+            specular with a probability that depends on the angle, see rough_surface.py. 0 is a mirror and np.inf diffuse
     :returns
         result: PoreTracingResult
     """
 
-    check_options(specularity, thermalization, emission)
+    check_options(specularity, thermalization, emission, k_eta)
     if not (v_g > 0 and tau_mean > 0):
         raise ValueError("v_g and tau_mean must be positive")
     if num_phonons < 2:
@@ -610,7 +621,8 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
         if lag.size and not np.allclose(np.diff(lag), lag[1], rtol=1e-6):
             raise ValueError("re_emission needs evenly spaced times")
         window = default_window(1/max(scaled.spacing, scaled.pitch)) if window is None else window
-        mean = average(lambda recorder, num: _trace_endless(recorder, num, scaled, specularity, thermalization, emission, rng),
+        mean = average(lambda recorder, num: _trace_endless(recorder, num, scaled, specularity, thermalization, emission,
+                                                                    rng, k_eta=k_eta),
                        num_phonons, chunk, window, lag[1] if lag.size else 0.0, len(lag))
         return result(*mean.acf, kappa=mean.kappa[0], kappa_se=mean.kappa[1], kappa_cv=mean.kappa_cv[0],
                       kappa_cv_se=mean.kappa_cv[1], v_squared=mean.v_squared[0], v_squared_se=mean.v_squared[1],
@@ -625,7 +637,7 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
     for start in range(0, num_phonons, chunk):
         num = min(chunk, num_phonons - start)
         paths = _trace(_birth_places(num, scaled, rng), _isotropic(num, rng), rng.exponential(1.0, num), scaled,
-                       specularity, thermalization, emission, rng)
+                       specularity, thermalization, emission, rng, k_eta)
         displacement, phonon, v2 = _displacement(paths)
         kappa.append(np.column_stack([np.bincount(phonon, displacement[:, i]**2/2, minlength=num) for i in range(3)]))
         v_squared.append(v2)
@@ -651,7 +663,8 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
 def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 20000, specularity: float = 0.0,
                            thermalization: float = 0.0, emission: str = "cosine", rng=None,
                            correlation: bool | None = None, max_lag: float = 8.0,
-                           re_emission: bool = True, second_collision: bool = True) -> SuppressionTable:
+                           re_emission: bool = True, second_collision: bool = True,
+                           k_eta: float | None = None) -> SuppressionTable:
 
     """
     Suppression S(Kn) along x over a range of Knudsen numbers, also for the sum over a phonon spectrum with
@@ -680,6 +693,9 @@ def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 200
             ray_tracing.PUBLISHED has the settings of P2 and P3
         second_collision: bool
             No effect, see simulate_pores
+        k_eta: float
+            Wave number times rms roughness, the same for all Knudsen numbers, see simulate_pores [unit-less]. A spectrum needs
+            a table for several values, see phonon_spectrum.roughness_table
     :returns
         table: SuppressionTable
     """
@@ -689,11 +705,11 @@ def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 200
     rng = np.random.default_rng(rng)
 
     if re_emission:
-        check_options(specularity, thermalization, emission)
+        check_options(specularity, thermalization, emission, k_eta)
         if emission != "cosine" and specularity < 1:
             raise ValueError("a table with re_emission needs the cosine law, use simulate_pores for other laws")
         rows = [_field_moments(lattice.over(lattice.spacing*value), num_phonons, specularity, thermalization,
-                               emission, rng) for value in kn]
+                               emission, rng, k_eta=k_eta) for value in kn]
         return field_table(kn, [row[:2] for row in rows], rows[0][2])
 
     lags, runs = [], []
@@ -705,7 +721,7 @@ def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 200
             lag = np.append(np.linspace(0, fine, 300, endpoint=False), np.geomspace(fine, max_lag, 200))
         lags.append(lag)
         runs.append(simulate_pores(lattice, lattice.spacing*value, 1.0, num_phonons, specularity, thermalization,
-                                   emission, rng, time=lag, re_emission=False))
+                                   emission, rng, time=lag, re_emission=False, k_eta=k_eta))
 
     bulk = (lattice.spacing*kn)**2/3
     return SuppressionTable(
@@ -719,7 +735,7 @@ def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 200
 
 def pore_spectrum_acf(spectrum: PhononSpectrum, lattice: PoreLattice, time, num_phonons: int = 20000,
                       specularity: float = 0.0, thermalization: float = 0.0, emission: str = "cosine", rng=None,
-                      chunk: int = 2000):
+                      chunk: int = 2000, roughness: float | None = None):
 
     """
     Heat current auto-correlation along x of a whole spectrum between resolved pores, per volume of solid, with energy that
@@ -731,13 +747,16 @@ def pore_spectrum_acf(spectrum: PhononSpectrum, lattice: PoreLattice, time, num_
         time: array_like
             Correlation times, evenly spaced from 0 [s], shape (n,). The flux is averaged over one step
         num_phonons, specularity, thermalization, emission, rng, chunk: see simulate_pores
+        roughness: float
+            Rms roughness of the pores, in place of "specularity" [m]. The spectrum must have wave numbers
     :returns
         acf, acf_se: np.ndarray
             Auto-correlation and its standard error [W/(m K s)], shape (n,)
     """
 
-    check_options(specularity, thermalization, emission)
+    k_eta = None if roughness is None else spectrum_k_eta(spectrum, roughness)
+    check_options(specularity, thermalization, emission, k_eta)
     rng = np.random.default_rng(rng)
     return correlation_of_spectrum(
         spectrum, lambda recorder, num, gas: _trace_endless(recorder, num, lattice, specularity, thermalization, emission,
-                                                            rng, gas), time, num_phonons, chunk)
+                                                            rng, gas, k_eta), time, num_phonons, chunk)
