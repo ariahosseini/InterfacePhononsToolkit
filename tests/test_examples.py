@@ -512,3 +512,23 @@ def test_pore_stack_data(monkeypatch, tmp_path):
     plot.main(data, tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
     sys.modules.pop('PLOT', None)
+
+
+def test_transmission_angle_data(tmp_path):
+    """The stored maps carry the conductance of Example 8, equal from both sides, and long waves are elastic"""
+    folder = EXAMPLES / 'Ex18-Transmission-Angle'
+    plot, other = load(folder / 'PLOT.py'), load(EXAMPLES / 'Ex8-Interface-Resistance' / 'PLOT.py')
+    stored = other.table(EXAMPLES / 'Ex8-Interface-Resistance' / 'Datafiles', 'resistance.csv')
+    for case in plot.CASES:
+        system, direction, sample = case.split('-')
+        passed = [plot.heat(folder / 'Datafiles', case, side)[1][0].sum() / 1e6 for side in (0, 1)]
+        assert passed[0] == pytest.approx(passed[1], rel=0.01)
+        own = other.chosen(stored, system=system, direction=direction, sample=sample, interface=0, temperature_K=300)
+        assert passed[0] == pytest.approx(stored['h_MW/m2/K'][own][0], rel=0.03)
+        long, lattice = (np.loadtxt(folder / 'Datafiles' / f'{name}.{case}.csv', delimiter=',', skiprows=1)
+                         for name in ('elastic', 'long'))
+        for side, wave, theta, angle, value in lattice:
+            row = long[(long[:, 0] == side) & (long[:, 1] == wave) & (long[:, 2] == theta)][0]
+            assert row[3:] == pytest.approx([angle, value], abs=0.1) and row[4] == pytest.approx(value, abs=0.005)
+    plot.main(folder / 'Datafiles', tmp_path)
+    assert len(list(tmp_path.glob('*.png'))) == 4

@@ -190,3 +190,13 @@ Run `./run.sh` to follow packets between rows of pores in silicon, in the folder
 [3] STACK.py `correlation` computes the heat current autocorrelation of crystals with rows without end, with equal and with uneven gaps, and for particles.
 
 [4] PLOT.py draws the figure. `python PLOT.py` alone draws figs/pore_stack.png from the tables in Datafiles, without LAMMPS.
+
+## Ex18-Transmission-Angle
+
+Run `./run.sh` to compute the transmission of every phonon against its angle at Si/Ge [001] and annealed Si/3C-SiC [001] and [111] interfaces, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), and takes about 40 minutes on 4 cores. `./run.sh ge-001-cold` does Si/Ge alone. A case is a system, a direction, and `cold` or the seed of the annealing.
+
+[1] The scripts of Example 8 relax or anneal the box and write the force constants of its interface.
+
+[2] MAP.py follows phonons through the Green's function and writes four tables: transmission by frequency and angle, maps over the in-plane wave vectors at five frequencies, and long waves from elasticity and from the Green's function. Its docstring describes the columns. SETUP holds the meshes.
+
+[3] PLOT.py draws the figures. `python PLOT.py` alone draws figs/transmission_angle.png, figs/transmission_plane_ge.png, figs/transmission_plane_sic.png and figs/transmission_angle_heat.png from the tables in Datafiles, without LAMMPS.
