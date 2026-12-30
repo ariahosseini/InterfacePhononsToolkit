@@ -534,11 +534,11 @@ where it is stationary, a minimum in $`g`$ and a maximum in $`\mathbf{w}`$. $`\h
 | | 200 nm | 38.1 ± 0.1 | 39.4 ± 0.1 | 3.5 % | 53.3 ± 0.3 | 54.2 ± 0.3 | 1.7 % |
 | | 1000 nm | 62.7 ± 0.2 | 65.3 ± 0.2 | 4.2 % | 132.1 ± 0.5 | 135.9 ± 0.5 | 2.9 % |
 
-The error of each gain is below 0.1 %, because both conductivities come from the same flights. The dip of the HCACF does not change either: −0.082 ± 0.007 against −0.084 ± 0.007 for aligned pores 54 nm apart at 300 K.
+The error of each gain is below 0.1 %, because both conductivities come from the same flights. The dip of the HCACF does not change either: −0.076 ± 0.006 against −0.077 ± 0.006 for aligned pores 54 nm apart at 300 K.
 
 **One mean free path.** If most collisions are normal, much changes at small Kn, where phonons collide with each other more often than with pores. Pores that are close stop the drift. With 80 % normal collisions the bulk gains 400 %. Aligned pores gain 110 ± 6 % at Kn = 0.1, 12 ± 1 % at Kn = 1 and 1.8 ± 0.2 % at Kn = 10. Staggered pores gain 262 ± 4 %, 49 ± 2 % and 7.3 ± 0.5 %.
 
-The drift makes the anticorrelation stronger. For aligned pores at Kn = 1 the dip goes from −0.223 ± 0.006 to −0.340 ± 0.009 with 80 % normal collisions. Staggered pores still show none. [Example 13](examples/Ex13-Normal-Collisions) computes these numbers.
+The drift makes the anticorrelation stronger. For aligned pores at Kn = 1 the dip goes from −0.233 ± 0.006 to −0.352 ± 0.010 with 80 % normal collisions. Staggered pores still show none. [Example 13](examples/Ex13-Normal-Collisions) computes these numbers.
 
 **Limits.** Callaway's model replaces the true collision operator by one with the right rates and the right conserved quantities. In bulk silicon it is close to phono3py's full solution of the Boltzmann equation:
 

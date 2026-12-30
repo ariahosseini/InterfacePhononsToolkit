@@ -637,7 +637,7 @@ def _correlate(spectrum, drift, trace, time, num_phonons, chunk, rng) -> DriftCo
         for start in range(ends[b], ends[b + 1], chunk):
             num = min(chunk, ends[b + 1] - start)
             recorder = _DriftRecorder(num, time[1], 2*lags, drift, momentum*normal/lifetime/size,
-                                      aside*normal/lifetime/size, rng.spawn(1)[0])
+                                      aside*normal/lifetime/size, np.random.default_rng(rng.integers(2**63)))
             trace(recorder, num, gas)
             origins = np.fft.rfft(recorder.signals[:, :, :lags], points)
             later = np.fft.rfft(recorder.signals, points)
