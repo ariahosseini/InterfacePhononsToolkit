@@ -1,0 +1,23 @@
+# Relax the row of pores in data.${s}, and the box along z, so that the crystal far from the pores is free of stress there.
+# Along x and y it keeps the lattice constant of the crystal. Writes dump.${s}
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${s}
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D)
+
+# The surface atoms first move a little at random, so that they do not stay at a saddle point
+displace_atoms  all random 0.05 0.05 0.05 1
+thermo_style    custom step pe lz fmax
+thermo          500
+minimize        0 1e-4 5000 50000
+fix             box all box/relax z 0 nreset 10
+minimize        0 1e-9 5000 50000
+unfix           box
+min_style       fire
+minimize        0 1e-9 20000 200000
+write_dump      all custom dump.${s} id type xu yu zu modify sort id format float %.12f

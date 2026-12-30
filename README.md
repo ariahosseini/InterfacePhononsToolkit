@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, for one mean free path or a phonon spectrum, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `endless_paths`, `temperature_field`, `palisade`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, for one mean free path or a phonon spectrum, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `endless_paths`, `temperature_field`, `palisade`, `pore_row`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
@@ -27,6 +27,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
   - [Resolved pores](#resolved-pores)
   - [Phonon spectrum](#phonon-spectrum)
+  - [Rows that scatter waves](#rows-that-scatter-waves)
   - [Changes from the published model](#changes-from-the-published-model)
 - [Films, wires and spheres](#films-wires-and-spheres)
   - [Heat flow along the surfaces](#heat-flow-along-the-surfaces)
@@ -475,6 +476,56 @@ acf, acf_se = spectrum_acf(spectrum, "DiffCyli", 0.8, 120e-9, time, num_phonons=
 - `cumulative_conductivity` gives the conductivity against the mean free path, and `fit_matthiessen` the fits of Eqs. 11 and 12 of [[3](#references)].
 - Phonon-phonon scattering enters only through the lifetimes (relaxation time approximation): each event forgets the direction and the mode. Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low.
 - The volume of the pores is not included. For pores with the volume fraction $`\phi`$, multiply by $`1-\phi`$. Eq. 10 of [[3](#references)] prints $`\phi`$ there, but Eq. 11 and Fig. 7 need $`1-\phi`$.
+
+### Rows that scatter waves
+
+All models so far treat a phonon at a pore as a particle: it is reflected like light by a mirror, or leaves in a random direction. That needs wavelengths much shorter than the pores and the gaps between them. In silicon with pores a few nanometers apart they are not, and the waves from neighboring pores interfere. [`util.pore_row`](src/util/pore_row.py) replaces the rule by a table that comes from the atoms.
+
+**The table.** A row of pores is an "interface" with silicon on both sides, so the harmonic [Green's function](#greens-function-method-negf) gives its S matrix (`Interface.scattering`): for a phonon that arrives in the mode $`m`$, the share $`P_{nm}`$ of its energy that leaves in each mode $`n`$, passed or reflected, in any direction and polarization [[11](#references), [21](#references)]. A periodic row conserves the frequency, the wave vector along the pores, and the wave vector along the row up to multiples of $`2\pi/L`$, where $`L`$ is the distance of the pores. The S matrix is unitary, so
+
+```math
+P_{nm}=|S_{nm}|^2,\qquad \sum_n P_{nm}=1,\qquad \sum_m P_{nm}=1
+```
+
+The first sum is the conservation of energy. The second one keeps a gas in equilibrium in equilibrium.
+
+**The ray tracing.** A phonon has a mode of the real crystal and flies at its group velocity. When it meets a row it draws its next mode from $`P_{nm}`$. Where it scatters inside the crystal, its energy is [emitted again](#energy-emitted-again) in a random mode $`i`$, with a probability in proportion to $`C_i/\bar\theta_i`$. `row_conductivity` gives the conductivity and `row_acf` the HCACF. `RayRow` sends the same phonons at rough cylinders, to compare with. For rows that act as simple walls, the code agrees with the direct solution of the Boltzmann equation.
+
+![Transmission of a row, packets, conductivity and autocorrelation](figs/pore_row.png)
+
+*Silicon, Tersoff potential, pores 1.9 nm wide and 3.8 nm apart unless noted. (a) Share of a phonon gas in equilibrium that passes one row. The pores that are 7.7 nm apart are 3.8 nm wide. (b) Seven wavepackets in LAMMPS against the S matrix: each point is one outgoing wave. (c) Conductivity across the rows with the lifetimes of silicon at 300 K. (d) HCACF. Nothing is fitted.*
+
+- **Packets agree.** [Example 14](examples/Ex14-Pore-Row) sends seven packets at the rows with LAMMPS, longitudinal and transverse, straight and at an angle. For all 204 outgoing waves together, the share of the energy differs from the S matrix by at most 0.003 for six packets and by 0.006 for the seventh, a slow one with 5 % of its energy still at the row when the run ends.
+- **Long waves pass, some shorter ones do not.** Below 0.25 THz, 83 % of the energy passes the row, and near 4 THz 27 %. Rough cylinders let 42 % through at all frequencies.
+- **For the conductivity these errors nearly cancel.** With waves it is within 12 % of that with rough cylinders in all cases below. This is no more than the uncertainty of the ray model: atoms do not define the diameter of such a pore better than that. Changing α from 0.52 to 0.50 or 0.54 changes $`\kappa_x`$ of the ray model by 8 to 10 % at 20 nm. Mirror cylinders conduct 29 to 42 % more than the waves for rows 10 to 50 nm apart.
+- **The dip stays.** For rows 20 nm apart its depth is −0.027 ± 0.002 with waves and −0.026 ± 0.002 with rough cylinders (pores 1.9 nm wide), −0.096 and −0.098 (2.7 nm wide), and −0.015 and −0.025, all ± 0.002 (7.7 nm apart). With waves it comes up to 2 ps earlier.
+
+| $`\kappa_x/\kappa_\mathrm{bulk}`$ | Distance of the rows | Waves | Rays, rough | Rays, mirror |
+| --- | --- | --- | --- | --- |
+| 1.9 nm wide, 3.8 nm apart (α = 0.52) | 10 nm | 0.0433 ± 0.0007 | 0.0478 ± 0.0006 | 0.0615 ± 0.0004 |
+|  | 20 nm | 0.0727 ± 0.0014 | 0.0829 ± 0.0014 | 0.103 ± 0.001 |
+|  | 100 nm | 0.220 ± 0.004 | 0.238 ± 0.004 | 0.272 ± 0.002 |
+|  | 1000 nm | 0.560 ± 0.006 | 0.549 ± 0.007 | 0.590 ± 0.003 |
+| 2.7 nm wide, 3.8 nm apart (α = 0.69) | 10 nm | 0.0248 ± 0.0005 | 0.0240 ± 0.0003 | 0.0331 ± 0.0002 |
+|  | 20 nm | 0.0453 ± 0.0006 | 0.0430 ± 0.0010 | 0.0586 ± 0.0005 |
+|  | 100 nm | 0.147 ± 0.003 | 0.152 ± 0.003 | 0.184 ± 0.002 |
+|  | 1000 nm | 0.503 ± 0.010 | 0.456 ± 0.009 | 0.499 ± 0.003 |
+| 3.8 nm wide, 7.7 nm apart (α = 0.50) | 10 nm | 0.0476 ± 0.0008 | 0.0496 ± 0.0007 | 0.0658 ± 0.0005 |
+|  | 20 nm | 0.0802 ± 0.0014 | 0.0906 ± 0.0013 | 0.110 ± 0.001 |
+|  | 100 nm | 0.235 ± 0.006 | 0.245 ± 0.007 | 0.284 ± 0.003 |
+|  | 1000 nm | 0.561 ± 0.008 | 0.553 ± 0.008 | 0.604 ± 0.003 |
+
+α is the blocked fraction from the volume of the missing atoms. "Rough" uses the modes of the crystal. "Mirror" is `SpecCyli` with a phonon spectrum of the same modes, but with the same speed in all directions. For rough cylinders the two ways agree within 5 %.
+
+**What the model leaves out**
+
+- *Interference between different rows.* A phonon arrives at each row as a particle. This holds if the waves lose their phase on the way, not for perfectly periodic rows that are very close to each other.
+- *Anharmonic forces at the pores.* The table does not depend on the temperature.
+- *Real surfaces.* The pores are smooth and as regular as the crystal, with one lattice period along the pores. Reconstruction, oxide and roughness are missing.
+- *The width of the row.* As in the [palisade models](#pore-scattering-models) a row has no thickness, so the rows should be farther apart than the pores are wide.
+- The frequencies come from the Tersoff potential and the lifetimes from first principles. The conductivity of the bulk is 145 W/(m K) across the rows with this mix, and 137 and 155 W/(m K) in the other two directions, where it should be the same. This is the error of the grid of wave vectors, so only the ratios to the bulk are given.
+
+A table takes about 3 minutes on 4 cores, and the force constants of the row that takes 7.7 nm about 5 minutes more. Monte Carlo ray tracing with transmissions from a Green's function has been done before for grain boundaries in silicon [[22](#references)].
 
 ### Changes from the published model
 
@@ -1159,6 +1210,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex10-Hole-Scattering`](examples/Ex10-Hole-Scattering) | Packets at one and two cylindrical holes in 3C-SiC: reflection, transmission and the energy that stays between the holes. About two hours on 4 cores. Needs LAMMPS. |
 | [`Ex11-Confined-Conductivity`](examples/Ex11-Confined-Conductivity) | Silicon films and wires at 300 K from the closed forms and a first-principles spectrum. A few seconds. |
 | [`Ex12-Re-emission`](examples/Ex12-Re-emission) | The published model against the default, and each change alone: conductivity and dip for rows of scatterers and resolved pores, and silicon with its phonon spectrum. About 4 minutes on 4 cores. |
+| [`Ex14-Pore-Row`](examples/Ex14-Pore-Row) | Rows of pores in silicon that scatter phonons as waves: the S matrix, seven packets in LAMMPS against it, and the conductivity and HCACF with it. About an hour and a half on 4 cores. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1175,6 +1227,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── endless_paths.py          Paths that go on after scattering in the crystal, in one mode or a spectrum
 │   ├── temperature_field.py      The same conductivity from single flights and a temperature field
 │   ├── palisade.py               All collisions of a phonon within a row of cylinders
+│   ├── pore_row.py               Ray tracing with rows of pores that scatter waves, from the Green's function
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
 │   ├── confined_conductivity.py  Films, wires and spheres in closed form
@@ -1205,7 +1258,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, and `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, and `pore_row.png` from Example 14.
 
 ## References
 
@@ -1231,3 +1284,5 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 18. E. Chávez-Ángel et al. *Reduction of the thermal conductivity in free-standing silicon nano-membranes investigated by non-invasive Raman thermometry.* APL Materials **2** (2014). [Full text](https://ddd.uab.cat/record/204830?ln=en). The point is their 9 ± 2 W/(m K) at 9 nm over 148 W/(m K)
 19. J. Cuffe et al. *Reconstructing phonon mean-free-path contributions to thermal conductivity using nanoscale membranes.* Physical Review B **91**, 245423 (2015). [arXiv:1408.6747](https://arxiv.org/abs/1408.6747). The points are the 13 % and 74 % of the bulk value that the abstract gives for the range of 15 nm to 1.5 µm
 20. J.-P. M. Péraud, N. G. Hadjiconstantinou. *An alternative approach to efficient simulation of micro/nanoscale phonon transport.* Applied Physics Letters **101**, 153114 (2012). [arXiv:1206.3316](https://arxiv.org/abs/1206.3316), Eq. 2
+21. Z.-Y. Ong. *Atomistic S-matrix method for numerical simulation of phonon reflection, transmission and boundary scattering.* [arXiv:1811.02732](https://arxiv.org/abs/1811.02732)
+22. *Quantitatively predicting modal thermal conductivity of nanocrystalline Si by full-band Monte Carlo simulations.* Physical Review B **104**, 195303 (2021). [doi:10.1103/PhysRevB.104.195303](https://doi.org/10.1103/PhysRevB.104.195303), [arXiv:2108.02339](https://arxiv.org/abs/2108.02339)
