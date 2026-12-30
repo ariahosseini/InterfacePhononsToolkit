@@ -22,8 +22,8 @@ in Peraud and Hadjiconstantinou, Appl. Phys. Lett. 101, 153114 (2012), arXiv:120
 one field g. The averages above are sums over the modes with the weights C_i/tau_i, and g follows from the sums. This is why
 the conductivity of a spectrum is not a sum of gray conductivities.
 
-The place where flights start is taken as evenly distributed if there is detailed balance. The palisade models and uniform
-emission do not have it. There the distribution is computed too, from the condition that it does not change from one flight
+The place where flights start is taken as evenly distributed if there is detailed balance. Uniform emission and palisades
+with a single collision do not have it. There the distribution is computed too, from the condition that it does not change from one flight
 to the next, and g from its definition and not from the minimum.
 
 P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2.

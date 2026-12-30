@@ -1,10 +1,11 @@
 """
-How much the ray tracing changes with the cosine law and with energy that is emitted again, from the published model
+How much the ray tracing changes from the published model: cosine law, energy that is emitted again, second collisions
 
 In P2 and P3 diffuse surfaces emit uniformly over the half-sphere, and the path of a phonon ends where it scatters inside the
 crystal. By default this toolkit uses the cosine law and emits the energy again at the same place, see util/endless_paths.py.
-The script runs the published model, each change alone, and both, for the four models of P2, for the resolved pores of P3
-Fig. 7 with diffuse surfaces, and for silicon with its phonon spectrum at 300 K between those pores.
+In the palisades of P2 a phonon also leaves a row after one collision. By default it can strike the next cylinder too, see
+util/palisade.py. The script runs the published model, each change alone, and all, for the four models of P2, for the
+resolved pores of P3 Fig. 7 with diffuse surfaces, and for silicon with its phonon spectrum at 300 K between those pores.
 
     python COMPARE.py                  # about 4 minutes on 4 cores
     python COMPARE.py --phonons 1000   # quick look
@@ -28,8 +29,8 @@ from util.pore_ray_tracing import LAYOUTS, PoreLattice, pore_suppression_table, 
 from util.ray_tracing import PUBLISHED
 
 SILICON = Path(__file__).parents[1] / "Ex11-Confined-Conductivity" / "Datafiles" / "silicon-300K.csv.gz"
-VARIANTS = {"published": PUBLISHED, "cosine": dict(emission="cosine", re_emission=False),
-            "re-emission": dict(emission="uniform", re_emission=True), "both": {}}
+VARIANTS = {"published": PUBLISHED, "cosine": PUBLISHED | dict(emission="cosine"),
+            "re-emission": PUBLISHED | dict(re_emission=True), "all": {}, "collisions": PUBLISHED | dict(second_collision=True)}
 SPACING, PITCH, RADIUS = 54.3, 13.03, 5.43  # [nm], P3 Fig. 7
 ROWS = [(mode, alpha, kn) for mode in MODES for alpha in (0.5, 0.85, 1.0) for kn in (0.1, 0.3, 1.0, 2.5, 10.0)]
 PORES = [(layout, None, kn) for layout in LAYOUTS for kn in (0.1, 0.32, 1.0, 3.2, 10.0, 100.0)]
@@ -98,33 +99,36 @@ def main(phonons=10000, seed=0, rows=ROWS, pores=PORES, spacings=(54.3e-9, 200e-
     Print the tables
 
     :returns
-        gray: {(kind, alpha, kn): array with one line for each of VARIANTS, see simulate}
+        gray: {(kind, alpha, kn): array with one line for each of VARIANTS, see simulate}. "collisions" is NaN if there are no
+            palisades
         crystal: {(layout, variant): result of silicon}
     """
 
     cases = [*rows, *pores]
-    names = list(VARIANTS)
-    seeds = iter(np.random.SeedSequence(seed).spawn(len(names)*len(cases) + 6))
+    names = list(VARIANTS)[:4]
+    palisades = [case for case in cases if case[0].endswith("Cyli")]
+    seeds = iter(np.random.SeedSequence(seed).spawn(len(names)*len(cases) + 6 + len(palisades)))
     jobs = [(*case, name, phonons, next(seeds)) for case in cases for name in names]
     crystals = [(layout, name, spacings, 2*phonons, next(seeds)) for layout in LAYOUTS
-                for name in ("published", "cosine", "both")]
+                for name in ("published", "cosine", "all")]
+    jobs += [(*case, "collisions", phonons, next(seeds)) for case in palisades]
     with ProcessPoolExecutor() as pool:
-        values = list(pool.map(simulate, jobs))
+        values = {job[:4]: value for job, value in zip(jobs, pool.map(simulate, jobs))}
         crystal = {job[:2]: value for job, value in zip(crystals, pool.map(silicon, crystals))}
-    gray = {case: np.array(values[4*i:4*i + 4]) for i, case in enumerate(cases)}
+    gray = {case: np.array([values.get((*case, name), [np.nan]*5) for name in VARIANTS]) for case in cases}
 
-    print("kappa_x over the bulk\nmodel      alpha      Kn" + "".join(f"{name:>19}" for name in names) + "    both/published")
+    print("kappa_x over the bulk\nmodel      alpha      Kn" + "".join(f"{name:>19}" for name in VARIANTS) + "    all/published")
     for (kind, alpha, kn), lines in gray.items():
         ratio = lines[3, 0]/lines[0, 0]
         error = np.hypot(lines[3, 1], ratio*lines[0, 1])/lines[0, 0]
         print(f"{kind:10} {'' if alpha is None else alpha:5} {kn:7.2f}"
-              + "".join(f"   {round(line[0], 6) + 0:.4f} +- {line[1]:.4f}" for line in lines)
+              + "".join(f"   {round(line[0], 6) + 0:.4f} +- {line[1]:.4f}" if np.isfinite(line[0]) else " "*19 for line in lines)
               + f"  {100*(ratio - 1):+6.1f} +- {100*error:.1f} %")
     print("\nDip of the HCACF over the bulk value at time 0, and its time over the mean lifetime")
     for (kind, alpha, kn), lines in gray.items():
         print(f"{kind:10} {'' if alpha is None else alpha:5} {kn:7.2f}"
               + "".join(f"   {line[2]:+.3f} +- {line[3]:.3f} at {line[4]:.2f}" if np.isfinite(line[2]) else
-                        f"{'no dip':>26}" for line in lines))
+                        f"{'no dip' if np.isfinite(line[0]) else '':>26}" for line in lines))
     print("\nSilicon, 300 K, W/(m K)\npores      variant    " + "".join(f"{1e9*d:12.0f} nm" for d in spacings))
     for (layout, name), (kappa, kappa_se) in crystal.items():
         print(f"{layout:10} {name:11}" + "".join(f"{k:8.2f} +- {e:.2f}" for k, e in zip(kappa, kappa_se)))

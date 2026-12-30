@@ -9,7 +9,8 @@ participation_ratio.png and Transmission_si_ge.png are drawn by PLOT.py in examp
 examples/Ex7-Transmission, from stored tables.
 
 Nothing is fitted. Ray tracing is in units where the group velocity and the mean lifetime are 1; seeds are fixed. It uses the
-defaults of the toolkit unless a label says "published": cosine emission, and energy that is emitted again in the crystal.
+defaults of the toolkit unless a label says "published": cosine emission, energy that is emitted again in the crystal, and all
+collisions within a palisade.
 """
 
 import argparse
@@ -36,8 +37,14 @@ from util.confined_conductivity import (
 from util.dynam import acoustic_phonon, brillouin_zone_modes, dynamical_matrix, phonon_bands, wavepacket
 from util.hcacf_analysis import scattering_strength
 from util.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
-from util.phonon_ensemble import scatter, simulate_ensemble
-from util.phonon_spectrum import PhononSpectrum, matthiessen_suppression, multigray_conductivity
+from util.palisade import meet_row, mirror
+from util.phonon_ensemble import _emit, scatter, simulate_ensemble
+from util.phonon_spectrum import (
+    PhononSpectrum,
+    matthiessen_suppression,
+    multigray_conductivity,
+    suppression_table,
+)
 from util.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
 from util.ray_tracing import PT, PUBLISHED, random_half_space_direction
 from util.scattering_limits import specular_wall_acf, wall_conductivity
@@ -224,6 +231,103 @@ def emission():
     ax_e.legend(loc="upper left")
     ax_e.set(xlabel=r"Cosine to the surface normal, $\mu_n$", ylabel="Probability density", xlim=(0, 1),
              title="(c) Diffuse emission laws")
+    return fig
+
+
+def row_of_pores(job):
+
+    """
+    Rows of cylinders at Kn = 1, "job" is (mode, alpha, seed)
+
+    :returns
+        passed: list
+            Share of an isotropic gas that gets through one row with the first collision only, and with all [unit-less]
+        kappa: list
+            kappa_x over the bulk and its standard error, with the first collision only, with all, and for resolved pores that
+            are 33 times closer than the rows [unit-less], None for alpha = 1, where the pores of the lattice would touch
+    """
+
+    mode, alpha, seed = job
+    rng = np.random.default_rng(seed)
+    gas = _emit(np.tile([1.0, 0, 0], (200000, 1)), "cosine", rng)
+    passed, kappa = [], []
+    for second in (False, True):
+        passed.append(np.mean(scatter(gas, mode, alpha, "cosine", rng, second)[:, 0] > 0))
+        table = suppression_table(mode, alpha, [1.0], 40000, rng=rng, second_collision=second)
+        kappa.append((table.suppression[0], table.suppression_se[0]))
+    if 0 < alpha < 1:
+        table = pore_suppression_table(PoreLattice(1, 0.03, 0.015*alpha), [1.0], 40000, float(mode == "SpecCyli"), rng=rng)
+        kappa.append((table.suppression[0], table.suppression_se[0]))
+    else:
+        kappa.append(None)
+    return passed, kappa
+
+
+def palisade():
+
+    """
+    The second collision within a row of cylinders: one path, the share that gets through, and the conductivity
+    """
+
+    fig, (ax_path, ax_pass, ax_k) = plt.subplots(1, 3, figsize=(10.5, 3.7), width_ratios=[0.8, 1, 1])
+
+    radius, height = 0.42, 0.335  # Of the cylinders and of the path that comes in, over the distance of the pores
+    for z in (0, 1):
+        ax_path.add_patch(plt.Circle((0, z), radius, facecolor="#dddddd", edgecolor=MUTED))
+    normals = []
+
+    def reflect(direction, normal):
+        normals.append(normal[0, ::2])
+        return mirror(direction, normal)
+
+    class Fixed:  # In place of random numbers: the phonon hits, at the given height
+        values = iter([0.0, (height/radius + 1)/2])
+
+        def random(self, num):
+            return np.full(num, next(self.values))
+
+    out = meet_row(np.array([[1.0, 0, 0]]), 2*radius, reflect, Fixed())[0, ::2]
+    centers = [np.array([0, 0]), np.array([0, 1]), np.array([0, 0]), np.array([0, 1])]
+    places = [center + radius*normal for center, normal in zip(centers, normals)]
+    path = np.array([[-0.95, height], *places, places[-1] + 0.62*out])
+    ax_path.plot(*path[:-1].T, color=BLUE)
+    ax_path.annotate("", path[-1], path[-2], arrowprops=dict(arrowstyle="-|>", color=BLUE, linewidth=1.8, shrinkA=0))
+    ax_path.plot(*np.array(places).T, "o", color=BLUE, markersize=6, markeredgecolor="white")
+    along = (places[1] - places[0])/np.linalg.norm(places[1] - places[0])
+    ax_path.annotate("", places[0] + 1.32*along, places[0],
+                     arrowprops=dict(arrowstyle="-|>", color=ORANGE, linewidth=1.8, linestyle="--", shrinkA=0))
+    ax_path.set(xlim=(-1, 1), ylim=(-0.5, 1.75), aspect="equal", xlabel="x", ylabel="z", xticks=[], yticks=[],
+                title="(a) Path through a row")
+    ax_path.grid(False)
+    ax_path.legend([plt.Line2D([], [], color=ORANGE, linestyle="--"), plt.Line2D([], [], color=BLUE)],
+                   ["first collision only", "all collisions"], loc="upper left", handlelength=1.6)
+
+    alphas = np.array([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 1.0])
+    shown = MODELS[2:]
+    jobs = [(mode, alpha, 100*m + a) for m, (mode, *_) in enumerate(shown) for a, alpha in enumerate(alphas)]
+    with ProcessPoolExecutor() as pool:
+        results = list(pool.map(row_of_pores, jobs))
+    for m, (_, label, color, marker) in enumerate(shown):
+        mine = results[m*len(alphas):(m + 1)*len(alphas)]
+        for second, style in enumerate(("--", "-")):
+            ax_pass.plot(alphas, [passed[second] for passed, _ in mine], style, color=color)
+            ax_k.plot(alphas, [kappa[second][0] for _, kappa in mine], style, color=color)
+        pores = np.array([(alpha, *kappa[2]) for alpha, (_, kappa) in zip(alphas, mine) if kappa[2]])
+        ax_k.errorbar(*pores.T, fmt=marker, color=color, markersize=6, markeredgecolor="white")
+        for alpha, (passed, kappa) in zip(alphas, mine):
+            print(f"  {label}, alpha = {alpha}: through a row {passed[0]:.3f} -> {passed[1]:.3f}, kappa_x at Kn = 1 "
+                  + ", ".join("" if k is None else f"{k[0]:.4f} +- {k[1]:.4f}" for k in kappa))
+    ax_pass.set(title="(b) One row, isotropic gas", xlabel=r"$\alpha$", ylabel="Share that gets through", xlim=(0, 1.02),
+                ylim=(0, 1.02))
+    ax_k.set(title="(c) Conductivity, Kn = 1", xlabel=r"$\alpha$", ylabel=r"$\kappa_x/\kappa_\mathrm{bulk}$", xlim=(0, 1.02),
+             ylim=(0, 1.02))
+    handles = [plt.Line2D([], [], color=color, label=label) for _, label, color, _ in shown]
+    handles += [plt.Line2D([], [], color=MUTED, linestyle="--", label="First collision only"),
+                plt.Line2D([], [], color=MUTED, label="All collisions (default)")]
+    ax_pass.legend(handles=handles, loc="lower left")
+    ax_k.legend(handles=[plt.Line2D([], [], color=color, marker=marker, linestyle="", markeredgecolor="white", markersize=6,
+                                    label=label.replace("palisade", "resolved pores")) for _, label, color, marker in shown],
+                loc="upper right")
     return fig
 
 
@@ -667,7 +771,7 @@ def mismatch_full_band():
     return fig
 
 
-FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, hcacf=hcacf,
+FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, palisade=palisade, hcacf=hcacf,
                conductivity=conductivity, super_suppression=super_suppression, pores=pores, re_emission=re_emission,
                confined=confined, silicon_packet=silicon_packet, band_crossing=band_crossing, mismatch=mismatch,
                mismatch_full_band=mismatch_full_band)

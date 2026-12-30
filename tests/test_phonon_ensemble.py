@@ -13,10 +13,10 @@ from util.scattering_limits import dilute_palisade_conductivity, specular_wall_a
 LAWS = ["uniform", "cosine"]
 
 
-def conductivity(mode, kn, alpha, emission="cosine", num_phonons=40000, seed=1):
+def conductivity(mode, kn, alpha, emission="cosine", num_phonons=40000, seed=1, second_collision=True):
     """kappa over kappa_bulk and its standard error. It has no time-step error, so the time bins can be coarse"""
     r = simulate_ensemble(mode, 1, 1, 1/kn, alpha, num_phonons, emission, seed, time_step=0.5, chunk=20000,
-                          re_emission=False)
+                          re_emission=False, second_collision=second_collision)
     return 3*r.kappa, 3*r.kappa_se, 3*r.v_squared, 3*r.v_squared_se
 
 
@@ -68,7 +68,7 @@ def test_specular_scatterers_leave_the_pore_axis_alone(mode):
     assert abs(kappa[1] - 1) < 4*error[1]
 
 
-def test_cosine_walls_keep_the_gas_isotropic_and_uniform_walls_do_not():
+def test_cosine_walls_keep_the_gas_isotropic_and_uniform_walls_do_not():  # Palisades: test_palisade.py
     *_, cosine, error = conductivity("DiffWall", 10, 0.85, "cosine")
     assert np.all(np.abs(cosine - 1) < 4*error)
     *_, uniform, error = conductivity("DiffWall", 10, 0.85, "uniform")
@@ -103,11 +103,13 @@ def test_scatter_keeps_unit_vectors(mode, emission):
         assert np.all(after[changed, 0]*before[changed, 0] < 0)
 
 
-@pytest.mark.parametrize("emission", LAWS)
-@pytest.mark.parametrize("mode", ["DiffWall", "SpecCyli", "DiffCyli"])
-def test_agrees_with_the_time_stepping_code(mode, emission):
-    *_, km, ke = rt.average_phonons(10, 150, 12.5, 501, 1.0, 1.0, 1/1.5, 0.85, mode, rng=6, emission=emission)
-    kappa, error, *_ = conductivity(mode, 1.5, 0.85, emission)
+@pytest.mark.parametrize("mode, emission, second_collision", [
+    ("DiffWall", "uniform", True), ("DiffWall", "cosine", True), ("SpecCyli", "cosine", True), ("SpecCyli", "cosine", False),
+    ("DiffCyli", "uniform", True), ("DiffCyli", "cosine", True), ("DiffCyli", "uniform", False)])
+def test_agrees_with_the_time_stepping_code(mode, emission, second_collision):
+    *_, km, ke = rt.average_phonons(10, 150, 12.5, 501, 1.0, 1.0, 1/1.5, 0.85, mode, rng=6, emission=emission,
+                                    second_collision=second_collision)
+    kappa, error, *_ = conductivity(mode, 1.5, 0.85, emission, second_collision=second_collision)
     # 4 % for the time step of the older code
     assert np.all(np.abs(3*km[:, -1] - kappa) < 4*np.hypot(3*ke[:, -1], error) + 0.04)
 
@@ -135,8 +137,8 @@ def test_defaults_and_the_published_model(mode):
     def run(**options):
         return simulate_ensemble(mode, 1, 1, 0.5, 0.8, 200, rng=7, time_step=0.05, **options).kappa
 
-    assert np.array_equal(run(), run(emission="cosine", re_emission=True))
-    assert np.array_equal(run(**rt.PUBLISHED), run(emission="uniform", re_emission=False))
+    assert np.array_equal(run(), run(emission="cosine", re_emission=True, second_collision=True))
+    assert np.array_equal(run(**rt.PUBLISHED), run(emission="uniform", re_emission=False, second_collision=False))
     assert not np.any(run() == run(**rt.PUBLISHED))
     direction = rt.random_half_space_direction([1, 0, 0], rng=1)
     assert np.array_equal(direction, rt.random_half_space_direction([1, 0, 0], "cosine", 1))

@@ -4,12 +4,14 @@ Conductivity from single flights and a temperature field, for one mode and for m
 Against exact results and against long paths, which know nothing of the field. The spectrum is made up for testing.
 """
 
+from functools import partial
+
 import numpy as np
 import pytest
 
 from util import phonon_ensemble, pore_ray_tracing
 from util.endless_paths import Gas, average
-from util.phonon_ensemble import simulate_ensemble
+from util.phonon_ensemble import MODES, simulate_ensemble
 from util.phonon_spectrum import (
     PhononSpectrum,
     cumulative_conductivity,
@@ -54,8 +56,8 @@ def test_walls_match_the_boltzmann_equation(mode, reflection, alpha):
     assert np.all(table.suppression_se[KN > 0.2] < 0.06*exact[KN > 0.2])
 
 
-@pytest.mark.parametrize('mode', ['SpecWall', 'DiffWall'])
-def test_closed_walls_let_no_heat_through(mode):
+@pytest.mark.parametrize('mode', MODES)
+def test_closed_rows_let_no_heat_through(mode):
     table = suppression_table(mode, 1.0, KN, 2000, rng=2)
     assert table.suppression == pytest.approx(0, abs=1e-9)
     kappa, kappa_se = multigray_conductivity(SPECTRUM, table, 1.0)
@@ -65,11 +67,14 @@ def test_closed_walls_let_no_heat_through(mode):
                                   1.0)[0] > 0.1
 
 
-@pytest.mark.parametrize('mode, emission', [('SpecCyli', 'cosine'), ('DiffCyli', 'cosine'), ('DiffWall', 'uniform')])
+@pytest.mark.parametrize('mode, emission, second_collision', [
+    ('SpecCyli', 'cosine', True), ('DiffCyli', 'cosine', True), ('DiffCyli', 'uniform', True),
+    ('SpecCyli', 'cosine', False), ('DiffCyli', 'cosine', False), ('DiffWall', 'uniform', True)])
 @pytest.mark.parametrize('kn', [0.3, 3])
-def test_rows_without_detailed_balance_agree_with_long_paths(mode, emission, kn):
-    table = suppression_table(mode, 0.9, [kn], 40000, emission, rng=3)
-    run = simulate_ensemble(mode, 1, 1, 1/kn, 0.9, 5000, emission, rng=4, time_step=0.5)
+def test_rows_agree_with_long_paths(mode, emission, second_collision, kn):
+    """Only the first two cases obey detailed balance"""
+    table = suppression_table(mode, 0.9, [kn], 40000, emission, rng=3, second_collision=second_collision)
+    run = simulate_ensemble(mode, 1, 1, 1/kn, 0.9, 5000, emission, rng=4, time_step=0.5, second_collision=second_collision)
     assert agree(table.suppression[0], table.suppression_se[0], 3*run.kappa_cv[0], 3*run.kappa_cv_se[0])
 
 
@@ -103,13 +108,14 @@ def test_short_mean_free_paths_follow_fouriers_law():
     assert table.suppression_se[0] < 0.02
 
 
-@pytest.mark.parametrize('mode, emission, alpha', [
-    ('SpecWall', 'cosine', 0.85), ('DiffWall', 'cosine', 0.85), ('DiffWall', 'uniform', 0.85), ('DiffCyli', 'cosine', 0.85),
-    ('SpecCyli', 'cosine', 1.0)])
-def test_modes_that_exchange_energy_between_rows(mode, emission, alpha):
-    table = suppression_table(mode, alpha, KN, 20000, emission, rng=10)
+@pytest.mark.parametrize('mode, emission, alpha, second_collision', [
+    ('SpecWall', 'cosine', 0.85, True), ('DiffWall', 'cosine', 0.85, True), ('DiffWall', 'uniform', 0.85, True),
+    ('DiffCyli', 'cosine', 0.85, True), ('SpecCyli', 'cosine', 0.9, True), ('SpecCyli', 'cosine', 1.0, False)])
+def test_modes_that_exchange_energy_between_rows(mode, emission, alpha, second_collision):
+    table = suppression_table(mode, alpha, KN, 20000, emission, rng=10, second_collision=second_collision)
     kappa, error = multigray_conductivity(SPECTRUM, table, 1.0)
-    assert agree(kappa, error, *paths(phonon_ensemble._trace_endless, mode, 1.0, alpha, emission))
+    assert agree(kappa, error, *paths(partial(phonon_ensemble._trace_endless, second_collision=second_collision), mode, 1.0,
+                                     alpha, emission))
     assert error < 0.04*kappa
 
 

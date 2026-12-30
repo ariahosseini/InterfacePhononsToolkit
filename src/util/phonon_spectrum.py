@@ -198,7 +198,8 @@ def knudsen_grid(kn, default) -> np.ndarray:
 
 def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000, emission: str = "cosine",
                       rng=None, correlation: bool | None = None, time_step: float = 0.04,
-                      max_lag: float = 8.0, re_emission: bool = True) -> SuppressionTable:
+                      max_lag: float = 8.0, re_emission: bool = True,
+                      second_collision: bool = True) -> SuppressionTable:
 
     """
     Run the ray tracing of phonon_ensemble over a range of Knudsen numbers
@@ -226,6 +227,8 @@ def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000
         re_emission: bool
             True conserves the energy of phonons that scatter inside the crystal, see above. ray_tracing.PUBLISHED has the
             settings of P2 and P3
+        second_collision: bool
+            Only for the palisades, see simulate_ensemble
     :returns
         table: SuppressionTable
     """
@@ -237,21 +240,22 @@ def suppression_table(mode: str, alpha: float, kn=None, num_phonons: int = 20000
     if re_emission:
         check_scatterers(mode, alpha, emission)
         num = num_phonons + num_phonons % 2
-        return field_table(kn, [field_moments(mode, value, alpha, num, emission, rng) for value in kn],
-                           field_shape(mode, emission))
+        return field_table(kn, [field_moments(mode, value, alpha, num, emission, rng, second_collision=second_collision)
+                                for value in kn], field_shape(mode, emission, second_collision))
 
     rows = []
     for value in kn:
         lag = np.empty(0)
         run = simulate_ensemble(mode, 1.0, 1.0, 1/value, alpha, num_phonons, emission, rng, time_step=0.5,
-                                re_emission=False)
+                                re_emission=False, second_collision=second_collision)
         rows.append([3*run.kappa_cv[0], 3*run.kappa_cv_se[0], lag, lag, lag])
         if not correlation:
             continue
         step = min(time_step/value, 0.01)
         few = max(int(num_phonons*min(1, 10/value)), 10)
         run = simulate_ensemble(mode, 1.0, 1.0, 1/value, alpha, few, emission, rng, time_step=step,
-                                max_lag=max_lag, chunk=max(int(4e6*step/20), 1), re_emission=False)
+                                max_lag=max_lag, chunk=max(int(4e6*step/20), 1), re_emission=False,
+                                second_collision=second_collision)
         keep = _thin(len(run.time))
         rows[-1][2:] = run.time[keep], 3*run.acf[keep], 3*run.acf_se[keep]
 
@@ -488,7 +492,7 @@ def correlation_of_spectrum(spectrum: PhononSpectrum, trace, time, num_phonons: 
 
 
 def spectrum_acf(spectrum: PhononSpectrum, mode: str, alpha: float, spacing: float, time, num_phonons: int = 20000,
-                 emission: str = "cosine", rng=None, chunk: int = 2000):
+                 emission: str = "cosine", rng=None, chunk: int = 2000, second_collision: bool = True):
 
     """
     Heat current auto-correlation along x of the whole spectrum, with energy that is emitted again in other modes: P3 Eq. 9
@@ -498,7 +502,7 @@ def spectrum_acf(spectrum: PhononSpectrum, mode: str, alpha: float, spacing: flo
     so take the conductivity from multigray_conductivity, which has far less noise. Modes with the lifetime 0 are left out.
 
     :arg
-        mode, alpha, emission, chunk: see phonon_ensemble.simulate_ensemble
+        mode, alpha, emission, chunk, second_collision: see phonon_ensemble.simulate_ensemble
         spacing: float
             Distance d between the rows of scatterers [m]
         time: array_like
@@ -513,8 +517,8 @@ def spectrum_acf(spectrum: PhononSpectrum, mode: str, alpha: float, spacing: flo
         raise ValueError(f"spacing must be positive, not {spacing}")
     rng = np.random.default_rng(rng)
     return correlation_of_spectrum(
-        spectrum, lambda recorder, num, gas: _trace_endless(recorder, num, mode, spacing, alpha, emission, rng, gas), time,
-        num_phonons, chunk)
+        spectrum, lambda recorder, num, gas: _trace_endless(recorder, num, mode, spacing, alpha, emission, rng, gas,
+                                                          second_collision), time, num_phonons, chunk)
 
 
 def cumulative_conductivity(spectrum: PhononSpectrum, table: SuppressionTable = None, spacing: float = None):
