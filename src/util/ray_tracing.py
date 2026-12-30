@@ -21,12 +21,14 @@ import numpy as np
 from scipy import integrate
 
 from .autocorrelation_func import acf, acf_fft
+from .palisade import meet_row, mirror
 
 EMISSION_LAWS = ("uniform", "cosine")  # How a diffuse surface re-emits, see random_half_space_direction
 
 # The ray tracing model of P2 and P3 (Greaney et al., Nanomaterials 14, 795 (2024)). Pass it to simulate_ensemble,
-# simulate_pores, suppression_table or pore_suppression_table as **PUBLISHED
-PUBLISHED = {"emission": "uniform", "re_emission": False}
+# simulate_pores, suppression_table or pore_suppression_table as **PUBLISHED. "second_collision" is for the palisades, see
+# palisade.py. Resolved pores have all collisions, also in the papers
+PUBLISHED = {"emission": "uniform", "re_emission": False, "second_collision": False}
 
 
 def time_index(time: float, max_time: float, time_steps: int) -> int:
@@ -342,16 +344,6 @@ def get_random_phonon_diff_wall(tau_max: float, time_intervals: int,
     return acf_func, Int
 
 
-def random_beta_angle(beta_min: float, beta_max: float, rng=None):
-
-    """
-    Draw the angle of incidence on a cylinder [rad] between "beta_min" and "beta_max" [rad], cosine-weighted
-    """
-
-    rng = _random_generator(rng)
-    return np.arcsin(rng.random() * (np.sin(beta_max) - np.sin(beta_min))+np.sin(beta_min))
-
-
 def PT(theta_prime: float, alpha: float):
 
     """
@@ -363,7 +355,8 @@ def PT(theta_prime: float, alpha: float):
 
 
 def get_random_phonon_spec_cyli(tau_max: float, time_intervals: int,
-                                    v_g: float, tau_mean: float, L: float, alpha: float, rng=None):
+                                    v_g: float, tau_mean: float, L: float, alpha: float, rng=None,
+                                    second_collision: bool = True):
 
     """
     A method to compute auto-correlation for phonons between cylindrical pores with spectral scattering
@@ -383,6 +376,9 @@ def get_random_phonon_spec_cyli(tau_max: float, time_intervals: int,
             The probability of reflection [unit-less]
         rng: None, int or np.random.Generator
             Source of random numbers, see the module docstring
+        second_collision: bool
+            True follows a phonon from cylinder to cylinder within a row, see palisade.py. False stops after the first
+            collision, as in P2
     :returns
         acf_func: np.ndarray
             Auto-correlation [velocity^2 * time], shape (3, time_intervals)
@@ -401,8 +397,6 @@ def get_random_phonon_spec_cyli(tau_max: float, time_intervals: int,
     v = v_g * nv
 
     direction = float(np.sign(v[0]))  # Find the direction along x
-    vxz = np.sqrt((v[0])**2 + (v[2])**2)  # Phonon group velocity vector
-    theta_prime = np.arctan2(v[2], v[0])  # Phonon group velocity vector angel
 
     # Get random starting position and time of flight to the wall
     x = rng.uniform(0, L)  # Get random starting position
@@ -412,36 +406,14 @@ def get_random_phonon_spec_cyli(tau_max: float, time_intervals: int,
     r_tau = rng.random()  # Random number between 0 and 1
     tau_o = -tau_mean * np.log(1 - r_tau)  # Phonon annihilation time
 
-    reflection = 0
-    transmitted = 0
+    # Find annihilation time index
     tau_o_ind = int(round((time_intervals-1)*tau_o/tau_max))
     max_tau_ind = min(tau_o_ind, time_intervals)
 
     for i in range(max_tau_ind):
 
         if time[i] >= tau_hit:
-
-            T = PT(theta_prime, alpha)
-            beta_min = -np.pi/2
-            beta_max = np.pi/2
-            if T < 0:           # We have shadowing and so need to adjust the limits on the
-                # possible incidence angles Beta
-                if np.sin(theta_prime) * np.cos(theta_prime) >= 0:
-                    beta_min = np.arcsin(1 - (2 * np.abs(np.cos(theta_prime)))/alpha)
-                else:
-                    beta_max = -np.arcsin(1 - (2 * np.abs(np.cos(theta_prime)))/alpha)
-                beta = random_beta_angle(beta_min, beta_max, rng)
-                reflection += 1
-            else:
-                if rng.random() < T: # Transmitted
-                    beta = np.pi/2
-                    transmitted += 1
-                else:  # Scattered
-                    beta = random_beta_angle(beta_min, beta_max, rng)
-                    reflection += 1
-            theta_prime += np.pi - (2*beta)  # New direction of travel in the x-z plane
-            v[0] = vxz * np.cos(theta_prime)
-            v[2] = vxz * np.sin(theta_prime)
+            v = v_g * meet_row(v[None]/v_g, alpha, mirror, rng, second_collision)[0]
             tau_hit += L/np.abs(v[0])
         J[:, i] = v  # Heat flux
 
@@ -453,13 +425,13 @@ def get_random_phonon_spec_cyli(tau_max: float, time_intervals: int,
 
 def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
                                     v_g: float, tau_mean: float, L: float, alpha: float, rng=None,
-                                    emission: str = "cosine"):
+                                    emission: str = "cosine", second_collision: bool = True):
 
     """
     compute auto-correlation for phonons between cylindrical pores with diffusive scattering
 
-    P2 section 3.2.2 and SI D. The point where the phonon strikes a cylinder is drawn as in the specular model (Eqs. 36
-    to 38). It fixes the surface normal, at the angle chi + pi - beta in the x-z plane, and the phonon leaves in a new
+    P2 section 3.2.2 and SI D. The point where the phonon first strikes a cylinder is drawn as in the specular model (Eqs.
+    36 to 38). It fixes the surface normal, at the angle chi + pi - beta in the x-z plane, and the phonon leaves in a new
     random direction in the half-space of that normal. The new direction is three-dimensional: the velocity along the
     pores (y) changes too, unlike in the specular model.
 
@@ -480,6 +452,9 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
             Source of random numbers, see the module docstring
         emission: str
             Law for the direction after a diffuse reflection, "uniform" or "cosine", see random_half_space_direction
+        second_collision: bool
+            True follows a phonon from cylinder to cylinder within a row, see palisade.py. False stops after the first
+            collision, as in P2
     :returns
         acf_func: np.ndarray
             Auto-correlation [velocity^2 * time], shape (3, time_intervals)
@@ -498,7 +473,6 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
     nv = np.array([np.cos(theta), np.sin(theta)*np.cos(phi), np.sin(theta)*np.sin(phi)])
     v = v_g * nv
     direction = float(np.sign(v[0]))  # Find the direction along x
-    theta_prime = np.arctan2(v[2], v[0])  # Phonon group velocity vector angel
 
     # Get random starting position and time of flight to the wall
     x = rng.uniform(0, L)  # Get random starting position
@@ -506,44 +480,21 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
 
     # Get random lifetime
     r_tau = rng.random()  # Random number between 0 and 1
-    tau_o = -tau_mean * np.log(1 - r_tau) # Phonon annihilation time
-
-    reflection = 0
-    transmitted = 0
+    tau_o = -tau_mean * np.log(1 - r_tau)  # Phonon annihilation time
 
     # Find annihilation time index
     tau_o_ind = int(round((time_intervals-1)*tau_o/tau_max))
     max_tau_ind = min(tau_o_ind, time_intervals)
 
+    def reflect(_, normal):
+        return random_half_space_direction(normal[0], emission, rng)[None]
+
     for i in range(max_tau_ind):
 
         if time[i] >= tau_hit:
-
-            T = PT(theta_prime, alpha)
-            beta_min = -np.pi/2
-            beta_max = np.pi/2
-            if T < 0:       # We have shadowing and so need to adjust the limits on the
-                            # possible incidence angles Beta
-                if np.sin(theta_prime) * np.cos(theta_prime) >= 0:
-                    beta_min = np.arcsin(1 - (2 * np.abs(np.cos(theta_prime)))/alpha)
-                else:
-                    beta_max = -np.arcsin(1 - (2 * np.abs(np.cos(theta_prime)))/alpha)
-                beta = random_beta_angle(beta_min, beta_max, rng)
-                reflection += 1
-            else:
-                if rng.random() < T:  # Transmitted
-                    beta = None
-                    transmitted += 1
-                else:  # Scattered
-                    beta = random_beta_angle(beta_min, beta_max, rng)
-                    reflection += 1
-            if beta is not None:
-                normal_angle = theta_prime + np.pi - beta  # Surface normal in the x-z plane, P2 SI D
-                normal = [np.cos(normal_angle), 0, np.sin(normal_angle)]
-                v = v_g * random_half_space_direction(normal, emission, rng)
-                theta_prime = np.arctan2(v[2], v[0])
+            v = v_g * meet_row(v[None]/v_g, alpha, reflect, rng, second_collision)[0]
             tau_hit += L/np.abs(v[0])
-        J[:,i] = v  # Heat flux
+        J[:, i] = v  # Heat flux
 
     acf_func = acf(time, J)  # Auto-correlation
     # Intensity
@@ -554,7 +505,7 @@ def get_random_phonon_diff_cyli(tau_max: float, time_intervals: int,
 
 def average_phonons(num_blocks: int, samples_per_block: int, tau_max: float,
                     time_intervals: int, v_g: float, tau_mean: float, L: float, alpha: float, mode: str, rng=None,
-                    emission: str = "cosine"):
+                    emission: str = "cosine", second_collision: bool = True):
 
     """
     Average over num_blocks of samples_per_block
@@ -583,6 +534,9 @@ def average_phonons(num_blocks: int, samples_per_block: int, tau_max: float,
         emission: str
             Law for the direction after a diffuse reflection, "uniform" or "cosine", see random_half_space_direction.
             Ignored by the specular modes
+        second_collision: bool
+            True follows a phonon from cylinder to cylinder within a row, see palisade.py. False stops after the first
+            collision, as in P2. Ignored by the walls
     :returns
         ACFm: np.ndarray
             Mean of auto-correlation
@@ -610,10 +564,11 @@ def average_phonons(num_blocks: int, samples_per_block: int, tau_max: float,
                 acf_func, Int = get_random_phonon_diff_wall(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng,
                                                            emission)
             if mode == "SpecCyli":
-                acf_func, Int = get_random_phonon_spec_cyli(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng)
+                acf_func, Int = get_random_phonon_spec_cyli(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng,
+                                                           second_collision)
             if mode == "DiffCyli":
                 acf_func, Int = get_random_phonon_diff_cyli(tau_max, time_intervals, v_g, tau_mean, L, alpha, rng,
-                                                           emission)
+                                                           emission, second_collision)
 
             ACF[:, i] += acf_func
             kappa[:, i] += Int

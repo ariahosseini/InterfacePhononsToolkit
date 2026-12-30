@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, for one mean free path or a phonon spectrum, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `endless_paths`, `temperature_field`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, for one mean free path or a phonon spectrum, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `endless_paths`, `temperature_field`, `palisade`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
@@ -73,8 +73,8 @@ v_g, tau_mean, d = 6.0, 50.0, 120.0  # nm/ps, ps, nm: Kn = v_g*tau_mean/d = 2.5
 result = simulate_ensemble("DiffCyli", v_g, tau_mean, d, alpha=0.8, rng=1)
 
 kappa_bulk = v_g**2*tau_mean/3
-print("kappa/kappa_bulk along x, y, z:", result.kappa/kappa_bulk)      # 0.062, 0.54, 0.53
-print("standard errors:               ", result.kappa_se/kappa_bulk)   # 0.001, 0.006, 0.006
+print("kappa/kappa_bulk along x, y, z:", result.kappa/kappa_bulk)      # 0.050, 0.49, 0.41
+print("standard errors:               ", result.kappa_se/kappa_bulk)   # 0.001, 0.005, 0.004
 print("time and depth of the dip:     ", find_dip(result.time, result.acf, result.acf_se))
 ```
 
@@ -111,7 +111,7 @@ In molecular dynamics (MD) simulations of silicon with closely spaced pores, the
 
 The model does not impose a temperature gradient. It follows phonons in a system at equilibrium, builds the HCACF from their flux, and gets the conductivity from the Green-Kubo relation, as an equilibrium MD simulation does. Equation numbers below refer to the arXiv version of [[2](#references)], unless they say otherwise.
 
-**Two changes from the papers.** Diffuse surfaces emit by the cosine law, and the energy of a phonon that scatters inside the crystal is [emitted again](#energy-emitted-again) at the same place. In the papers diffuse surfaces emit uniformly over the half-sphere, and that energy is dropped. The setting `PUBLISHED` restores the model of the papers:
+**Three changes from the papers.** Diffuse surfaces emit by the cosine law, the energy of a phonon that scatters inside the crystal is [emitted again](#energy-emitted-again) at the same place, and a phonon can strike [several cylinders of a row](#pore-scattering-models). In the papers diffuse surfaces emit uniformly over the half-sphere, that energy is dropped, and a phonon leaves the row after one collision. The setting `PUBLISHED` restores the model of the papers:
 
 ```python
 from util.phonon_ensemble import simulate_ensemble
@@ -311,6 +311,18 @@ A specular cylinder turns the path to a new angle and leaves $`v_y`$ unchanged (
 
 A diffuse cylinder has its surface normal at the angle $`\chi+\pi-\beta`$ in the x-z plane. The phonon leaves in a random three-dimensional direction about that normal, so $`v_y`$ changes too.
 
+**Second collision.** After that the next cylinder of the row can be in the way. The papers neglect this, so in their model a phonon gets through a row even at α = 1, where the cylinders touch. Here the point that was struck and the new direction fix the path to the next cylinder. If the path meets it, the phonon is scattered there as well, until it leaves the row (`util.palisade`). This needs no new parameter. `second_collision=False` restores the single collision.
+
+![Second collision within a row of cylinders](figs/palisade.png)
+
+*(a) A phonon between two mirror cylinders at α = 0.84. (b) Share of an isotropic phonon gas that gets through one row. (c) Conductivity across the rows at Kn = 1, with energy that is emitted again. Lines: palisade models. Markers: [resolved pores](#resolved-pores) that are 33 times closer to each other than the rows. Nothing is fitted.*
+
+Three exact results, derived for the tests of this toolkit, hold for specular cylinders and for diffuse ones with the cosine law, unless noted:
+
+- An isotropic phonon gas stays isotropic. With a single collision it does not: at α = 1 and Kn = 2.5 the HCACF at time 0 was about a quarter (specular) or a fifth (diffuse) lower than in the bulk.
+- A phonon of an isotropic gas that meets a row strikes $`\pi\alpha/2`$ cylinders on average, the surface of the cylinders over that of the two sides of the row.
+- Specular cylinders let the share $`1-\alpha`$ of the gas through, as a wall with the same $`\alpha`$ does. Diffuse ones let less through.
+
 **Emission law of diffuse surfaces.** "A random direction in the half-space" does not fix how the directions are distributed. The argument `emission` selects the law, in terms of the cosine $`\mu_n`$ to the surface normal:
 
 ```math
@@ -326,7 +338,7 @@ p_\mathrm{cosine}(\mu_n) = 2\mu_n
 
 *(a) Transmission of a palisade. (b) Density of the angle of incidence, without and with shadowing. (c) The two emission laws: sampled by the code (bars) and exact (lines).*
 
-**Limits of the palisade models.** They are mean-field models: the position of the pores along z is not resolved, and a second collision with a neighboring pore of the same row is neglected. A phonon can therefore be deflected forward through a row even at α = 1, where the cylinders touch, and a palisade then lets 0.46 (diffuse) or 0.61 (specular) of the bulk value through at Kn = 0.1, and less than 0.01 at Kn = 10. The model does not keep the directions isotropic either: at α = 1 and Kn = 2.5 the HCACF at time 0 is about a quarter (specular) or a fifth (diffuse) lower than in the bulk. The [resolved pores](#resolved-pores) have neither limit.
+**Limits of the palisade models.** They are mean-field models: a row has no thickness, and a phonon meets each row at a random place along z. They stand for pores that are much closer to each other than the rows, and whose places in different rows are unrelated. At Kn = 1 they agree with the [resolved pores](#resolved-pores) within 3 %. In a periodic lattice some straight corridors lead through many rows. Long mean free paths use them, so at Kn = 10 resolved pores conduct more: by 26 % (diffuse) and 32 % (specular) at α = 0.5, and by less than 10 % at α = 0.9.
 
 ### Anticorrelated heat current
 
@@ -336,12 +348,14 @@ The [figure at the top](#interfacephononstoolkit) shows the four models at Kn = 
 | --- | --- | --- | --- |
 | Specular wall | −0.473 ± 0.003 | 0.47 | 0 |
 | Diffuse wall | −0.447 ± 0.002 | 0.49 | 0 |
-| Specular palisade | −0.188 ± 0.001 | 0.53 | 0.0408 ± 0.0004 |
-| Diffuse palisade | −0.277 ± 0.002 | 0.51 | 0.0261 ± 0.0003 |
+| Specular palisade | −0.457 ± 0.002 | 0.48 | 0 |
+| Diffuse palisade | −0.452 ± 0.002 | 0.49 | 0 |
 
-Two walls that reflect everything let no heat through, so the negative part of the HCACF cancels the positive part completely.
+Walls that reflect everything and cylinders that touch let no heat through, so the negative part of the HCACF cancels the positive part completely.
 
-The walls ring, with several dips one after the other. In the palisades a phonon forgets its direction faster, and one dip dominates. MD simulations of porous silicon also show a single dip [[2](#references)]. There, the loss after the peak of the cumulative conductivity reaches about 80 % when the necks between pores are narrow [[1](#references)].
+Rows that let nothing through ring, with several dips one after the other: the second one is −0.066 ± 0.003 for specular walls and −0.04 to −0.05 for the other three. At $`\alpha=0.8`$ the second dip is below 0.01 in all models, and one dip dominates. The published model rings only between specular walls ([[2](#references)], Fig. 5). For specular palisades that comes from the missing second collision: with it alone, and nothing else changed, the second dip at $`\alpha=1`$ grows from −0.003 ± 0.001 to −0.027 ± 0.003.
+
+MD simulations of porous silicon also show a single dip [[2](#references)]. There, the loss after the peak of the cumulative conductivity reaches about 80 % when the necks between pores are narrow [[1](#references)].
 
 The HCACF of the specular wall is known exactly for paths that end. This and the next formula were derived for the tests of this toolkit and are not in the papers. A phonon with direction cosine $`\mu`$ crosses $`u=\mu\,\mathrm{Kn}\,\tau/\bar\theta`$ wall spacings in the time $`\tau`$, and each wall multiplies its mean velocity by $`1-2\alpha`$:
 
@@ -464,10 +478,11 @@ acf, acf_se = spectrum_acf(spectrum, "DiffCyli", 0.8, 120e-9, time, num_phonons=
 
 ### Changes from the published model
 
-The papers [[2](#references), [3](#references)] use uniform emission and paths that end. The default of the toolkit differs in two points:
+The papers [[2](#references), [3](#references)] use uniform emission and paths that end. The default of the toolkit differs in three points:
 
 - **Cosine law.** In equilibrium as many phonons must leave a surface in each direction as arrive from it, and the flux that arrives follows the cosine law. Uniform emission breaks this balance.
 - **Energy emitted again.** Scattering inside the crystal conserves energy. Without it even walls that let nothing through conduct 0.57 of the bulk value at Kn = 0.3.
+- **Second collision.** Only for the palisades, see [Pore scattering models](#pore-scattering-models). The resolved pores have all collisions, also in the papers.
 
 ![What each change does to the aligned pores, and silicon](figs/re_emission.png)
 
@@ -484,12 +499,22 @@ The papers [[2](#references), [3](#references)] use uniform emission and paths t
 |  | 1 | 0.371 ± 0.003 | 0.360 ± 0.003 | 0.358 ± 0.005 | 0.338 ± 0.003 | −9 % |
 |  | 10 | 0.0961 ± 0.0015 | 0.0744 ± 0.0011 | 0.0943 ± 0.0017 | 0.0736 ± 0.0010 | −23 % |
 |  | 100 | 0.0240 ± 0.0005 | 0.0117 ± 0.0003 | 0.0247 ± 0.0006 | 0.0116 ± 0.0003 | −52 % |
-| Diffuse palisade, α = 0.85 | 0.1 | 0.872 ± 0.004 | 0.881 ± 0.004 | 0.685 ± 0.007 | 0.624 ± 0.008 | −28 % |
-|  | 1 | 0.249 ± 0.002 | 0.231 ± 0.002 | 0.161 ± 0.002 | 0.126 ± 0.001 | −49 % |
-|  | 10 | 0.0141 ± 0.0001 | 0.0121 ± 0.0001 | 0.0126 ± 0.0001 | 0.0102 ± 0.0001 | −28 % |
 | Diffuse walls, α = 0.85 | 0.1 | 0.868 ± 0.004 | 0.878 ± 0.004 | 0.590 ± 0.009 | 0.581 ± 0.013 | −33 % |
 |  | 1 | 0.234 ± 0.002 | 0.241 ± 0.002 | 0.110 ± 0.001 | 0.116 ± 0.001 | −50 % |
 |  | 10 | 0.0106 ± 0.0001 | 0.0154 ± 0.0001 | 0.0081 ± 0.0001 | 0.0130 ± 0.0001 | +22 % |
+
+For the palisades there is a third change, the second collision:
+
+| $`\kappa_x/\kappa_\mathrm{bulk}`$ | Kn | Published | Cosine law only | Emitted again only | Second collision only | All (default) | Change |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Diffuse palisade, α = 0.85 | 0.1 | 0.872 ± 0.004 | 0.881 ± 0.004 | 0.685 ± 0.007 | 0.877 ± 0.004 | 0.470 ± 0.013 | −46 % |
+|  | 1 | 0.249 ± 0.002 | 0.231 ± 0.002 | 0.161 ± 0.002 | 0.231 ± 0.002 | 0.081 ± 0.002 | −68 % |
+|  | 10 | 0.0141 ± 0.0001 | 0.0121 ± 0.0001 | 0.0126 ± 0.0001 | 0.0122 ± 0.0001 | 0.0087 ± 0.0001 | −38 % |
+| Diffuse palisade, α = 1 | 1 | 0.204 ± 0.001 | 0.186 ± 0.001 | 0.115 ± 0.001 | 0.159 ± 0.001 | 0 | −100 % |
+| Specular palisade, α = 0.85 | 0.1 | 0.889 ± 0.004 | | 0.737 ± 0.007 | 0.879 ± 0.004 | 0.574 ± 0.011 | −35 % |
+|  | 1 | 0.266 ± 0.002 | | 0.189 ± 0.002 | 0.254 ± 0.002 | 0.126 ± 0.002 | −53 % |
+|  | 10 | 0.0155 ± 0.0001 | | 0.0137 ± 0.0001 | 0.0174 ± 0.0001 | 0.0152 ± 0.0001 | −2 % |
+| Specular palisade, α = 1 | 1 | 0.212 ± 0.001 | | 0.116 ± 0.001 | 0.156 ± 0.001 | 0 | −100 % |
 
 For silicon at 300 K, in W/(m K) per volume of solid (bulk: 124):
 
@@ -504,15 +529,15 @@ For silicon at 300 K, in W/(m K) per volume of solid (bulk: 124):
 
 Depth of the dip, over the HCACF of the bulk at time 0:
 
-| Scatterers | Kn | Published | Cosine law only | Emitted again only | Both (default) |
+| Scatterers | Kn | Published | Cosine law only | Emitted again only | All (default) |
 | --- | --- | --- | --- | --- | --- |
 | Aligned pores | 0.1 | none | none | none | −0.023 ± 0.004 |
 |  | 0.32 | none | −0.012 ± 0.003 | −0.079 ± 0.003 | −0.096 ± 0.003 |
 |  | 1 | −0.085 ± 0.005 | −0.108 ± 0.005 | −0.165 ± 0.003 | −0.226 ± 0.003 |
 |  | 10 | −0.183 ± 0.004 | −0.336 ± 0.005 | −0.197 ± 0.003 | −0.358 ± 0.004 |
 |  | 100 | −0.170 ± 0.002 | −0.370 ± 0.004 | −0.173 ± 0.004 | −0.366 ± 0.004 |
-| Diffuse palisade, α = 0.85 | 1 | −0.053 ± 0.004 | −0.084 ± 0.005 | −0.104 ± 0.002 | −0.168 ± 0.003 |
-|  | 10 | −0.087 ± 0.002 | −0.184 ± 0.003 | −0.106 ± 0.002 | −0.200 ± 0.003 |
+| Diffuse palisade, α = 0.85 | 1 | −0.053 ± 0.004 | −0.084 ± 0.005 | −0.104 ± 0.002 | −0.232 ± 0.003 |
+|  | 10 | −0.087 ± 0.002 | −0.184 ± 0.003 | −0.106 ± 0.002 | −0.405 ± 0.004 |
 | Diffuse walls, α = 0.85 | 1 | −0.046 ± 0.004 | −0.116 ± 0.006 | −0.136 ± 0.002 | −0.210 ± 0.003 |
 |  | 10 | −0.105 ± 0.002 | −0.335 ± 0.005 | −0.119 ± 0.002 | −0.353 ± 0.004 |
 | Specular walls, α = 0.85 | 1 | −0.127 ± 0.007 | −0.132 ± 0.007 | −0.215 ± 0.003 | −0.222 ± 0.003 |
@@ -520,9 +545,10 @@ Depth of the dip, over the HCACF of the bulk at time 0:
 
 - Emitting the energy again matters most where a dense row of pores lies across the heat flow and Kn is about 1 or less. The cosine law matters most at large Kn.
 - For silicon the conductivity across aligned pores 54 nm apart drops by half. The exchange of energy between modes plays a small part in this: a plain sum of gray conductivities from the same table is 1 to 4 % lower.
+- The second collision matters where the pores of a row nearly touch, and most together with energy that is emitted again: rows that let through less then hold up the heat for longer. At α = 0.5 it changes nothing up to Kn of about 1. At Kn = 10 it raises the conductivity, by 34 % for specular and 28 % for diffuse cylinders, because a single collision leaves too few phonons that move along x.
 - The anticorrelation gets stronger, not weaker. The aligned pores show a dip at every Kn from 0.1 to 100, and the staggered ones still show none.
-- Along walls and pores only the cosine law makes a difference.
-- `Ex2`, `Ex3` and `util.ray_tracing`, which step one phonon along a time grid, still follow paths that end.
+- Along walls and resolved pores only the cosine law makes a difference. Along the pores of the palisades (y) the second collision does too, if they are diffuse.
+- `Ex2`, `Ex3` and `util.ray_tracing`, which step one phonon along a time grid, still follow paths that end. `util.ray_tracing` has the other two changes.
 
 [Example 12](examples/Ex12-Re-emission) computes all numbers.
 
@@ -1132,7 +1158,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex9-Wavepacket-3D`](examples/Ex9-Wavepacket-3D) | Packets localized in all three directions, in silicon and at a Si/Ge interface, at a right angle and at 35°. About 40 minutes on 4 cores. Needs LAMMPS. |
 | [`Ex10-Hole-Scattering`](examples/Ex10-Hole-Scattering) | Packets at one and two cylindrical holes in 3C-SiC: reflection, transmission and the energy that stays between the holes. About two hours on 4 cores. Needs LAMMPS. |
 | [`Ex11-Confined-Conductivity`](examples/Ex11-Confined-Conductivity) | Silicon films and wires at 300 K from the closed forms and a first-principles spectrum. A few seconds. |
-| [`Ex12-Re-emission`](examples/Ex12-Re-emission) | The published model against the default: conductivity and dip for rows of scatterers and resolved pores, and silicon with its phonon spectrum. About 4 minutes on 4 cores. |
+| [`Ex12-Re-emission`](examples/Ex12-Re-emission) | The published model against the default, and each change alone: conductivity and dip for rows of scatterers and resolved pores, and silicon with its phonon spectrum. About 4 minutes on 4 cores. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1148,6 +1174,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── pore_ray_tracing.py       Ray tracing between resolved cylindrical pores
 │   ├── endless_paths.py          Paths that go on after scattering in the crystal, in one mode or a spectrum
 │   ├── temperature_field.py      The same conductivity from single flights and a temperature field
+│   ├── palisade.py               All collisions of a phonon within a row of cylinders
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
 │   ├── confined_conductivity.py  Films, wires and spheres in closed form

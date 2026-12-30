@@ -524,7 +524,7 @@ def _field_moments(lattice: PoreLattice, num_phonons: int, specularity: float, t
 def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonons: int = 20000,
                    specularity: float = 0.0, thermalization: float = 0.0, emission: str = "cosine", rng=None,
                    time=None, chunk: int = 5000, re_emission: bool = True,
-                   window: float | None = None) -> PoreTracingResult:
+                   window: float | None = None, second_collision: bool = True) -> PoreTracingResult:
 
     """
     Heat current auto-correlation and thermal conductivity of a gray phonon gas between cylindrical pores
@@ -579,6 +579,8 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
             Only for re_emission: time after which the flux has forgotten its past, in units of tau_mean [unit-less]. A
             path lasts 5 windows, and the default, endless_paths.default_window, grows as 1/Kn^2 for small Kn. Compare
             kappa_half with kappa to check it
+        second_collision: bool
+            No effect. Resolved pores have all collisions, also in the papers. It is here so that **PUBLISHED works
     :returns
         result: PoreTracingResult
     """
@@ -649,7 +651,7 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
 def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 20000, specularity: float = 0.0,
                            thermalization: float = 0.0, emission: str = "cosine", rng=None,
                            correlation: bool | None = None, max_lag: float = 8.0,
-                           re_emission: bool = True) -> SuppressionTable:
+                           re_emission: bool = True, second_collision: bool = True) -> SuppressionTable:
 
     """
     Suppression S(Kn) along x over a range of Knudsen numbers, also for the sum over a phonon spectrum with
@@ -676,6 +678,8 @@ def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 200
         re_emission: bool
             True conserves the energy of phonons that scatter inside the crystal, see simulate_pores.
             ray_tracing.PUBLISHED has the settings of P2 and P3
+        second_collision: bool
+            No effect, see simulate_pores
     :returns
         table: SuppressionTable
     """

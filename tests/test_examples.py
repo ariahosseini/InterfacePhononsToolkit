@@ -59,7 +59,7 @@ def test_ray_tracing_example(tmp_path, monkeypatch):
 
 def test_scattering_model_sweep():
     sweep = load(EXAMPLES / 'Ex4-Scattering-Models' / 'SWEEP.py')
-    point = sweep.run(('SpecWall', 'cosine', 1.0, 2.5, 500, True, 0))
+    point = sweep.run(('SpecWall', 'cosine', 1.0, 2.5, 500, False, 0))
     data = {key: value[None, None, None] for key, value in point.items()} | {'time': point['time']}
     time_dip, acf_dip = sweep.dips(data)
     assert time_dip.shape == (1, 1, 1)
@@ -381,7 +381,7 @@ def test_confined_conductivity(capsys):
 
 
 def test_re_emission_comparison(capsys, monkeypatch):
-    """Both changes let less heat through dense rows of pores and make the dip deeper"""
+    """The changes let less heat through dense rows of pores and make the dip deeper"""
     script = load(EXAMPLES / 'Ex12-Re-emission' / 'COMPARE.py')
     monkeypatch.setattr(script, 'ProcessPoolExecutor', ThreadPoolExecutor)  # Other processes cannot import the script
     gray, crystal = script.main(400, 0, [('DiffCyli', 1.0, 2.5)], [('aligned', None, 1.0)], [54.3e-9])
@@ -389,5 +389,7 @@ def test_re_emission_comparison(capsys, monkeypatch):
         assert np.all(lines[1:3, 0] < lines[0, 0] + 3 * np.hypot(lines[1:3, 1], lines[0, 1]))
         assert lines[3, 0] < 0.6 * lines[0, 0]
         assert lines[3, 2] < -0.15
-    assert crystal['aligned', 'both'][0, 0] < 0.7 * crystal['aligned', 'published'][0, 0]
+    assert gray['DiffCyli', 1.0, 2.5][3, 0] == pytest.approx(0, abs=1e-9)  # The cylinders touch
+    assert np.isnan(gray['aligned', None, 1.0][4, 0])
+    assert crystal['aligned', 'all'][0, 0] < 0.7 * crystal['aligned', 'published'][0, 0]
     assert 'published' in capsys.readouterr().out

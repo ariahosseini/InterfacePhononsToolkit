@@ -4,8 +4,9 @@ Sweep the four mean-field scattering models over alpha and Kn, as in Figs. 5 to 
 P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2. Everything is in units where the group
 velocity and the mean lifetime are 1. The diffuse models are run with both emission laws.
 
-    python SWEEP.py sweep.npz --published         # The model of P2: paths end where a phonon scatters inside the crystal
-    python SWEEP.py sweep.npz                     # That energy is emitted again, the default of the toolkit
+    python SWEEP.py sweep.npz --published         # The model of P2: paths end where a phonon scatters inside the crystal,
+                                                  # and it leaves a palisade after one collision
+    python SWEEP.py sweep.npz                     # Energy is emitted again, and all collisions: the default of the toolkit
     python SWEEP.py sweep.npz --phonons 1000      # quick look
 
 With 20,000 phonons per point as in P2 this takes about 40 minutes on 4 cores with --published, and about 70 minutes without.
@@ -33,11 +34,10 @@ MAX_FREQUENCY = 2.5  # Range of P2 Fig. 5(i-l), in units of 1/tau_mean
 
 
 def run(job):
-    """One point of the sweep: values over their bulk value, "job" is (mode, emission, alpha, kn, phonons, re_emission,
-    seed)"""
-    mode, emission, alpha, kn, phonons, re_emission, seed = job
+    """One point of the sweep: values over their bulk value, "job" is (mode, emission, alpha, kn, phonons, published, seed)"""
+    mode, emission, alpha, kn, phonons, published, seed = job
     result = simulate_ensemble(mode, 1.0, 1.0, 1/kn, alpha, phonons, emission, np.random.default_rng(seed),
-                               re_emission=re_emission)
+                               re_emission=not published, second_collision=not published)
     shown = result.frequency <= MAX_FREQUENCY
     return dict(time=result.time, acf=3*result.acf, acf_se=3*result.acf_se, kappa_time=3*result.kappa_time,
                 kappa=3*result.kappa, kappa_se=3*result.kappa_se, v_squared=3*result.v_squared,
@@ -78,13 +78,13 @@ def main():
     parser.add_argument("output", help="npz file; an existing one is summarized, not computed again")
     parser.add_argument("--phonons", type=int, default=20000, help="phonons per point")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--published", action="store_true", help="end the paths where a phonon scatters in the crystal")
+    parser.add_argument("--published", action="store_true", help="the model of P2, see above")
     args = parser.parse_args()
 
     if not os.path.exists(args.output):
         grid = [(mode, emission, alpha, kn) for mode, emission in MODELS for alpha in ALPHAS for kn in KNS]
         seeds = np.random.SeedSequence(args.seed).spawn(len(grid))
-        jobs = [(*point, args.phonons, not args.published, seed) for point, seed in zip(grid, seeds)]
+        jobs = [(*point, args.phonons, args.published, seed) for point, seed in zip(grid, seeds)]
         with ProcessPoolExecutor() as pool:
             results = list(pool.map(run, jobs, chunksize=4))
         shape = (len(MODELS), len(ALPHAS), len(KNS))
