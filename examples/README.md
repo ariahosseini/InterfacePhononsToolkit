@@ -178,3 +178,15 @@ Datafiles:
 ## Ex16-Rough-Pores
 
 Run `python ROUGHNESS.py` to see how the roughness of the pores changes the heat between them, in silicon at 300 K. Long waves see a smooth pore and short ones a rough one (Ziman's formula, `util.rough_surface`). The tables have the share of mirror reflections, the conductivity and the share of the heat below 4 THz for five values of the roughness, a mirror and diffuse pores, at three sizes of the pores of the 2024 paper (Fig. 7), and the dip of the autocorrelation. It takes about 3 minutes on 4 cores; `--phonons 2000` gives a quick look.
+
+## Ex17-Pore-Stack
+
+Run `./run.sh` to follow packets between rows of pores in silicon, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), about 6 GB of memory and about an hour on 4 cores. The rows are `small` (pores 1.9 nm wide, 3.8 nm apart) and `narrow` (2.7 nm wide) of Example 14, whose scripts relax them, compute their force constants and the table of their S matrix.
+
+[1] STACK.py `write` puts a packet between four rows for LAMMPS, and `compare` compares every atom with harmonic motion. All other runs use harmonic forces and no LAMMPS.
+
+[2] STACK.py `packets` starts four packets in the middle of two, four and eight rows and writes the energy that is left in the gap and in the stack, and the heat current, for waves and for particles that follow the S matrix of each row. `maps` writes the energy by layer and time.
+
+[3] STACK.py `correlation` computes the heat current autocorrelation of crystals with rows without end, with equal and with uneven gaps, and for particles.
+
+[4] PLOT.py draws the figure. `python PLOT.py` alone draws figs/pore_stack.png from the tables in Datafiles, without LAMMPS.

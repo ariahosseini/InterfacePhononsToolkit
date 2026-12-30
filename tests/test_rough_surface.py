@@ -177,8 +177,8 @@ def test_wave_numbers_of_silicon():
 def test_transport():
     silicon = load_silicon(300)
     pores = PoreRows("DiffCyli", 0.8, 100e-9)
-    run = transport(pores, silicon, [0, 1e-12, 2e-12], num_phonons=1000, acf_phonons=200, rng=10, roughness=0.2e-9)
-    assert run.roughness == 0.2e-9 and len(run.acf) == 3
+    run = transport(pores, silicon, [0, 1e-12, 2e-12], num_phonons=4000, acf_phonons=200, rng=10, roughness=0.1e-9)
+    assert run.roughness == 0.1e-9 and len(run.acf) == 3
     again = run.scaled()
     assert (again.kappa, again.roughness, again.spacing, again.acf) == (run.kappa, run.roughness, run.spacing, None)
     mirror, diffuse = run.scaled(roughness=0), run.scaled(roughness=1e-6)

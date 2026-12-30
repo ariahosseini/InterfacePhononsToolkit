@@ -46,6 +46,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Thermal resistance of an interface](#thermal-resistance-of-an-interface)
   - [Packets localized in all three directions](#packets-localized-in-all-three-directions)
   - [Packets at holes](#packets-at-holes)
+  - [Packets between rows of pores](#packets-between-rows-of-pores)
   - [Participation ratio](#participation-ratio)
 - [Interface mismatch models](#interface-mismatch-models)
 - [Examples](#examples)
@@ -706,7 +707,7 @@ The first sum is the conservation of energy. The second one keeps a gas in equil
 
 **What the model leaves out**
 
-- *Interference between different rows.* A phonon arrives at each row as a particle. This holds if the waves lose their phase on the way, not for perfectly periodic rows that are very close to each other.
+- *Interference between different rows.* A phonon arrives at each row as a particle. This holds if the waves lose their phase on the way, not for perfectly periodic rows that are very close to each other. [Packets between rows of pores](#packets-between-rows-of-pores) shows what it changes.
 - *Drift.* Every collision inside the crystal forgets the direction, also the [normal ones](#normal-and-umklapp-collisions).
 - *Anharmonic forces at the pores.* The table does not depend on the temperature.
 - *Real surfaces.* The pores are smooth and as regular as the crystal, with one lattice period along the pores. Reconstruction, oxide and roughness are missing.
@@ -1253,7 +1254,44 @@ $`R`$ is what leaves in front of the axis of the first hole, $`T`$ behind the ax
 - **A packet that starts between the holes** shows this directly. Without holes it is out of the gap after 1 ps. Between holes of 3.2 nm, 30 % is there after 2 ps, 9 % after 3 ps and 4 % after 3.8 ps. Between holes of 1.6 nm it is 19 %, 4 % and 1 %. It leaves sideways and around the holes, because round surfaces spread the waves.
 - **Surface waves.** The transverse packet leaves about 1 % of its energy at the surface of the first hole of 3.2 nm after 3 ps, with or without the second hole. It lingers there as a wave around the hole, and is not trapped between holes.
 - **Checks.** Without holes, 10⁻⁵ of the energy comes back. The shares add up to the energy of the packet within 0.3 %.
-- **Limits.** One wave vector, one distance between the holes, packets aimed at the center, a crystal at 0 K without scattering of phonons by phonons, and only two holes. Rows of pores as in the ray tracing above close the sides and may hold more.
+- **Limits.** One wave vector, one distance between the holes, packets aimed at the center, a crystal at 0 K without scattering of phonons by phonons, and only two holes. [Rows of pores](#packets-between-rows-of-pores) close the sides and hold more.
+
+### Packets between rows of pores
+
+Does heat stay longer between full rows of pores than between two holes, and is this the anticorrelation of the heat current [[1](#references)]? [Example 17](examples/Ex17-Pore-Stack) puts two, four or eight of the rows of [Example 14](#rows-that-scatter-waves) one behind the other in silicon (Tersoff), 13 nm apart, and starts packets in the middle. The pores are 1.9 nm wide with necks of 1.8 nm between them, or 2.7 nm wide with necks of 1.1 nm.
+
+[`util.pore_stack`](src/util/pore_stack.py) builds the stack from the force constants of one row and moves the atoms with harmonic forces, $`\ddot{\mathbf u}=-D\mathbf u`$, which is what LAMMPS does for small displacements. `follow_rays` starts particles like the packet. They draw their next wave from the S matrix of each row, so they share the energy at a row as waves do, but waves from different rows do not interfere. The heat current is the rate of change of $`\sum_i z_i e_i`$, up to a local term that the module explains:
+
+```math
+J_z=\frac12\sum_{ij}(z_j-z_i)\,\mathbf v_i\cdot D_{ij}\,\mathbf u_j
+```
+
+`thermal_correlation` and `current_correlation` give the HCACF of a crystal with rows without end, from random thermal states or from all pairs of normal modes, with $`k_BT`$ in each mode.
+
+![Packets between two and eight rows, the energy that stays, and the autocorrelation](figs/pore_stack.png)
+
+*(a, b) Energy of a longitudinal packet of 1.8 nm wavelength that starts in the middle gap and moves to the right. Orange lines are the rows. Waves that leave the stack are absorbed 11 nm outside. (c) Energy between the first and the last row. (d) The same after 20 ps for four packets. (e, f) HCACF without collisions between phonons, rows 13 nm apart, over the value of the particles at time 0. Nothing is fitted.*
+
+Share of the energy between the first and the last row after 20 ps, waves / particles:
+
+| Packet | 2 rows | 4 rows | 8 rows | 2 rows, 26 nm apart | 2 rows, 39 nm apart |
+| --- | --- | --- | --- | --- | --- |
+| Necks of 1.8 nm: longitudinal, 3.1 nm | 0.09 / 0.04 | 0.38 / 0.33 | 0.67 / 0.79 | 0.19 / 0.11 | 0.20 / 0.19 |
+| longitudinal, 1.8 nm | 0.15 / 0.17 | 0.67 / 0.58 | 0.93 / 0.93 | 0.40 / 0.33 | 0.46 / 0.44 |
+| longitudinal, 1.1 nm | 0.07 / 0.05 | 0.30 / 0.34 | 0.63 / 0.81 | 0.10 / 0.13 | 0.19 / 0.20 |
+| transverse, 1.4 nm | 0.26 / 0.16 | 0.60 / 0.60 | 0.86 / 0.94 | 0.35 / 0.30 | 0.44 / 0.40 |
+| Necks of 1.1 nm: longitudinal, 3.1 nm | 0.31 / 0.24 | 0.71 / 0.65 | 0.94 / 0.94 | 0.50 / 0.46 | 0.62 / 0.59 |
+| longitudinal, 1.8 nm | 0.32 / 0.33 | 0.81 / 0.76 | 0.98 / 0.98 | 0.47 / 0.49 | 0.62 / 0.59 |
+| longitudinal, 1.1 nm | 0.11 / 0.14 | 0.57 / 0.55 | 0.86 / 0.92 | 0.24 / 0.25 | 0.32 / 0.32 |
+| transverse, 1.4 nm | 0.53 / 0.42 | 0.87 / 0.82 | 0.99 / 0.98 | 0.69 / 0.66 | 0.77 / 0.76 |
+
+- **More rows hold heat longer.** Half of the longitudinal packet of 1.8 nm is gone from two rows after 4.3 ps, from four after 33 ps, and 81 % is still between eight after 40 ps (wide necks). The heat does not stay in its gap: energy that passes a row meets the next one and may come back, as in diffusion. Narrow necks and larger distances also hold it longer.
+- **The current turns around.** Between two rows with narrow necks, the current of the same packet falls to −0.40 of its start after 2.1 ps, and to −0.44 after 4.6 ps and −0.48 after 7.1 ps for rows 27 and 40 nm apart. The dip moves with the distance, by 5.2 nm for each ps. MD finds the same linear law, with 2.8 nm/ps for the dip of all phonons together in Stillinger-Weber silicon [[1](#references)].
+- **Interference changes details of the packets.** Particles have the same energy left within 0.2. Between eight rows with equal gaps, waves of 3.1 and 1.1 nm leave faster than particles (0.48 against 0.59, and 0.49 against 0.63 after 40 ps, wide necks), because waves that fit the distance pass all rows. With uneven gaps the wave of 3.1 nm leaves like a particle (0.59 as the mean of four stacks) and the one of 1.1 nm still a little faster (0.53).
+- **For the HCACF interference matters more.** With narrow necks the dip is −0.119 with waves and −0.155 with particles (equal gaps, all ± 0.003), and −0.098 and −0.138 (uneven gaps). With wide necks particles still have a dip, −0.034 ± 0.003, and waves have none: the smallest value is 0.007 ± 0.003 for equal gaps and −0.003 ± 0.003 for uneven ones. So a dip that ray tracing finds between wide necks this close to each other may not be there. MD has no dip for its widest necks either [[1](#references)].
+- **With collisions the picture is the same.** With the lifetimes of silicon at 300 K as decay of each mode, the dip is −0.066 with waves and −0.081 with particles for narrow necks, and −0.005 and −0.015 for wide ones (equal gaps).
+- **Checks.** A LAMMPS packet between the middle ones of four rows agrees atom by atom: after 5 ps the velocities differ by 0.9 % of their size. The two ways to the HCACF agree, and the packets follow the S matrix at the first row.
+- **Limits.** Harmonic forces, so no scattering of phonons by phonons except as a decay. Packets that arrive at a right angle. Every row is the same and as regular as the crystal, which favors interference, and heat at 300 K in a real sample with rough pores will show less of it. Particles meet rows without thickness and spend no time at them, so a part of the difference is not interference. After 8 ps the HCACF of equal gaps rises again (0.037 at 10 ps, wide necks), from waves that belong to all rows and carry heat until they collide.
 
 ### Participation ratio
 
@@ -1401,6 +1439,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex14-Pore-Row`](examples/Ex14-Pore-Row) | Rows of pores in silicon that scatter phonons as waves: the S matrix, seven packets in LAMMPS against it, and the conductivity and HCACF with it. About an hour and a half on 4 cores. Needs LAMMPS. |
 | [`Ex15-Phonon-Spectrum`](examples/Ex15-Phonon-Spectrum) | From an interatomic potential to the heat between pores: LAMMPS, phono3py and the ray tracing with the full spectrum. About 20 minutes on 4 cores. `SPECTRUM.py` alone takes a minute and needs neither LAMMPS nor phono3py. |
 | [`Ex16-Rough-Pores`](examples/Ex16-Rough-Pores) | Silicon between pores with a roughness from 0 to 1 nm: long waves see a mirror, short ones a rough surface. Conductivity, share of the low frequencies and dip. About 3 minutes on 4 cores. |
+| [`Ex17-Pore-Stack`](examples/Ex17-Pore-Stack) | Packets between two, four and eight rows of pores in silicon, as waves and as particles, and the HCACF of the same crystals. About an hour on 4 cores. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1421,6 +1460,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── normal_scattering.py      Normal collisions that conserve momentum: conductivity and HCACF with a drift
 │   ├── palisade.py               All collisions of a phonon within a row of cylinders
 │   ├── pore_row.py               Ray tracing with rows of pores that scatter waves, from the Green's function
+│   ├── pore_stack.py             Rows of pores one behind the other as waves: packets, heat current and HCACF
 │   ├── rough_surface.py          Mirror or diffuse, by the wavelength and the roughness of the surface
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
@@ -1452,7 +1492,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, and `pore_row.png` from Example 14.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, and `pore_stack.png` from Example 17.
 
 ## References
 
