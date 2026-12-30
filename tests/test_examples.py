@@ -474,3 +474,26 @@ def test_pore_row_data(pore_row_scripts, tmp_path):
     assert np.all(np.diff(tau[:2]) < 0) and tau[1] == pytest.approx(860, rel=0.1)
     pore_row_scripts.PLOT.main(data, tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
+
+
+def test_pore_stack_data(monkeypatch, tmp_path):
+    """The stored tables: more rows hold heat longer, the dip needs narrow necks if waves interfere, and the figure"""
+    folder = EXAMPLES / 'Ex17-Pore-Stack'
+    monkeypatch.syspath_prepend(folder)
+    monkeypatch.delitem(sys.modules, 'PLOT', raising=False)
+    plot = importlib.import_module('PLOT')
+    data = folder / 'Datafiles'
+    for case in ('small', 'narrow'):
+        for packet, _ in plot.WAVELENGTHS:
+            for kind in ('wave', 'ray'):
+                left = [plot.left(plot.packets(data, case, rows), packet, kind, 20) for rows in (2, 4, 8)]
+                assert left[0] < left[1] - 0.1 < left[2] - 0.1
+                wider = [plot.left(plot.packets(data, case, 2, gap), packet, kind, 20) for gap in (24, 72, 120)]
+                assert np.all(np.diff(wider) > 0)
+    dips = {(case, kind): plot.read(data, f'correlation.{case}.even.csv')[kind].min() / 7.04
+            for case in ('small', 'narrow') for kind in ('wave', 'ray')}
+    assert dips['narrow', 'wave'] < -0.08 and dips['narrow', 'ray'] < -0.12
+    assert dips['small', 'wave'] > -0.01 > dips['small', 'ray']
+    plot.main(data, tmp_path / 'figure.png')
+    assert (tmp_path / 'figure.png').exists()
+    sys.modules.pop('PLOT', None)

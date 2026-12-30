@@ -353,6 +353,7 @@ class Interface:
         self.folds = [self._folds(crystal, points) for crystal, points in zip(self.crystals, self.points)]
 
         positions = np.asarray(positions, dtype=float)
+        self.positions = positions[:num_atoms]
         copies = len(positions) // num_atoms
         size = 3 * num_atoms
         rows = force_constants[:size].reshape(num_atoms, 3, copies, num_atoms, 3)
@@ -364,6 +365,7 @@ class Interface:
         box3[:2, :2] = box
         images = _nearest_images(away, box3) + positions[copy * num_atoms + j] - positions[j]
         self._links = i, j, images[:, :2], blocks[i, copy, j]
+        self.masses = None if masses is None else np.asarray(masses, dtype=float)
         if masses is not None:
             self._links = self._at_rest(np.sqrt(masses), *self._links)
         self._parts = self._partition(num_atoms, i, j)

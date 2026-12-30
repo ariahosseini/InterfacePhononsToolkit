@@ -174,3 +174,15 @@ Datafiles:
 - sw-silicon-kappa-m313131.hdf5 is the result of step 3 with a grid of 31 x 31 x 31, cut down to what the toolkit reads with TRIM.py. In the relaxation time approximation at 300 K it gives 504 W/(m K) with isotopes and 594 without, or 533 and 631 with classical heat capacities. The paper quotes about 250 W/(m K) from molecular dynamics.
 - p3-fig7a.csv has the curves of Fig. 7(a) of the 2024 paper, read off the figure to about 0.02: `md` is molecular dynamics and `mc` the ray tracing. Places where curves cover each other are empty. `python figs/make_figures.py paper` draws the comparison.
 - silicon-kappa-m313131.hdf5 in src/util/data, which `load_silicon` reads, comes from the example Si-PBEsol of phono3py 4.16 (in its source package on PyPI, BSD license), with `phono3py-load --mesh 31 31 31 --br --isotope --ts "100 200 300 400 500 600"` and TRIM.py. It has the lifetimes with natural isotopes in the relaxation time approximation and gives 123.9 W/(m K) at 300 K. The measured value is about 148 W/(m K).
+
+## Ex17-Pore-Stack
+
+Run `./run.sh` to follow packets between rows of pores in silicon, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), about 6 GB of memory and about an hour on 4 cores. The rows are `small` (pores 1.9 nm wide, 3.8 nm apart) and `narrow` (2.7 nm wide) of Example 14, whose scripts relax them, compute their force constants and the table of their S matrix.
+
+[1] STACK.py `write` puts a packet between four rows for LAMMPS, and `compare` compares every atom with harmonic motion. All other runs use harmonic forces and no LAMMPS.
+
+[2] STACK.py `packets` starts four packets in the middle of two, four and eight rows and writes the energy that is left in the gap and in the stack, and the heat current, for waves and for particles that follow the S matrix of each row. `maps` writes the energy by layer and time.
+
+[3] STACK.py `correlation` computes the heat current autocorrelation of crystals with rows without end, with equal and with uneven gaps, and for particles.
+
+[4] PLOT.py draws the figure. `python PLOT.py` alone draws figs/pore_stack.png from the tables in Datafiles, without LAMMPS.
