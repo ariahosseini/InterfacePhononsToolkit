@@ -397,6 +397,18 @@ def test_re_emission_comparison(capsys, monkeypatch):
     assert 'published' in capsys.readouterr().out
 
 
+def test_normal_collisions(capsys, monkeypatch):
+    """Normal collisions that conserve momentum let more heat through, but little more in silicon"""
+    script = load(EXAMPLES / 'Ex13-Normal-Collisions' / 'NORMAL.py')
+    monkeypatch.setattr(script, 'ProcessPoolExecutor', ThreadPoolExecutor)  # Other processes cannot import the script
+    tables, runs = script.main(500, 0, [(1.0, 0.8)])
+    for silicon, gray in tables.values():
+        assert all(0 < run.gain < 0.06 for run in silicon.values())
+        assert gray[0.1, 0.8].gain > 0.4
+    assert runs['aligned', 1.0, 0.8].acf.min() < -0.15
+    assert 'Silicon' in capsys.readouterr().out
+
+
 @pytest.fixture
 def pore_row_scripts(monkeypatch):
     monkeypatch.syspath_prepend(EXAMPLES / 'Ex14-Pore-Row')

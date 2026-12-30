@@ -15,8 +15,9 @@ is then looked up in that table. There are two models:
 
 Both contain the lifetimes. A phonon-phonon scattering event ends the flight of a phonon, so three-phonon (or higher)
 scattering is included to the extent that the lifetimes include it. Both are relaxation time approximations: the direction
-is random after each event, so normal scattering resists the heat flow like Umklapp scattering. They leave out any effect
-of the pores on the lifetimes, and anisotropy: a mode travels in all directions at its speed |v|, as in P3.
+is random after each event, so normal scattering resists the heat flow like Umklapp scattering. normal_scattering.py is an
+option that conserves the momentum in normal scattering. They leave out any effect of the pores on the lifetimes, and
+anisotropy: a mode travels in all directions at its speed |v|, as in P3.
 
 The volume of the pores is not included either. The mean-field rows have none. For pores with the volume fraction phi,
 multiply the results by (1 - phi): that is S_V in P3 Eq. 11. P3 Eq. 10 prints phi in its place, which contradicts Eq. 11
