@@ -866,11 +866,11 @@ R=\frac{1}{h}-\frac{1}{2h_1}-\frac{1}{2h_2}
 
 ![Transmission of Si/Ge along three directions, from both sides](figs/transmission_directions_ge.png)
 
-*Si/Ge, Tersoff potential, Ge strained to the cell of the relaxed box. Symbols: wavepackets in LAMMPS. Lines: Green's function. The root mean square difference is 0.002.*
+*Si/Ge, Tersoff potential, Ge strained to the cell of the relaxed box. Color shows the mode. Lines: Green's function. Symbols: wavepackets in LAMMPS, only at frequencies where the packet has enough energy and is fast enough to leave the interface during the run. The root mean square difference is 0.002.*
 
 ![Transmission of Si/SiC along three directions, from both sides](figs/transmission_directions_sic.png)
 
-*Si/3C-SiC, 4 cells of Si on 5 of SiC, annealed. Lines and bands: mean and range of three annealed samples. Symbols: packets in the first sample (root mean square difference to its own Green's function 0.003).*
+*Si/3C-SiC, 4 cells of Si on 5 of SiC, annealed. Lines and bands: Green's function, mean and range of three annealed samples. Symbols: packets in the first sample (root mean square difference to its own Green's function 0.003).*
 
 ![Transmission of all modes and thermal resistance](figs/interface_resistance.png)
 

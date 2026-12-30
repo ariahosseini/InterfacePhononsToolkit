@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import matplotlib
 import numpy as np
 import pytest
+from matplotlib.colors import to_hex
 
 from util.interface_conductance import Crystal
 from util.lammps_io import kinetic_temperature
@@ -224,6 +225,27 @@ def test_interface_data(interface_scripts, tmp_path):
     assert np.all(values['R_interface_m2K/GW'] < values['R_m2K/GW']) and np.all(values['R_interface_m2K/GW'] > 0)
     plot.main(folder, tmp_path)
     assert len(list(tmp_path.glob('*.png'))) == 3
+
+
+@pytest.mark.parametrize('system', ['ge', 'sic'])
+def test_interface_legend(interface_scripts, monkeypatch, tmp_path, system):
+    """In the legend, color shows only the mode, and line or symbol only the method"""
+    plot = load(interface_scripts / 'PLOT.py')
+    monkeypatch.setattr(plot.plt, 'close', lambda figure: None)
+    plot.transmission(interface_scripts / 'Datafiles', system, tmp_path / 'figure.png')
+    figure = plot.plt.gcf()
+    monkeypatch.undo()
+    legend, = figure.legends
+    entries = dict(zip((text.get_text() for text in legend.get_texts()), legend.legend_handles))
+    plot.plt.close(figure)
+    assert len(entries) == 5
+    for label, (_, color, _) in zip(plot.LABELS, plot.MODES['110']):
+        assert not hasattr(entries[label], 'get_marker')  # A patch, neither a line nor a symbol
+        assert to_hex(entries[label].get_facecolor()) == color
+    colors = {color for _, color, _ in plot.MODES['110']}
+    line = entries["Line: Green's function (NEGF)"]
+    assert line.get_linestyle() == '-' and line.get_marker() == 'None' and line.get_color() not in colors
+    assert 'Symbols: wavepackets (LAMMPS)' in entries
 
 
 def test_packet_3d_modes(interface_scripts, monkeypatch):
