@@ -18,17 +18,15 @@ W/(m K) for silicon, per volume of solid.
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 
 from util.hcacf_analysis import find_dip
 from util.phonon_ensemble import MODES, simulate_ensemble
-from util.phonon_spectrum import PhononSpectrum, multigray_conductivity, suppression_table
+from util.phonon_spectrum import load_silicon, multigray_conductivity, suppression_table
 from util.pore_ray_tracing import LAYOUTS, PoreLattice, pore_suppression_table, simulate_pores
 from util.ray_tracing import PUBLISHED
 
-SILICON = Path(__file__).parents[1] / "Ex11-Confined-Conductivity" / "Datafiles" / "silicon-300K.csv.gz"
 VARIANTS = {"published": PUBLISHED, "cosine": PUBLISHED | dict(emission="cosine"),
             "re-emission": PUBLISHED | dict(re_emission=True), "all": {}, "collisions": PUBLISHED | dict(second_collision=True)}
 SPACING, PITCH, RADIUS = 54.3, 13.03, 5.43  # [nm], P3 Fig. 7
@@ -87,7 +85,7 @@ def silicon(job):
     """
 
     layout, variant, spacings, phonons, seed = job
-    spectrum = PhononSpectrum(*np.loadtxt(SILICON, delimiter=",", unpack=True))
+    spectrum = load_silicon(300)
     table = pore_suppression_table(PoreLattice(SPACING, PITCH, RADIUS, layout), None, phonons, rng=seed,
                                    correlation=False, **VARIANTS[variant])
     return np.array([multigray_conductivity(spectrum, table, spacing) for spacing in spacings]).T

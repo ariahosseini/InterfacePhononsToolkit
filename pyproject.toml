@@ -9,18 +9,22 @@ description = "Interface Phonons Toolkit"
 readme = "README.md"
 authors = [{ name = "S. Aria Hosseini" }]
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.21", "scipy>=1.7"]
+dependencies = ["numpy>=1.21", "scipy>=1.7", "h5py>=3.6"]
 
 [project.optional-dependencies]
 plot = ["matplotlib"]
-phono3py = ["h5py"]
-dev = ["pytest", "ruff", "matplotlib", "h5py"]
+# To compute spectra. Reading them needs only h5py. phono3py 4.16 needs Python 3.11
+phono3py = ["phono3py>=4.16; python_version>='3.11'"]
+dev = ["pytest", "ruff", "matplotlib"]
 
 [project.urls]
 Repository = "https://github.com/ariahosseini/InterfacePhononsToolkit"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+util = ["data/*.hdf5"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

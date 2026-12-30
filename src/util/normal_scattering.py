@@ -127,7 +127,8 @@ def load_phono3py_normal(path, temperature: float, cell, classical: bool = False
     square = np.repeat(np.sum(q**2, axis=1), velocity.shape[1])
     aside[live] = np.sqrt(np.maximum(square[live]/omega[live]**2 - momentum[live]**2, 0))
     share[live] = np.clip(4e12*np.pi*normal[live]*spectrum.lifetime[live], 0, 1)
-    return NormalSpectrum(spectrum.heat_capacity, spectrum.speed, spectrum.lifetime, share, momentum, aside)
+    return NormalSpectrum(spectrum.heat_capacity, spectrum.speed, spectrum.lifetime, share, momentum, aside,
+                          frequency=spectrum.frequency)
 
 
 def _rate(spectrum: PhononSpectrum) -> np.ndarray:

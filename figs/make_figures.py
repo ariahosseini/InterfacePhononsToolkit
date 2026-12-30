@@ -17,6 +17,7 @@ import argparse
 import tempfile
 import warnings
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib
@@ -47,22 +48,27 @@ from util.normal_scattering import (
 from util.palisade import meet_row, mirror
 from util.phonon_ensemble import _emit, scatter, simulate_ensemble
 from util.phonon_spectrum import (
-    PhononSpectrum,
+    cumulative_conductivity,
+    load_phono3py,
+    load_silicon,
     matthiessen_suppression,
+    multigray_acf,
     multigray_conductivity,
     suppression_table,
 )
-from util.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
+from util.phonon_transport import transport
+from util.pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table, simulate_pores
 from util.ray_tracing import PT, PUBLISHED, random_half_space_direction
 from util.scattering_limits import specular_wall_acf, wall_conductivity
 
 HERE = Path(__file__).parent
-SILICON = HERE.parent / "examples" / "Ex11-Confined-Conductivity" / "Datafiles" / "silicon-300K.csv.gz"
+SW_SILICON = HERE.parent / "examples" / "Ex15-Phonon-Spectrum" / "Datafiles"
 SILICON_NORMAL = HERE.parent / "examples" / "Ex13-Normal-Collisions" / "Datafiles"
 DATA = HERE.parent / "examples" / "Ex1-Phonon-Wavepacket" / "Datafiles"
 
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
 INK, MUTED = "#191919", "#666666"
+HEAT = LinearSegmentedColormap.from_list("heat", ["#0b1c3d", "#1f5fb0", "#6fb1f2", "#f7f3e3"])
 RAMP = LinearSegmentedColormap.from_list("ramp", ["#84b9f3", "#257de0", "#0e3d7e"])
 
 plt.rcParams.update({
@@ -489,6 +495,219 @@ def pores():
     return fig
 
 
+GRAY_FILL = "#d4d4d4"
+
+
+def pores_and_silicon(job):
+
+    """
+    transport of silicon at 300 K between the pores of P3 Fig. 7, with one table for all sizes. "job" is (layout, seed)
+
+    Short flights take little time but give noisy conductivities, so there are more of them
+    """
+
+    layout, seed = job
+    pores, kn = PoreLattice(54.3e-9, 13.03e-9, 5.43e-9, layout), np.logspace(-2, 2, 33)
+    short = transport(pores, load_silicon(300), num_phonons=1000000, rng=seed, kn=kn[kn < 0.5])
+    result = transport(pores, load_silicon(300), num_phonons=60000, rng=seed + 100, kn=kn[kn > 0.5])
+    joined = {name: np.concatenate([getattr(run.table, name) for run in (short, result)])
+              for name in ("kn", "suppression", "suppression_se", "lag", "acf", "acf_se", "moments")}
+    return replace(result, table=replace(short.table, **joined)).scaled(pores.spacing)
+
+
+def redistribution():
+
+    """
+    Which phonons carry the heat in silicon at 300 K, without pores and between the aligned diffuse pores of P3 Fig. 7
+    """
+
+    result = pores_and_silicon(("aligned", 21))
+    sizes = [(1000, RAMP(0.0), "1 µm apart"), (200, RAMP(0.5), "200 nm apart"), (54.3, RAMP(1.0), "54 nm apart")]
+    fig, ((ax_f, ax_share), (ax_l, ax_map)) = plt.subplots(2, 2, figsize=(10, 7.4))
+    width = 0.5  # [THz]
+    edges = np.arange(0, 16.5, width)
+    for ax, over, bins, scale in ((ax_f, "frequency", edges, 1/width), (ax_l, "mean_free_path", np.logspace(-9.5, -4.5, 26), 5)):
+        for number, (spacing, color, label) in enumerate(sizes):
+            x, bulk, left = result.scaled(1e-9*spacing).redistribution(over, bins)
+            x = 1e9*x if over == "mean_free_path" else x
+            if number == 0:
+                ax.stairs(scale*bulk, x, fill=True, color=GRAY_FILL, label="No pores")
+            ax.stairs(scale*left, x, color=color, linewidth=1.8, label=label)
+            if over == "frequency":
+                if number == 0:
+                    ax_share.stairs(100*scale*bulk/bulk.sum(), x, fill=True, color=GRAY_FILL, label="No pores")
+                ax_share.stairs(100*scale*left/left.sum(), x, color=color, linewidth=1.8, label=label)
+                low = [100*heat[x[1:] <= 4].sum()/heat.sum() for heat in (bulk, left)]
+                print(f"  {spacing} nm: kappa {result.scaled(1e-9*spacing).kappa:.2f} W/(m K), "
+                      f"below 4 THz {low[1]:.0f} % of the heat, {low[0]:.0f} % in the bulk")
+        ax.set_ylim(0, None)
+    ax_f.set(title="(a) Heat at each frequency", xlabel="Frequency (THz)", ylabel=r"$\kappa_x$ per THz (W/(m K THz))",
+             xlim=(0, 16))
+    ax_share.set(title="(b) The same over the total of each curve", xlabel="Frequency (THz)", ylabel="Share of the heat (% per THz)",
+                 xlim=(0, 16), ylim=(0, None))
+    ax_l.set(title="(c) Heat at each mean free path", xlabel="Mean free path without pores (nm)", xscale="log",
+             xlim=(1, 3e4), ylabel=r"$\kappa_x$ per factor of 10 (W/(m K))")
+    for ax in (ax_f, ax_share, ax_l):
+        ax.legend(loc="upper left" if ax is ax_l else "upper right")
+
+    # Bins that hold too few modes to mean anything are left out
+    spacings = np.logspace(1.3, 5, 75)
+    shown = edges[edges <= 15.5]
+    share = []
+    for spacing in spacings:
+        _, bulk, left = result.scaled(1e-9*spacing).redistribution("frequency", shown)
+        share.append(100*np.divide(left, bulk, out=np.full(len(bulk), np.nan), where=bulk > 1e-3*bulk.sum()))
+    share = np.ma.masked_invalid(np.array(share).T)
+    ends = np.sqrt(spacings[0]/spacings[1])*np.append(spacings, spacings[-1]*spacings[1]/spacings[0])
+    image = ax_map.pcolormesh(ends, shown, share, cmap=HEAT, vmin=0, vmax=80, rasterized=True)
+    lines = ax_map.contour(spacings, (shown[1:] + shown[:-1])/2, share, [10, 25, 50], colors="white", linewidths=1)
+    ax_map.clabel(lines, fmt="%d %%", fontsize=8)
+    ax_map.set(title="(d) Heat that is left at each frequency", xlabel="Spacing $d$ of the pores (nm)", xscale="log",
+               ylabel="Frequency (THz)")
+    ax_map.grid(False)
+    fig.colorbar(image, ax=ax_map, label="% of the value without pores")
+    return fig
+
+
+def silicon_acf(job):
+    """HCACF between the aligned pores of P3 Fig. 7 and its standard error. "job" is (PhononSpectrum, time [ps])"""
+    phonons, time = job
+    return pore_spectrum_acf(phonons, PoreLattice(54.3e-9, 13.03e-9, 5.43e-9), 1e-12*time, 20000, rng=23)
+
+
+def spectrum():
+
+    """
+    What phono3py gives for silicon, and one mean free path in place of all phonons
+    """
+
+    silicon, names = load_silicon(300), ("aligned", "staggered")
+    path, kappa = cumulative_conductivity(silicon)
+    median = np.interp(0.5, kappa/kappa[-1], path)
+    grays = [(silicon.gray(), ORANGE), (silicon.gray(median), AQUA)]
+    time = np.linspace(0, 40, 201)  # [ps]
+    with ProcessPoolExecutor() as pool:
+        tables = pool.map(pores_and_silicon, [(name, 21 + i) for i, name in enumerate(names)])
+        curves = pool.map(silicon_acf, [(phonons, time) for phonons in (silicon, grays[0][0], grays[1][0])])
+        results, curves = dict(zip(names, tables)), list(curves)
+    fig, ((ax_modes, ax_sum), (ax_size, ax_acf)) = plt.subplots(2, 2, figsize=(10, 7.4))
+
+    between = results["aligned"]
+    live = silicon.kappa > 0
+    for path, color, label in ((silicon.mean_free_path, "#9a9a9a", "No pores"),
+                               (between.mean_free_path, BLUE, "Aligned pores, 54 nm apart")):
+        ax_modes.scatter(silicon.frequency[live], 1e9*path[live], s=3, color=color, linewidth=0, alpha=0.6, rasterized=True)
+        ax_modes.scatter([], [], s=25, color=color, label=label)
+    ax_modes.set(title="(a) Mean free path of every phonon, 300 K", xlabel="Frequency (THz)", yscale="log",
+                 ylabel="Mean free path (nm)", xlim=(0, 16), ylim=(0.3, 1e5))
+    ax_modes.legend(loc="upper right")
+
+    for temperature, color in ((100, BLUE), (300, INK), (600, ORANGE)):
+        path, kappa = cumulative_conductivity(load_silicon(temperature))
+        ax_sum.plot(1e9*path[path > 0], 100*kappa[path > 0]/kappa[-1], color=color,
+                    label=f"{temperature} K, {kappa[-1]:.0f} W/(m K)")
+        low, middle, high = np.interp([0.1, 0.5, 0.9], kappa/kappa[-1], 1e9*path)
+        print(f"  {temperature} K: 10, 50 and 90 % of the heat up to {low:.0f}, {middle:.0f} and {high:.0f} nm")
+    ax_sum.set(title="(b) Heat carried by shorter mean free paths", xlabel="Mean free path (nm)", xscale="log", xlim=(1, 1e6),
+               ylabel="% of the conductivity", ylim=(0, 100))
+    ax_sum.legend(loc="upper left")
+
+    spacings = np.logspace(1.3, 5, 40)
+    for name, style in zip(names, ("-", "--")):
+        kappa = np.array([results[name].scaled(1e-9*d).kappa for d in spacings])
+        ax_size.plot(spacings, kappa, style, color=INK, linewidth=2.2, label="All phonons" if style == "-" else None)
+        for one, color in grays:
+            values = [multigray_conductivity(one, results[name].table, 1e-9*d)[0] for d in spacings]
+            ratio = np.array(values)/kappa
+            print(f"  {name}, one mean free path of {1e9*one.mean_free_path[0]:.0f} nm: {ratio.min():.2f} to {ratio.max():.2f}"
+                  " of the value with all phonons")
+            ax_size.plot(spacings, values, style, color=color, linewidth=1.5,
+                         label=f"One mean free path, {1e9*one.mean_free_path[0]:.0f} nm" if style == "-" else None)
+    ax_size.plot([], [], "--", color=MUTED, label="Staggered pores")
+    ax_size.set(title="(c) Conductivity between pores", xlabel="Spacing $d$ of the pores (nm)", xscale="log",
+                ylabel=r"$\kappa_x$ (W/(m K)), per volume of solid", ylim=(0, 124))
+    ax_size.legend(loc="upper left")
+
+    styles = [(INK, "All phonons"), *((color, f"One mean free path, {1e9*one.mean_free_path[0]:.0f} nm") for one, color in grays)]
+    for phonons, (color, label), (acf, error) in zip((silicon, grays[0][0], grays[1][0]), styles, curves):
+        start = np.sum(phonons.heat_capacity*phonons.speed**2)/3
+        ax_acf.plot(time, acf/start, color=color, linewidth=1.8, label=label)
+        ax_acf.fill_between(time, (acf - error)/start, (acf + error)/start, color=color, alpha=0.2, linewidth=0)
+        i = np.argmin(acf)
+        print(f"  HCACF, {label}: dip {acf[i]/start:.3f} +- {error[i]/start:.3f} at {time[i]:.1f} ps")
+    ax_acf.axhline(0, color=MUTED, linewidth=0.8)
+    ax_acf.set(title="(d) HCACF, aligned pores 54 nm apart", xlabel="Correlation time (ps)", xlim=(0, 40),
+               ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$", ylim=(None, 1.02))
+    ax_acf.legend()
+    return fig
+
+
+def against_the_paper(job):
+
+    """
+    HCACF of Stillinger-Weber silicon at the times "time" [ps] over its value at time 0, classical, at 300 K, and its
+    standard error. "job" is (layout, published, isotopes, time, seed)
+    """
+
+    layout, published, isotopes, time, seed = job
+    phonons = load_phono3py(SW_SILICON/"sw-silicon-kappa-m313131.hdf5", 300, classical=True, isotopes=isotopes)
+    amplitude = phonons.heat_capacity*phonons.speed**2/3
+    if layout is None:
+        live = phonons.lifetime > 0
+        acf = np.exp(-1e-12*time[:, None]/phonons.lifetime[live]) @ amplitude[live]
+        return acf/amplitude.sum(), np.zeros(len(time))
+    pores = PoreLattice(54.3e-9, 13.03e-9, 5.43e-9, layout)
+    if published:
+        table = pore_suppression_table(pores, np.logspace(-2, 2, 25), 10000, rng=seed, **PUBLISHED)
+        acf, error = multigray_acf(phonons, table, pores.spacing, 1e-12*time)
+        return acf/acf[0], error/acf[0]  # Uniform emission lowers the start by 12 to 15 %
+    acf, error = pore_spectrum_acf(phonons, pores, 1e-12*time, 30000, rng=seed)
+    return acf/amplitude.sum(), error/amplitude.sum()
+
+
+def paper():
+
+    """
+    Stillinger-Weber silicon from LAMMPS and phono3py against P3 Fig. 7(a): its ray tracing, and its molecular dynamics
+    """
+
+    points = np.genfromtxt(SW_SILICON/"p3-fig7a.csv", delimiter=",", names=True)
+    time = np.linspace(0, 60, 241)  # [ps]
+    layouts = [(None, INK, "bulk", "No pores"), ("aligned", BLUE, "aligned", "Aligned"),
+               ("staggered", ORANGE, "staggered", "Staggered")]
+    kinds = [(True, True), (True, False), (False, False)]  # Published model, isotopes
+    jobs = [(layout, *kind, time, 40 + i) for i, (layout, *_) in enumerate(layouts) for kind in kinds]
+    with ProcessPoolExecutor() as pool:
+        curves = iter(list(pool.map(against_the_paper, jobs)))
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.1), sharey=True)
+    for _, color, column, label in layouts:
+        same, published, default = (next(curves) for _ in kinds)
+        axes[0].plot(time, same[0], color=color, linewidth=1.8, label=label)
+        axes[1].plot(time, default[0], color=color, linewidth=1.8, label=label)
+        axes[1].fill_between(time, default[0] - default[1], default[0] + default[1], color=color, alpha=0.2, linewidth=0)
+        if column != "bulk":
+            axes[1].plot(time, published[0], "--", color=color, linewidth=1.2)
+        for ax, kind in zip(axes, ("mc", "md")):
+            ax.plot(points["time_ps"], points[f"{kind}_{column}"], "o", color=color, markersize=5, markeredgecolor="white")
+        compared = [("published ray tracing", "mc", same)] + [
+            (f"molecular dynamics, {name}", "md", curve) for name, curve in (("default", default), ("published", published))]
+        for name, kind, curve in compared:
+            difference = np.interp(points["time_ps"], time, curve[0]) - points[f"{kind}_{column}"]
+            i = np.argmin(curve[0])
+            print(f"  {label}, against {name}: root mean square {np.sqrt(np.nanmean(difference**2)):.3f}, "
+                  f"lowest {curve[0][i]:.3f} +- {curve[1][i]:.3f} at {time[i]:.1f} ps")
+    for ax, title, symbols in ((axes[0], "(a) Published model", "Ray tracing of [3]"),
+                               (axes[1], "(b) Default model, one atomic mass", "Molecular dynamics of [3]")):
+        ax.axhline(0, color=MUTED, linewidth=0.8)
+        ax.plot([], [], "o", color=MUTED, markersize=5, label=symbols)
+        ax.set(title=title, xlabel="Correlation time (ps)", xlim=(0, 57), ylim=(-0.2, 1.02))
+    axes[1].plot([], [], "--", color=MUTED, linewidth=1.2, label="Published model")
+    axes[0].set_ylabel(r"$A_{xx}(\tau)/A_{xx}(0)$")
+    for ax in axes:
+        ax.legend()
+    return fig
+
+
 def uniform_emitted_again(kn):
 
     """Conductivity of the aligned pores of P3 Fig. 7 over the bulk from long paths, and its standard error"""
@@ -536,7 +755,7 @@ def re_emission():
              ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$")
     ax_t.legend()
 
-    spectrum = PhononSpectrum(*np.loadtxt(SILICON, delimiter=",", unpack=True))
+    spectrum = load_silicon(300)
     spacings = np.logspace(1.5, 4, 26)
     for i, (layout, style) in enumerate((("aligned", "-"), ("staggered", "--"))):
         for (name, _, color, *_), table in zip(MODEL_STYLE, silicon[2*i:]):
@@ -635,7 +854,7 @@ def confined():
                  ylabel=r"$\kappa/\kappa_\mathrm{bulk}$", ylim=(3e-4, 1.3))
     ax_plane.legend(loc="lower left")
 
-    silicon = PhononSpectrum(*np.loadtxt(SILICON, delimiter=",", unpack=True))
+    silicon = load_silicon(300)
     sizes = np.logspace(0.7, 4.3, 60)
     for label, function, color in shapes[:3]:
         ratio = [np.sum(silicon.kappa*function(silicon.mean_free_path, d*1e-9))/silicon.kappa.sum() for d in sizes]
@@ -837,7 +1056,8 @@ def mismatch_full_band():
 
 
 FIGURES = dict(fluctuations=fluctuations, trajectory=trajectory, emission=emission, palisade=palisade, hcacf=hcacf,
-               conductivity=conductivity, super_suppression=super_suppression, pores=pores, re_emission=re_emission,
+               conductivity=conductivity, super_suppression=super_suppression, pores=pores,
+               redistribution=redistribution, spectrum=spectrum, paper=paper, re_emission=re_emission,
                normal_collisions=normal_collisions,
                confined=confined, silicon_packet=silicon_packet, band_crossing=band_crossing, mismatch=mismatch,
                mismatch_full_band=mismatch_full_band)

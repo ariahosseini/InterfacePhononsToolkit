@@ -127,7 +127,7 @@ Run `./run.sh` to send packets that are localized in all three directions at one
 
 Run `python CONDUCTIVITY.py` to compute the thermal conductivity of silicon films and wires between 10 nm and 10 µm at 300 K, in a few seconds. `--specularity 0.5` makes half of the reflections at the surfaces mirror-like, and `--file` reads the spectrum of another crystal from phono3py.
 
-Datafiles/silicon-300K.csv.gz comes from the example Si-PBEsol of phono3py 4.16 (in its source package on PyPI, BSD license; phono3py needs Python 3.11): `phono3py-load --mesh 31 31 31 --br --ts 300 --isotope`, with natural isotopes, then the columns of `load_phono3py("kappa-m313131.hdf5", 300)`. It gives 123.9 W/(m K) for the bulk in the relaxation time approximation. The measured value is about 148 W/(m K).
+The spectrum of silicon is the one that comes with the toolkit, `util.phonon_spectrum.load_silicon`. See Ex15 for its origin.
 
 ## Ex12-Re-emission
 
@@ -154,3 +154,23 @@ Run `./run.sh` to compute how a row of cylindrical pores in silicon scatters eve
 [5] PLOT.py draws the figure. `python PLOT.py` alone draws figs/pore_row.png from the tables in Datafiles, without LAMMPS.
 
 Datafiles/silicon-lifetimes.csv comes from the example Si-PBEsol of phono3py 4.16 (in its source package on PyPI, BSD license): `phono3py-load --mesh 19 19 19 --br --ts 300 --isotope`. Each line is the mean over the modes in 0.5 THz, weighted with C v².
+
+## Ex15-Phonon-Spectrum
+
+Run `./run.sh` to go from an interatomic potential to the heat between pores in the folder `run/`: Stillinger-Weber silicon, the potential of the 2024 paper. It needs LAMMPS with the MANYBODY package and phono3py, which needs Python 3.11 (`pip install lammps mpich phono3py`), and takes about 20 minutes on 4 cores. `./run.sh 11` uses a coarse grid of wave vectors and takes about a minute.
+
+[1] in.relax relaxes the crystal and writes it as unitcell.lammps. phono3py makes 111 supercells from it, with one or two displaced atoms.
+
+[2] in.force writes the forces in each supercell, and phono3py collects them.
+
+[3] phono3py computes the frequencies, group velocities, heat capacities and lifetimes, and writes them to kappa-m313131.hdf5. For another crystal, only steps 1 and 2 change. phono3py also takes the forces from first-principles codes.
+
+[4] SPECTRUM.py traces the phonons between the pores of the 2024 paper (Fig. 7) and prints the conductivity and which frequencies carry the heat, for pores from 54 nm to 5 µm apart.
+
+`python SPECTRUM.py` alone uses first-principles silicon at 300 K. It takes about a minute and needs neither LAMMPS nor phono3py. `--temperature` takes 100 to 600 in steps of 100. `--mean-free-path 100` replaces the spectrum by one mean free path of 100 nm, and `--mean-free-path 0` by that of kinetic theory. `--published` uses the ray tracing model of the paper.
+
+Datafiles:
+
+- sw-silicon-kappa-m313131.hdf5 is the result of step 3 with a grid of 31 x 31 x 31, cut down to what the toolkit reads with TRIM.py. In the relaxation time approximation at 300 K it gives 504 W/(m K) with isotopes and 594 without, or 533 and 631 with classical heat capacities. The paper quotes about 250 W/(m K) from molecular dynamics.
+- p3-fig7a.csv has the curves of Fig. 7(a) of the 2024 paper, read off the figure to about 0.02: `md` is molecular dynamics and `mc` the ray tracing. Places where curves cover each other are empty. `python figs/make_figures.py paper` draws the comparison.
+- silicon-kappa-m313131.hdf5 in src/util/data, which `load_silicon` reads, comes from the example Si-PBEsol of phono3py 4.16 (in its source package on PyPI, BSD license), with `phono3py-load --mesh 31 31 31 --br --isotope --ts "100 200 300 400 500 600"` and TRIM.py. It has the lifetimes with natural isotopes in the relaxation time approximation and gives 123.9 W/(m K) at 300 K. The measured value is about 148 W/(m K).
