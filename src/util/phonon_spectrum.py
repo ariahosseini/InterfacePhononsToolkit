@@ -1,5 +1,8 @@
 """
-Conductivity and heat current auto-correlation of a full phonon spectrum between rows of scatterers
+Phonon spectra from phono3py, and their conductivity and heat current auto-correlation between rows of scatterers
+
+phonon_transport.transport is the short way through this module: it makes the table, and gives the conductivity and how the
+pores redistribute the heat over the spectrum. load_silicon and load_phono3py give the spectrum.
 
 A gray gas between rows a distance d apart depends only on its Knudsen number Kn = v*tau/d once time is measured in
 lifetimes, so the Monte Carlo ray tracing runs once per Knudsen number and not once per mode (suppression_table). Each mode
@@ -26,10 +29,11 @@ and Fig. 7(b), where the suppression at small Kn is close to 1.
 P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2.
 P3 is Greaney et al., Nanomaterials 14, 795 (2024), doi:10.3390/nano14090795.
 
-Units: SI throughout, frequencies excepted where the name says THz.
+Units: SI throughout, except the frequency of the modes, which is in THz and not angular.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 from scipy.optimize import curve_fit
@@ -40,6 +44,7 @@ from .temperature_field import carried, conductivity, displacement_only, solve
 
 BOLTZMANN = 1.380649e-23  # [J/K]
 ELECTRONVOLT = 1.602176634e-19  # [J]
+SILICON = Path(__file__).parent/"data"/"silicon-kappa-m313131.hdf5"  # See load_silicon
 
 
 @dataclass
@@ -52,11 +57,13 @@ class PhononSpectrum:
         mode, so the sum is the heat capacity of the crystal
     speed: magnitude of the group velocity [m/s]
     lifetime: mean lifetime [s]. Zero for modes that carry no heat
+    frequency: not angular [THz], or None if it is not known. Only "distribution" needs it
     """
 
     heat_capacity: np.ndarray
     speed: np.ndarray
     lifetime: np.ndarray
+    frequency: np.ndarray | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         arrays = [np.asarray(values, dtype=float).ravel() for values in (self.heat_capacity, self.speed, self.lifetime)]
@@ -65,6 +72,10 @@ class PhononSpectrum:
         if not all(np.all(np.isfinite(values)) and np.all(values >= 0) for values in arrays):
             raise ValueError("heat capacities, speeds and lifetimes must be finite and not negative")
         self.heat_capacity, self.speed, self.lifetime = arrays
+        if self.frequency is not None:
+            self.frequency = np.asarray(self.frequency, dtype=float).ravel()
+            if len(self.frequency) != len(self.speed) or not np.all(np.isfinite(self.frequency)):
+                raise ValueError("frequency must be finite and have one entry per mode")
 
     @property
     def mean_free_path(self) -> np.ndarray:
@@ -76,11 +87,33 @@ class PhononSpectrum:
         """Bulk conductivity of each mode, C v^2 tau / 3 [W/(m K)], shape (n,)"""
         return self.heat_capacity*self.speed**2*self.lifetime/3
 
+    def gray(self, mean_free_path: float | None = None) -> "PhononSpectrum":
 
-def load_phono3py(path, temperature: float, classical: bool = False) -> PhononSpectrum:
+        """
+        One mode in place of all: the option of a single mean free path. It has the bulk conductivity of this spectrum and the
+        mean speed v of its modes, weighted by their heat capacity
+
+        :arg
+            mean_free_path: float
+                For all phonons [m]. Default: 3 kappa/(C v), the kinetic theory with the whole heat capacity C. With a longer
+                one the mode has less heat capacity, that of the phonons that carry the heat. No single value gives the right
+                conductivity for pores of every size
+        """
+
+        kappa, speed = self.kappa.sum(), np.average(self.speed, weights=self.heat_capacity)
+        if not kappa > 0:
+            raise ValueError("this spectrum carries no heat")
+        if mean_free_path is None:
+            mean_free_path = 3*kappa/(self.heat_capacity.sum()*speed)
+        if not mean_free_path > 0:
+            raise ValueError(f"mean_free_path must be positive, not {mean_free_path}")
+        return PhononSpectrum([3*kappa/(speed*mean_free_path)], [speed], [mean_free_path/speed])
+
+
+def load_phono3py(path, temperature: float, classical: bool = False, isotopes: bool = True) -> PhononSpectrum:
 
     """
-    Read the spectrum from the kappa-m*.hdf5 file that phono3py writes. Needs h5py, but not phono3py
+    Read the spectrum from the kappa-m*.hdf5 file that phono3py writes. phono3py itself is not needed
 
     phono3py gives the linewidth gamma in THz, not angular, and tau = 1/(2 * 2 pi gamma). If the file has a linewidth for
     isotope scattering, it is added. Any other scattering that phono3py was asked for, such as boundary scattering, is
@@ -95,6 +128,8 @@ def load_phono3py(path, temperature: float, classical: bool = False) -> PhononSp
         classical: bool
             Give every mode the heat capacity k_B, as in classical molecular dynamics (P3 below Eq. 9). The lifetimes
             remain those in the file
+        isotopes: bool
+            False leaves out the scattering by isotopes, as in molecular dynamics with one mass for each element
     :returns
         spectrum: PhononSpectrum
     """
@@ -107,10 +142,11 @@ def load_phono3py(path, temperature: float, classical: bool = False) -> PhononSp
         if abs(temperatures[index] - temperature) > 1e-3:
             raise ValueError(f"{path} has no temperature {temperature} K, only {temperatures}")
         gamma = file["gamma"][index]  # [THz], shape (q, band)
-        if "gamma_isotope" in file:
+        if isotopes and "gamma_isotope" in file:
             gamma = gamma + file["gamma_isotope"][:]
         capacity = file["heat_capacity"][index]  # [eV/K] per mode
         velocity = file["group_velocity"][:]  # [THz angstrom] = [100 m/s], shape (q, band, 3)
+        frequency = file["frequency"][:]  # [THz], shape (q, band)
         weight = file["weight"][:]
         # The factor is (THz angstrom)^2 eV / (2 pi THz) / volume in SI units, which gives the volume of the unit cell
         volume = (1e12*1e-10)**2*ELECTRONVOLT/(2*np.pi*1e12)/file["kappa_unit_conversion"][()]  # [m^3]
@@ -122,7 +158,23 @@ def load_phono3py(path, temperature: float, classical: bool = False) -> PhononSp
         capacity = np.full_like(capacity, BOLTZMANN/ELECTRONVOLT)
     capacity = capacity*ELECTRONVOLT*weight[:, None]/(weight.sum()*volume)
     lifetime = np.divide(1e-12, 4*np.pi*gamma, out=np.zeros_like(gamma), where=gamma > 0)
-    return PhononSpectrum(capacity, np.linalg.norm(velocity, axis=-1)*100, lifetime)
+    return PhononSpectrum(capacity, np.linalg.norm(velocity, axis=-1)*100, lifetime, frequency=frequency)
+
+
+def load_silicon(temperature: float = 300, classical: bool = False, isotopes: bool = True) -> PhononSpectrum:
+
+    """
+    Spectrum of silicon with natural isotopes from first principles, at 100, 200, 300, 400, 500 or 600 K
+
+    It comes with the toolkit, in data/silicon-kappa-m313131.hdf5: phono3py 4.16 with the force constants of its example
+    Si-PBEsol, on a grid of 31 x 31 x 31 wave vectors, in the relaxation time approximation. The sum of its conductivity is
+    124 W/(m K) at 300 K. The measured value is about 148 W/(m K).
+
+    :arg
+        temperature, classical, isotopes: see load_phono3py
+    """
+
+    return load_phono3py(SILICON, temperature, classical, isotopes)
 
 
 @dataclass
@@ -542,6 +594,46 @@ def cumulative_conductivity(spectrum: PhononSpectrum, table: SuppressionTable = 
         kappa = kappa*mode_suppression(spectrum, table, spacing)
     order = np.argsort(spectrum.mean_free_path)
     return spectrum.mean_free_path[order], np.cumsum(kappa[order])
+
+
+def distribution(spectrum: PhononSpectrum, over: str = "frequency", edges=None, table: SuppressionTable = None,
+                 spacing: float = None):
+
+    """
+    How the conductivity is distributed over the frequency or the bulk mean free path of the phonons
+
+    :arg
+        over: str
+            "frequency" [THz] or "mean_free_path" [m]
+        edges: array_like
+            Limits of the bins, ascending, shape (n + 1,). Default: 0.5 THz each, or 5 for each factor of 10 in the mean free
+            path. The default bins contain all heat
+        table, spacing:
+            Scatterers and the distance between their rows [m]. Without them the result is that of the bulk
+    :returns
+        edges: np.ndarray
+            shape (n + 1,)
+        kappa: np.ndarray
+            Conductivity along x of the modes in each bin [W/(m K)], shape (n,). Divide it by the width of the bins, in THz
+            or in log(mean free path), for a density that does not depend on them
+    """
+
+    if over not in ("frequency", "mean_free_path"):
+        raise ValueError(f'over must be "frequency" or "mean_free_path", not {over!r}')
+    place = getattr(spectrum, over)
+    if place is None:
+        raise ValueError("this spectrum has no frequencies. load_phono3py and load_silicon read them")
+    kappa = spectrum.kappa
+    if edges is None:
+        carried_at = place[kappa > 0]
+        if over == "frequency":
+            edges = np.arange(0, np.floor(2*carried_at.max()) + 2)/2
+        else:
+            low, high = np.floor(5*np.log10(carried_at.min())), np.floor(5*np.log10(carried_at.max())) + 1
+            edges = 10**(np.arange(low, high + 1)/5)
+    if table is not None:
+        kappa = kappa*mode_suppression(spectrum, table, spacing)
+    return np.asarray(edges, dtype=float), np.histogram(place, edges, weights=kappa)[0]
 
 
 def matthiessen_suppression(kn, beta_d: float, beta_b: float = None, kn_x: float = None):

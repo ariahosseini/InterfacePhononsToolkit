@@ -382,6 +382,26 @@ def test_confined_conductivity(capsys):
     assert 'round wire' in capsys.readouterr().out
 
 
+def test_phonon_spectrum(tmp_path, capsys):
+    """Stored spectrum of Stillinger-Weber silicon, the ray tracing with it, one mean free path, and the script that trims"""
+    folder = EXAMPLES / 'Ex15-Phonon-Spectrum'
+    script, file = load(folder / 'SPECTRUM.py'), folder / 'Datafiles' / 'sw-silicon-kappa-m313131.hdf5'
+    isotopes, one_mass = (script.load_phono3py(file, 300, isotopes=choice).kappa.sum() for choice in (True, False))
+    assert isotopes == pytest.approx(504.3, abs=0.5) and one_mass == pytest.approx(594, abs=1)
+
+    results = script.main(file, classical=True, isotopes=False, phonons=500)
+    printed = capsys.readouterr().out
+    assert 'bulk 630.7' in printed and 'Percent of the heat' in printed
+    for aligned, staggered in zip(results['aligned'], results['staggered']):
+        assert 0 < aligned.kappa < staggered.kappa < 631
+    one = script.main(mean_free_path=0, phonons=500)
+    assert 'One mean free path' in capsys.readouterr().out
+    assert all(len(run.suppression) == 1 for runs in one.values() for run in runs)
+
+    load(folder / 'TRIM.py').main(file, tmp_path / 'again.hdf5')
+    assert script.load_phono3py(tmp_path / 'again.hdf5', 300).kappa.sum() == pytest.approx(isotopes)
+
+
 def test_re_emission_comparison(capsys, monkeypatch):
     """The changes let less heat through dense rows of pores and make the dip deeper"""
     script = load(EXAMPLES / 'Ex12-Re-emission' / 'COMPARE.py')

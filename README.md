@@ -4,20 +4,22 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, for one mean free path or a phonon spectrum, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
-![Autocorrelation and cumulative conductivity of the four scattering models](figs/hcacf.png)
+![How pores redistribute the heat over the phonon spectrum of silicon](figs/redistribution.png)
 
-*Pores that send phonons back make the heat current anticorrelated: the HCACF (top) drops below zero, and part of the conductivity that has already accumulated (bottom) is undone. [Details below](#anticorrelated-heat-current).*
+*Pores take the heat from the low frequencies. Silicon at 300 K with its phonon spectrum from phono3py, without pores and between aligned diffuse pores of the shape in [[3](#references)], Fig. 7, with all lengths scaled together. (a) Conductivity per volume of solid at each frequency. (b) The same, with each curve divided by its total. (c) Conductivity at each bulk mean free path. (d) What is left at each frequency when the pores are a distance d apart. [Details below](#phonon-spectrum).*
 
 ## Contents
 
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [Ray tracing](#ray-tracing)
+  - [Phonon spectrum](#phonon-spectrum)
+  - [Against the 2024 paper](#against-the-2024-paper)
   - [Heat current fluctuations in a bulk crystal](#heat-current-fluctuations-in-a-bulk-crystal)
   - [Correlated scattering](#correlated-scattering)
   - [Energy emitted again](#energy-emitted-again)
@@ -26,7 +28,6 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Thermal conductivity](#thermal-conductivity)
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
   - [Resolved pores](#resolved-pores)
-  - [Phonon spectrum](#phonon-spectrum)
   - [Normal and Umklapp collisions](#normal-and-umklapp-collisions)
   - [Rows that scatter waves](#rows-that-scatter-waves)
   - [Changes from the published model](#changes-from-the-published-model)
@@ -61,26 +62,38 @@ cd InterfacePhononsToolkit
 pip install ".[plot]"      # without [plot], matplotlib is left out
 ```
 
-The modules are imported from the package `util`. The wavepacket simulations also need [LAMMPS](https://www.lammps.org) with the MANYBODY package; `pip install lammps mpich` is enough.
+The modules are imported from the package `util`. A phonon spectrum of silicon comes with it. To compute that of another crystal, install [phono3py](https://phonopy.github.io/phono3py/) with `pip install ".[phono3py]"`, which needs Python 3.11 or later. Reading its files works without it. The wavepacket simulations also need [LAMMPS](https://www.lammps.org) with the MANYBODY package; `pip install lammps mpich` is enough.
 
 ## Quick start
 
-**Conductivity between rows of pores.** Rows of cylindrical pores, 120 nm apart, block 80 % of the line of sight. Phonons travel at 6 nm/ps and live for 50 ps on average.
+**Heat between pores.** Silicon at 300 K, with columns of pores 54 nm apart:
 
 ```python
-from util.hcacf_analysis import find_dip
-from util.phonon_ensemble import simulate_ensemble
+from util.phonon_spectrum import load_silicon
+from util.phonon_transport import transport
+from util.pore_ray_tracing import PoreLattice
 
-v_g, tau_mean, d = 6.0, 50.0, 120.0  # nm/ps, ps, nm: Kn = v_g*tau_mean/d = 2.5
-result = simulate_ensemble("DiffCyli", v_g, tau_mean, d, alpha=0.8, rng=1)
+silicon = load_silicon(300)  # comes with the toolkit. load_phono3py("kappa-m313131.hdf5", 300) reads another crystal
+pores = PoreLattice(spacing=54.3e-9, pitch=13.03e-9, radius=5.43e-9, layout="aligned")  # m
+run = transport(pores, silicon, num_phonons=4000, rng=1)
+print(run.kappa_bulk, run.kappa, run.kappa_se)  # 123.9, 6.4, 0.1 W/(m K): bulk, between the pores, standard error
 
-kappa_bulk = v_g**2*tau_mean/3
-print("kappa/kappa_bulk along x, y, z:", result.kappa/kappa_bulk)      # 0.050, 0.49, 0.41
-print("standard errors:               ", result.kappa_se/kappa_bulk)   # 0.001, 0.005, 0.004
-print("time and depth of the dip:     ", find_dip(result.time, result.acf, result.acf_se))
+edges, bulk, left = run.redistribution("frequency")  # THz, and W/(m K) in each bin without and with the pores
+low = edges[1:] <= 4
+print(bulk[low].sum()/bulk.sum(), left[low].sum()/left.sum())  # 0.69, 0.25: share of the heat below 4 THz
 ```
 
-`result.kappa` is the conductivity divided by the volumetric heat capacity, in nm²/ps here. Any consistent set of units works.
+**The same with one mean free path**, if you do not need the spectrum:
+
+```python
+from util.phonon_spectrum import load_silicon
+from util.phonon_transport import transport
+from util.pore_ray_tracing import PoreLattice
+
+one = load_silicon(300).gray()  # gray(300e-9) sets the mean free path to 300 nm
+pores = PoreLattice(spacing=54.3e-9, pitch=13.03e-9, radius=5.43e-9, layout="aligned")
+print(one.mean_free_path, transport(pores, one, rng=1).kappa)  # 8.7e-08 m, 8.6 W/(m K)
+```
 
 **Dispersion of silicon** from the hessian that comes with Example 1:
 
@@ -124,7 +137,83 @@ papers = simulate_ensemble("DiffCyli", v_g=6.0, tau_mean=50.0, L=120.0, alpha=0.
                            **PUBLISHED)
 ```
 
-`simulate_pores`, `suppression_table` and `pore_suppression_table` take it in the same way. [The last section](#changes-from-the-published-model) lists what changes and by how much.
+`transport`, `simulate_pores`, `suppression_table` and `pore_suppression_table` take it in the same way. [The last section](#changes-from-the-published-model) lists what changes and by how much.
+
+### Phonon spectrum
+
+In a real crystal the mean free paths span several orders of magnitude, and pores stop the long ones first. The ray tracing therefore follows all phonons of the crystal by default. [phono3py](https://phonopy.github.io/phono3py/) provides them: for each mode $`i`$ the heat capacity $`C_i`$, the group velocity $`v_i`$, the mean lifetime $`\bar\theta_i`$ and the frequency.
+
+![Mean free paths in silicon, and one mean free path against all phonons](figs/spectrum.png)
+
+*Silicon. (a) Mean free path of every phonon at 300 K, in the bulk and between aligned pores. (b) Share of the bulk conductivity from phonons with a shorter mean free path. (c) Conductivity against the size of the pores, with all phonons and with one mean free path: that of kinetic theory (87 nm) and the median of (b) (386 nm). Solid lines: aligned pores. (d) The HCACF of the aligned pores, over the bulk value at time 0.*
+
+**What the pores do to the spectrum.** Without pores, phonons below 4 THz carry 69 % of the heat in silicon at 300 K. Between aligned pores they are the ones that lose most (figure at the [top of this page](#interfacephononstoolkit)):
+
+| Aligned pores | Conductivity, W/(m K) | Heat below 4 THz | Heat above 8 THz |
+| --- | --- | --- | --- |
+| No pores | 123.9 | 69 % | 6 % |
+| 5 µm apart | 55.1 ± 0.1 | 58 % | 9 % |
+| 1 µm apart | 34.6 ± 0.1 | 45 % | 12 % |
+| 200 nm apart | 15.8 ± 0.1 | 31 % | 19 % |
+| 54 nm apart | 6.4 ± 0.1 | 24 % | 27 % |
+
+`run.redistribution` returns these spectra over the frequency or the mean free path, `run.suppression` the factor for each mode, and `run.scaled(200e-9)` the same pores with another size, without tracing again. This is the spectrum of the *heat flow*, not of the number of phonons: at equilibrium pores do not change how many phonons there are at each frequency in this model.
+
+**One mean free path** is an option, `spectrum.gray()`. It keeps the bulk conductivity and the mean speed, and is enough to see trends with the Knudsen number, which is why most of the sections below use it. For the size of the pores no single value works: with the 87 nm of kinetic theory the conductivity of silicon between aligned pores is up to 1.7 times that with all phonons, and with the median of 386 nm it is between 0.34 and 1.18 times that.
+
+**The model.** Each mode sees the pores with its own Knudsen number $`\mathrm{Kn}_i=v_i\bar\theta_i/d`$, where $`d`$ is the distance between the rows. If the path of a phonon ended when it scatters inside the crystal, each mode would be a gray gas of its own. This is the multi-gray model of [[3](#references)]:
+
+```math
+\kappa_x = \frac{1}{3}\sum_i C_i v_i^2\bar\theta_i\,S(\mathrm{Kn}_i)
+```
+
+$`S=\kappa_x/\kappa_\mathrm{bulk}`$ is the suppression of a gray gas. By default the energy is [emitted again](#energy-emitted-again) instead, and it does not stay in its mode: it goes to the mode $`i`$ with the probability [[20](#references)]
+
+```math
+P_i = \frac{C_i/\bar\theta_i}{\sum_j C_j/\bar\theta_j}
+```
+
+All modes then share one temperature field $`g(\mathbf{r})`$, and the conductivity of the spectrum is no longer a sum of gray conductivities. The averages over flights in [Energy emitted again](#energy-emitted-again) still are sums over the modes, each with the weight $`P_i`$. So the ray tracing runs once per Knudsen number, each mode is looked up in that table, and $`g`$ follows from the sums. One table serves all crystals, temperatures and sizes of the same geometry.
+
+`transport` does all of this for [resolved pores](#resolved-pores), and for the [mean-field models](#pore-scattering-models) with `PoreRows`. The steps are also available one by one:
+
+```python
+import numpy as np
+from util.phonon_spectrum import load_silicon, multigray_conductivity, suppression_table
+from util.phonon_transport import PoreRows, transport
+
+silicon = load_silicon(300)
+time = np.linspace(0, 40e-12, 101)
+run = transport(PoreRows("DiffCyli", alpha=0.8, spacing=120e-9), silicon, time, num_phonons=2000, acf_phonons=1000, rng=1)
+print(run.kappa, run.kappa_se, run.acf.min()/run.acf[0])  # W/(m K), and the depth of the dip of the HCACF
+
+table = suppression_table("DiffCyli", alpha=0.8, kn=[0.1, 0.3, 1, 3, 10], num_phonons=2000, rng=1)
+for temperature in 100, 300, 600:
+    print(temperature, multigray_conductivity(load_silicon(temperature), table, spacing=120e-9))
+```
+
+- **Another crystal.** `load_phono3py("kappa-m313131.hdf5", 300)` reads what `phono3py --mesh 31 31 31 --br --isotope --ts 300` writes. The forces can come from first principles, or from any potential in LAMMPS as in [Example 15](examples/Ex15-Phonon-Spectrum). Without phono3py, pass arrays to `PhononSpectrum`.
+- **Silicon** at 100, 200, 300, 400, 500 and 600 K comes with the toolkit, `load_silicon`. The forces are those of the example Si-PBEsol of phono3py, on a grid of 31³ wave vectors and with natural isotopes. The bulk value at 300 K is 123.9 W/(m K); measured is about 148.
+- **To compare with MD** use `classical=True`, which gives every mode the heat capacity $`k_B`$, and `isotopes=False` if every element has one mass.
+- With `**PUBLISHED` a table can hold the HCACF too, and `multigray_acf` adds it up (Eq. 9 of [[3](#references)]).
+- `cumulative_conductivity` gives the conductivity against the mean free path, and `fit_matthiessen` the fits of Eqs. 11 and 12 of [[3](#references)].
+
+**Limits.** The modes keep their frequencies, speeds and lifetimes of the bulk, and each flies in all directions with the same probability. Phonon-phonon scattering enters only through the lifetimes (relaxation time approximation): each event forgets the direction and the mode. Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low. [Normal and Umklapp collisions](#normal-and-umklapp-collisions) treats the two apart. The volume of the pores is not included: for pores with the volume fraction $`\phi`$, multiply by $`1-\phi`$. Eq. 10 of [[3](#references)] prints $`\phi`$ there, but Eq. 11 and Fig. 7 need $`1-\phi`$.
+
+### Against the 2024 paper
+
+Fig. 7 of [[3](#references)] has the HCACF of silicon with the Stillinger-Weber potential between these pores, from ray tracing with an almaBTE spectrum and from MD. [Example 15](examples/Ex15-Phonon-Spectrum) computes the spectrum of the same potential with LAMMPS and phono3py.
+
+![Ray tracing with a phono3py spectrum against the 2024 paper](figs/paper.png)
+
+*HCACF at 300 K with classical heat capacities, each over its own value at time 0. Lines: this toolkit. Points: read off Fig. 7(a) of [[3](#references)], to about 0.02. (a) The published ray tracing model, with isotopes. (b) The default model against MD, without isotopes, because all atoms have the same mass in MD. Bands: standard error.*
+
+- **The published ray tracing is reproduced** (a), with a root mean square difference of 0.02 or less. This needs scattering by isotopes in the spectrum, which almaBTE includes by default, although the atoms in the MD runs all have one mass.
+- **Staggered pores:** the default model follows MD more closely than the published one (root mean square 0.034 against 0.056), above all at long times.
+- **Aligned pores:** the dip of the default is too deep. It reaches −0.163 ± 0.003 at 14 ps, MD about −0.09 at 16 to 18 ps, and the published model −0.087. The published model leaves out energy that comes back, which makes the dip shallower.
+- **No pores:** the correlation decays faster in MD than with phono3py, so the lifetimes in MD are shorter. The paper points to scattering of four and more phonons, which MD includes and these spectra do not. This affects the curves with pores too, and was not separated from the other differences.
+- **Not reproduced:** Fig. 7(d), the conductivity against the mean free path. There about 60 % of the bulk conductivity comes from mean free paths below 200 nm, with phono3py about 20 %. The cause is not known.
+
 
 ### Heat current fluctuations in a bulk crystal
 
@@ -344,7 +433,13 @@ p_\mathrm{cosine}(\mu_n) = 2\mu_n
 
 ### Anticorrelated heat current
 
-The [figure at the top](#interfacephononstoolkit) shows the four models at Kn = 2.5, relative to the bulk value $`A_\mathrm{bulk}(0)`$. At $`\alpha=1`$ (20,000 phonons, ± one standard error):
+Pores that send phonons back make the heat current anticorrelated: the HCACF drops below zero, and part of the conductivity that has already accumulated is undone.
+
+![Autocorrelation and cumulative conductivity of the four scattering models](figs/hcacf.png)
+
+*HCACF (top) and accumulated conductivity (bottom) of the four models at Kn = 2.5, relative to the bulk.*
+
+At $`\alpha=1`$ (20,000 phonons, ± one standard error):
 
 | Model | Depth of the dip | Time of the dip $`\tau/\bar\theta`$ | $`\kappa_x/\kappa_\mathrm{bulk}`$ |
 | --- | --- | --- | --- |
@@ -439,44 +534,6 @@ Results are per volume of solid. The factor 1 − porosity turns them into the s
 The published model agrees with the Monte Carlo points of that figure. For staggered pores those points lie above the published fit from Kn of about 3, by a factor of 4 at Kn = 100. The default model conducts less, about half as much for aligned pores at Kn from 0.1 to 1, so those points and fits do not describe it. That it meets the fit for aligned pores above Kn of about 20 is a coincidence: the fit is below the published points there.
 
 The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. For mean free paths much shorter than the pores the default model turns into Fourier's law, with the heat that flows around the pores: $`\kappa_x`$ per volume of solid is 0.713 ± 0.009 (aligned) and 0.881 ± 0.003 (staggered) of the bulk value for Kn from 0.0003 to 0.003, and Laplace's equation gives 0.70 and 0.88. The published model does not contain that resistance and gives 1.
-
-### Phonon spectrum
-
-In a real crystal the mean free paths span several orders of magnitude. The multi-gray model of [[3](#references)] treats each mode $`i`$ as a gray gas of its own, with the heat capacity $`C_i`$, the speed $`v_i`$ and the mean lifetime $`\bar\theta_i`$. The result for a gray gas depends only on its Knudsen number:
-
-```math
-\kappa_x = \frac{1}{3}\sum_i C_i v_i^2\bar\theta_i\,S(\mathrm{Kn}_i),
-\qquad
-\mathrm{Kn}_i = \frac{v_i\bar\theta_i}{d}
-```
-
-$`S=\kappa_x/\kappa_\mathrm{bulk}`$ is the suppression of a gray gas. This holds only if paths end. Energy that is emitted again does not stay in its mode: it goes to the mode $`i`$ with the probability [[20](#references)]
-
-```math
-P_i = \frac{C_i/\bar\theta_i}{\sum_j C_j/\bar\theta_j}
-```
-
-All modes then share one temperature field $`g(\mathbf{r})`$, and the conductivity of the spectrum is no longer a sum of gray conductivities. The averages over flights in [Energy emitted again](#energy-emitted-again) still are sums over the modes, each with the weight $`P_i`$. So the ray tracing runs once per Knudsen number, each mode is looked up in that table, and $`g`$ follows from the sums.
-
-```python
-import numpy as np
-from util.phonon_spectrum import PhononSpectrum, multigray_conductivity, spectrum_acf, suppression_table
-
-# Two modes with made-up values, only to show the call: J/(m^3 K), m/s, s
-spectrum = PhononSpectrum(heat_capacity=[1.0e6, 0.2e6], speed=[5000.0, 8000.0], lifetime=[5e-12, 100e-12])
-table = suppression_table("DiffCyli", alpha=0.8, kn=[0.1, 0.3, 1, 3, 10], num_phonons=2000, rng=1)
-kappa, kappa_se = multigray_conductivity(spectrum, table, spacing=120e-9)
-print(spectrum.kappa.sum(), kappa, kappa_se)  # bulk, between the pores, standard error [W/(m K)]
-time = np.linspace(0, 50e-12, 101)
-acf, acf_se = spectrum_acf(spectrum, "DiffCyli", 0.8, 120e-9, time, num_phonons=1000, rng=1)
-```
-
-- `load_phono3py("kappa-m111111.hdf5", 300)` reads a spectrum that [phono3py](https://phonopy.github.io/phono3py/) computed. It needs `pip install ".[phono3py]"`, which installs only `h5py`. Any other source works through `PhononSpectrum`.
-- The default table has 41 Knudsen numbers from 0.01 to 1000. One table serves all spectra and all sizes of the same geometry.
-- `spectrum_acf`, and `pore_spectrum_acf` for resolved pores, follow long paths through all modes to get the HCACF. With `**PUBLISHED` a table can hold the HCACF too, and `multigray_acf` adds it up (Eq. 9 of [[3](#references)]).
-- `cumulative_conductivity` gives the conductivity against the mean free path, and `fit_matthiessen` the fits of Eqs. 11 and 12 of [[3](#references)].
-- Phonon-phonon scattering enters only through the lifetimes (relaxation time approximation): each event forgets the direction and the mode. Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low. [The next section](#normal-and-umklapp-collisions) treats the two apart.
-- The volume of the pores is not included. For pores with the volume fraction $`\phi`$, multiply by $`1-\phi`$. Eq. 10 of [[3](#references)] prints $`\phi`$ there, but Eq. 11 and Fig. 7 need $`1-\phi`$.
 
 ### Normal and Umklapp collisions
 
@@ -797,10 +854,9 @@ Along the surfaces each mode is a gray gas of its own, and $`\kappa=\sum_i\kappa
 ```python
 import numpy as np
 from util.confined_conductivity import film_in_plane, wire_circular
-from util.phonon_spectrum import PhononSpectrum
+from util.phonon_spectrum import load_silicon
 
-data = "examples/Ex11-Confined-Conductivity/Datafiles/silicon-300K.csv.gz"
-silicon = PhononSpectrum(*np.loadtxt(data, delimiter=",", unpack=True))  # or load_phono3py(...)
+silicon = load_silicon(300)  # or load_phono3py(...)
 for shape in film_in_plane, wire_circular:
     print(shape.__name__, np.sum(silicon.kappa*shape(silicon.mean_free_path, 100e-9)))  # 52.3 and 37.4 W/(m K)
 ```
@@ -1287,6 +1343,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex12-Re-emission`](examples/Ex12-Re-emission) | The published model against the default, and each change alone: conductivity and dip for rows of scatterers and resolved pores, and silicon with its phonon spectrum. About 4 minutes on 4 cores. |
 | [`Ex13-Normal-Collisions`](examples/Ex13-Normal-Collisions) | Normal collisions that conserve momentum against the default: silicon at 100 and 300 K and a gray gas between resolved pores, conductivity and dip. About a minute on 4 cores. |
 | [`Ex14-Pore-Row`](examples/Ex14-Pore-Row) | Rows of pores in silicon that scatter phonons as waves: the S matrix, seven packets in LAMMPS against it, and the conductivity and HCACF with it. About an hour and a half on 4 cores. Needs LAMMPS. |
+| [`Ex15-Phonon-Spectrum`](examples/Ex15-Phonon-Spectrum) | From an interatomic potential to the heat between pores: LAMMPS, phono3py and the ray tracing with the full spectrum. About 20 minutes on 4 cores. `SPECTRUM.py` alone takes a minute and needs neither LAMMPS nor phono3py. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1297,8 +1354,10 @@ The [user guide](examples/README.md) describes the steps.
 ├── figs/                Figures of this page, and make_figures.py that draws them
 ├── manual/              PDF manual (2021). It describes an earlier version of the code
 ├── src/util/
+│   ├── phonon_transport.py       Heat between pores with a phonon spectrum. Start here
+│   ├── phonon_spectrum.py        Spectra from phono3py, one mean free path, and the ray tracing over a spectrum
+│   ├── data/                     Phonon spectrum of silicon from phono3py, 100 to 600 K
 │   ├── phonon_ensemble.py        Ray tracing of many phonons at once, exact flight times
-│   ├── phonon_spectrum.py        Sum of the ray tracing over a phonon spectrum
 │   ├── pore_ray_tracing.py       Ray tracing between resolved cylindrical pores
 │   ├── endless_paths.py          Paths that go on after scattering in the crystal, in one mode or a spectrum
 │   ├── temperature_field.py      The same conductivity from single flights and a temperature field
