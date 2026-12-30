@@ -8,7 +8,8 @@ kinetic_energy.png is not drawn here. It needs LAMMPS: run "run.sh 2" in example
 participation_ratio.png and Transmission_si_ge.png are drawn by PLOT.py in examples/Ex6-Participation-Ratio and
 examples/Ex7-Transmission, from stored tables.
 
-Nothing is fitted. Ray tracing is in units where the group velocity and the mean lifetime are 1; seeds are fixed.
+Nothing is fitted. Ray tracing is in units where the group velocity and the mean lifetime are 1; seeds are fixed. It uses the
+defaults of the toolkit unless a label says "published": cosine emission, and energy that is emitted again in the crystal.
 """
 
 import argparse
@@ -36,9 +37,9 @@ from util.dynam import acoustic_phonon, brillouin_zone_modes, dynamical_matrix, 
 from util.hcacf_analysis import scattering_strength
 from util.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
 from util.phonon_ensemble import scatter, simulate_ensemble
-from util.phonon_spectrum import PhononSpectrum, matthiessen_suppression
+from util.phonon_spectrum import PhononSpectrum, matthiessen_suppression, multigray_conductivity
 from util.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
-from util.ray_tracing import PT, random_half_space_direction
+from util.ray_tracing import PT, PUBLISHED, random_half_space_direction
 from util.scattering_limits import specular_wall_acf, wall_conductivity
 
 HERE = Path(__file__).parent
@@ -163,7 +164,7 @@ def trajectory():
         times.append(times[-1] + step)
         places.append(x)
         speeds.append(v)
-        direction = scatter(direction, "SpecWall", alpha, "uniform", rng)
+        direction = scatter(direction, "SpecWall", alpha, "cosine", rng)
 
     fig, (ax_x, ax_j, ax_acf) = plt.subplots(1, 3, figsize=(10, 2.9))
     for wall in range(int(np.floor(min(places))), int(np.ceil(max(places))) + 1):
@@ -229,7 +230,7 @@ def emission():
 def hcacf():
 
     alphas = np.array([0, 0.2, 0.4, 0.6, 0.8, 1.0])
-    jobs = [(mode, "uniform", alpha, 2.5, 20000, 0.005, 100*m + a)
+    jobs = [(mode, "cosine", alpha, 2.5, 20000, 0.005, 100*m + a)
             for m, (mode, *_) in enumerate(MODELS) for a, alpha in enumerate(alphas)]
     results = np.array(run(jobs)).reshape(4, 6)
 
@@ -239,11 +240,12 @@ def hcacf():
         for result, color in zip(results[column], colors):
             axes[0, column].plot(result["time"], result["acf"], color=color, linewidth=1.5)
             axes[1, column].plot(result["time"], result["kappa_time"], color=color, linewidth=1.5)
-        axes[0, column].axhline(0, color=MUTED, linewidth=0.8)
+        for ax in axes[:, column]:
+            ax.axhline(0, color=MUTED, linewidth=0.8)
         axes[0, column].set_title(label)
         axes[1, column].set_xlabel(r"Correlation time $\tau/\bar\theta$")
     axes[0, 0].set(ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$", xlim=(0, 4))
-    axes[1, 0].set(ylabel=r"$\kappa_x(\tau)/\kappa_\mathrm{bulk}$", ylim=(0, 1.02))
+    axes[1, 0].set(ylabel=r"$\kappa_x(\tau)/\kappa_\mathrm{bulk}$", ylim=(-0.06, 1.02))
     handles = [plt.Line2D([], [], color=c) for c in colors]
     fig.legend(handles, [rf"$\alpha={a:.1f}$" for a in alphas], loc="outside lower center", ncols=6)
 
@@ -259,12 +261,12 @@ def hcacf():
 def conductivity():
 
     alpha, kns = 0.5, np.logspace(-1, 1, 9)
-    cases = [("SpecWall", "uniform", "Specular", BLUE, "o"), ("DiffWall", "uniform", "Diffuse, uniform", ORANGE, "s"),
-             ("DiffWall", "cosine", "Diffuse, cosine", AQUA, "^"), ("SpecCyli", "uniform", "Specular", BLUE, "o"),
-             ("DiffCyli", "uniform", "Diffuse, uniform", ORANGE, "s"),
-             ("DiffCyli", "cosine", "Diffuse, cosine", AQUA, "^")]
+    cases = [("SpecWall", "cosine", "Specular", BLUE, "o"), ("DiffWall", "cosine", "Diffuse, cosine", ORANGE, "s"),
+             ("DiffWall", "uniform", "Diffuse, uniform", AQUA, "^"), ("SpecCyli", "cosine", "Specular", BLUE, "o"),
+             ("DiffCyli", "cosine", "Diffuse, cosine", ORANGE, "s"),
+             ("DiffCyli", "uniform", "Diffuse, uniform", AQUA, "^")]
     # The conductivity has no time-step error, so the time bins can be wide
-    jobs = [(mode, law, alpha, kn, 20000, 0.05, 1000 + 100*c + k)
+    jobs = [(mode, law, alpha, kn, 20000, 0.5, 1000 + 100*c + k)
             for c, (mode, law, *_) in enumerate(cases) for k, kn in enumerate(kns)]
     results = np.array(run(jobs)).reshape(6, len(kns))
 
@@ -277,7 +279,7 @@ def conductivity():
             errors = np.array([r["kappa_se"][axis] for r in results[c]])
             ax.errorbar(kns, values, errors, fmt=marker, color=color, markersize=6, markeredgecolor="white",
                         label=label)
-            if c < 3:
+            if c < 2:
                 exact = [wall_conductivity(kn, alpha, "specular" if c == 0 else law)[axis] for kn in fine]
                 ax.plot(fine, exact, color=color, linewidth=1.4)
                 exact = [wall_conductivity(kn, alpha, "specular" if c == 0 else law)[axis] for kn in kns]
@@ -299,16 +301,16 @@ def super_suppression():
 
     time = np.linspace(0, 3, 601)
     for alpha, color, job in ((0.5, BLUE, 1), (1.0, ORANGE, 2)):
-        result = ensemble(("SpecWall", "uniform", alpha, 2.5, 20000, 0.005, job))
-        ax_acf.plot(result["time"][::20], result["acf"][::20], "o", color=color, markersize=4, alpha=0.6)
+        result = simulate_ensemble("SpecWall", 1.0, 1.0, 1/2.5, alpha, 20000, rng=job, **PUBLISHED)
+        ax_acf.plot(result.time[::20], 3*result.acf[::20], "o", color=color, markersize=4, alpha=0.6)
         ax_acf.plot(time, specular_wall_acf(time, 2.5, alpha), color=color, linewidth=1.4, label=rf"$\alpha={alpha}$")
     ax_acf.axhline(0, color=MUTED, linewidth=0.8)
-    ax_acf.legend()
+    ax_acf.legend(title="dots: Monte Carlo, lines: exact")
     ax_acf.set(xlim=(0, 3), xlabel=r"Correlation time $\tau/\bar\theta$", ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$",
-               title="(a) Specular walls, Kn = 2.5: Monte Carlo (dots), exact (lines)")
+               title="(a) Published model, specular walls, Kn = 2.5")
 
     alphas, kn = np.arange(0.25, 0.96, 0.1), 10.0
-    jobs = [(mode, "uniform", alpha, kn, 20000, 0.05, 2000 + 100*m + a)
+    jobs = [(mode, "cosine", alpha, kn, 20000, 0.5, 2000 + 100*m + a)
             for m, (mode, *_) in enumerate(MODELS) for a, alpha in enumerate(alphas)]
     results = np.array(run(jobs)).reshape(4, len(alphas))
     x = np.linspace(0.5, 3.6, 50)
@@ -328,95 +330,109 @@ def super_suppression():
     return fig
 
 
+MODEL_STYLE = [("published", PUBLISHED, ORANGE, "s", "--"), ("default", {}, BLUE, "o", "-")]
+
+
+def table_of_pores(job):
+
+    """
+    Suppression table of the pores of P3 Fig. 7, "job" is (layout, options, Knudsen numbers, phonons, seed)
+    """
+
+    layout, options, kn, phonons, seed = job
+    return pore_suppression_table(PoreLattice(54.3, 13.03, 5.43, layout), kn, phonons, rng=seed, correlation=False,
+                                  **options)
+
+
 def pores():
 
     """
-    Resolved pores with diffuse, uniform emission. Geometry and fit parameters: P3 Fig. 7 and Eqs. 11 and 12
+    Resolved diffuse pores, default and published model. Geometry and fit parameters: P3 Fig. 7 and Eqs. 11 and 12
     """
 
     fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.7))
-    cases = [(0.0, "Scattered back", BLUE, "o"), (1.0, "Thermalized", ORANGE, "s")]
-    fine = np.logspace(-2, 2, 200)
-    time = np.linspace(0, 2, 201)
-    for ax, layout, fit, title in ((axes[0], "aligned", (0.92, 0.17, 0.19), "(a) Aligned pores"),
-                                   (axes[1], "staggered", (0.62,), "(b) Staggered pores")):
-        lattice = PoreLattice(54.3, 13.03, 5.43, layout)
-        solid = 1 - lattice.porosity
-        for thermalization, label, color, marker in cases:
-            table = pore_suppression_table(lattice, np.logspace(-2, 2, 17), 20000, thermalization=thermalization,
-                                           rng=1, correlation=False)
+    kns, fine, time = np.logspace(-2, 2, 17), np.logspace(-2, 2, 200), np.linspace(0, 3, 301)
+    layouts = [("aligned", (0.92, 0.17, 0.19), "(a) Aligned pores"), ("staggered", (0.62,), "(b) Staggered pores")]
+    jobs = [(layout, options, kns, 40000, 1) for layout, *_ in layouts for _, options, *_ in MODEL_STYLE]
+    with ProcessPoolExecutor() as pool:
+        tables = iter(list(pool.map(table_of_pores, jobs)))
+    for ax, (layout, fit, title) in zip(axes, layouts):
+        solid = 1 - PoreLattice(54.3, 13.03, 5.43, layout).porosity
+        for name, _, color, marker, _ in MODEL_STYLE:
+            table = next(tables)
             ax.errorbar(table.kn, solid*table.suppression, solid*table.suppression_se, fmt=marker, color=color,
-                        markersize=6, markeredgecolor="white", label=label)
+                        markersize=6, markeredgecolor="white", label=f"Ray tracing, {name}")
         ax.plot(fine, solid*matthiessen_suppression(fine, *fit), color=INK, linewidth=1.4, label="Published fit [3]")
-        ax.set(title=title, xlabel="Kn", ylabel=r"$S(\mathrm{Kn})$", xscale="log", yscale="log", ylim=(1e-3, 1.3))
+        ax.set(title=title, xlabel="Kn", ylabel=r"$S(\mathrm{Kn})$", xscale="log", yscale="log", ylim=(5e-4, 1.3))
         ax.legend(loc="lower left")
 
-        run = simulate_pores(lattice, 54.3, 1.0, 20000, rng=2, time=time)
-        style = "-" if layout == "aligned" else "--"
-        axes[2].plot(time, run.acf[:, 0]/run.acf[0, 0], style, color=BLUE, label=layout.capitalize())
-    run = simulate_pores(PoreLattice(54.3, 13.03, 5.43), 54.3, 1.0, 20000, thermalization=1.0, rng=2, time=time)
-    axes[2].plot(time, run.acf[:, 0]/run.acf[0, 0], color=ORANGE, label="Aligned, thermalized")
+    for layout, style in (("aligned", "-"), ("staggered", "--")):
+        for name, options, color, *_ in MODEL_STYLE:
+            run = simulate_pores(PoreLattice(54.3, 13.03, 5.43, layout), 54.3, 1.0, 20000, rng=2, time=time, **options)
+            axes[2].plot(time, run.acf[:, 0]/(54.3**2/3), style, color=color, label=f"{layout.capitalize()}, {name}")
     axes[2].axhline(0, color=MUTED, linewidth=0.8)
     axes[2].set(title="(c) HCACF across the pores, Kn = 1", xlabel=r"$\tau/\bar\theta$",
-                ylabel=r"$A_{xx}(\tau)/A_{xx}(0)$")
+                ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$")
     axes[2].legend()
     return fig
 
 
-def trace(job):
+def uniform_emitted_again(kn):
 
-    """
-    Conductivity across over the bulk, its error, and the HCACF of one point, "job" is (kind, alpha, kn, re_emission,
-    phonons, seed). "kind" is a wall or palisade model, or a layout of the pores of P3 Fig. 7. Diffuse, uniform emission
-    """
+    """Conductivity of the aligned pores of P3 Fig. 7 over the bulk from long paths, and its standard error"""
 
-    kind, alpha, kn, re_emission, phonons, seed = job
-    step = 0.02
-    if alpha is None:
-        lattice = PoreLattice(1/kn, 13.03/54.3/kn, 0.1/kn, kind)
-        time = np.arange(151)*step if kn == 1 else []
-        run = simulate_pores(lattice, 1.0, 1.0, phonons, rng=seed, time=time, re_emission=re_emission)
-        acf = run.acf[:, 0]
-    else:
-        run = simulate_ensemble(kind, 1.0, 1.0, 1/kn, alpha, phonons, rng=seed, time_step=0.5, re_emission=re_emission)
-        acf = run.acf
-    return 3*run.kappa_cv[0], 3*run.kappa_cv_se[0], 3*acf
+    run = simulate_pores(PoreLattice(54.3, 13.03, 5.43), 54.3*kn, 1.0, 3000 if kn < 0.2 else 8000, rng=8, time=[],
+                         emission="uniform", re_emission=True)
+    return run.kappa_cv[0]/((54.3*kn)**2/3), run.kappa_cv_se[0]/((54.3*kn)**2/3)
 
 
 def re_emission():
 
     """
-    Paths that end where a phonon scatters in the crystal, against paths that go on from there
+    What each of the two changes from the published model does: diffuse aligned pores of P3 Fig. 7, and silicon between them
     """
 
-    kns, alphas, layouts = np.logspace(-1, 2, 7), (0.5, 0.85, 1.0), ("aligned", "staggered")
-    cases = [("DiffCyli", alpha, kn) for alpha in alphas for kn in kns[:5]]
-    cases += [(layout, None, kn) for layout in layouts for kn in kns]
-    # Paths that end are short, so there are more of them
-    jobs = [(*case, again, 10000 if again else 100000, 2*i + again) for i, case in enumerate(cases)
-            for again in (False, True)]
+    fig, (ax_k, ax_t, ax_si) = plt.subplots(1, 3, figsize=(10.5, 3.9))
+    variants = [("Cosine law only", dict(emission="cosine", re_emission=False), AQUA, "^"),
+                ("Emitted again only", dict(emission="uniform", re_emission=True), YELLOW, "D"), ("Both (default)", {}, BLUE, "o")]
+    lattice, kns, time = PoreLattice(54.3, 13.03, 5.43), np.logspace(-1, 2, 7), np.linspace(0, 3, 301)
+    jobs = [("aligned", options, kns, 100000, 3 + i) for i, options in enumerate((PUBLISHED, variants[0][1], {}))]
+    jobs += [(layout, options, None, 40000, 6) for layout in ("aligned", "staggered") for _, options, *_ in MODEL_STYLE]
     with ProcessPoolExecutor() as pool:
-        results = dict(zip([job[:4] for job in jobs], pool.map(trace, jobs)))
+        published, cosine, both, *silicon = pool.map(table_of_pores, jobs)
 
-    fig, (ax_p, ax_r, ax_t) = plt.subplots(1, 3, figsize=(10.5, 3.9))
-    groups = [(ax_p, "DiffCyli", alpha, kns[:5], color, marker, rf"$\alpha={alpha}$")
-              for alpha, color, marker in zip(alphas, (BLUE, ORANGE, AQUA), "os^")]
-    groups += [(ax_r, layout, None, kns, color, marker, layout.capitalize())
-               for layout, color, marker in zip(layouts, (BLUE, ORANGE), "os")]
-    for ax, kind, alpha, points, color, marker, label in groups:
-        for again, style, fill in ((False, "--", "white"), (True, "-", color)):
-            rows = [results[kind, alpha, kn, again] for kn in points]
-            ax.errorbar(points, [row[0] for row in rows], [row[1] for row in rows], fmt=marker + style, color=color,
-                        linewidth=1.4, markersize=6, markerfacecolor=fill, label=label if again else None)
-    for again, style, label in ((False, "--", "Path ends"), (True, "-", "Emitted again")):
-        ax_t.plot(np.arange(151)*0.02, results["aligned", None, 1.0, again][2], style, color=BLUE, label=label)
+    # Uniform emission together with energy that is emitted again has no table
+    with ProcessPoolExecutor() as pool:
+        again = np.array(list(pool.map(uniform_emitted_again, kns))).T
+    values = [(cosine.suppression, cosine.suppression_se), again, (both.suppression, both.suppression_se)]
+    for (label, _, color, marker), (value, error) in zip(variants, values):
+        ratio = value/published.suppression
+        error = np.hypot(error, ratio*published.suppression_se)/published.suppression
+        ax_k.errorbar(kns, ratio, error, fmt=marker + "-", color=color, markersize=6, markeredgecolor="white",
+                      linewidth=1.4, label=label)
+    ax_k.axhline(1, color=MUTED, linewidth=0.8)
+    ax_k.set(title="(a) Aligned pores", xlabel="Kn", ylabel=r"$\kappa_x$ over the published model", xscale="log",
+             ylim=(0, 1.35))
+    ax_k.legend(loc="lower right")
+
+    for label, options, color, style in [("Published", PUBLISHED, ORANGE, "--"),
+                                         *((name, options, color, "-") for name, options, color, _ in variants)]:
+        run = simulate_pores(lattice, 54.3, 1.0, 20000, rng=9, time=time, **options)
+        ax_t.plot(time, run.acf[:, 0]/(54.3**2/3), style, color=color, linewidth=1.5, label=label)
     ax_t.axhline(0, color=MUTED, linewidth=0.8)
-    for ax, title in ((ax_p, "(a) Diffuse palisades"), (ax_r, "(b) Resolved pores")):
-        ax.set(title=title, xlabel="Kn", ylabel=r"$\kappa_x/\kappa_\mathrm{bulk}$", xscale="log", yscale="log")
-        ax.legend(loc="lower left")
-    ax_t.set(title="(c) HCACF, aligned pores, Kn = 1", xlabel=r"Correlation time $\tau/\bar\theta$",
+    ax_t.set(title="(b) HCACF, aligned pores, Kn = 1", xlabel=r"Correlation time $\tau/\bar\theta$",
              ylabel=r"$A_{xx}(\tau)/A_\mathrm{bulk}(0)$")
     ax_t.legend()
+
+    spectrum = PhononSpectrum(*np.loadtxt(SILICON, delimiter=",", unpack=True))
+    spacings = np.logspace(1.5, 4, 26)
+    for i, (layout, style) in enumerate((("aligned", "-"), ("staggered", "--"))):
+        for (name, _, color, *_), table in zip(MODEL_STYLE, silicon[2*i:]):
+            kappa = [multigray_conductivity(spectrum, table, 1e-9*spacing)[0] for spacing in spacings]
+            ax_si.plot(spacings, kappa, style, color=color, label=f"{layout.capitalize()}, {name}")
+    ax_si.set(title="(c) Silicon, 300 K, all phonons", xlabel="Spacing $d$ of the pores (nm)", xscale="log",
+              ylabel=r"$\kappa_x$ (W/(m K)), per volume of solid", ylim=(0, None))
+    ax_si.legend(loc="upper left")
     return fig
 
 
@@ -433,7 +449,7 @@ def confined():
     for label, function, color in shapes:
         ax_shape.plot(kn, function(kn, 1), color=color, label=label)
     points = np.logspace(-1, 1, 7)
-    runs = run([("DiffWall", "cosine", 1.0, k, 20000, 0.05, 50 + i) for i, k in enumerate(points)])
+    runs = run([("DiffWall", "cosine", 1.0, k, 20000, 0.5, 50 + i) for i, k in enumerate(points)])
     values, errors = (np.array([r[key][1] for r in runs]) for key in ("kappa", "kappa_se"))
     ax_shape.errorbar(points, values, errors, fmt="o", color=BLUE, markersize=6, markeredgecolor="white",
                       label="Ray tracing, film")
@@ -444,8 +460,8 @@ def confined():
 
     for reflection, color in ((0.5, BLUE), (0.9, ORANGE)):
         ax_plane.plot(kn, stack_cross_plane(kn, 1, reflection), color=color, label=f"Closed form, R = {reflection}")
-        model = [wall_conductivity(k, reflection, "specular")[0] for k in kn]
-        ax_plane.plot(kn, model, "--", color=color, label=f"Ray tracing model, R = {reflection}")
+        model = [wall_conductivity(k, reflection, "specular", re_emission=False)[0] for k in kn]
+        ax_plane.plot(kn, model, "--", color=color, label=f"Published ray tracing, R = {reflection}")
     ax_plane.set(title="(b) Mirror planes, across", xlabel="Mean free path / distance", xscale="log", yscale="log",
                  ylabel=r"$\kappa/\kappa_\mathrm{bulk}$", ylim=(3e-4, 1.3))
     ax_plane.legend(loc="lower left")

@@ -1,37 +1,44 @@
 """
-How much the conductivity and the dip of the HCACF change when phonons are emitted again where they scatter in the crystal
+How much the ray tracing changes with the cosine law and with energy that is emitted again, from the published model
 
-In P2 and P3 the path of a phonon ends there, see util/endless_paths.py. The palisade models of P2 are compared for
-several alpha and Kn, and the resolved pores for the geometry of P3 Fig. 7, with diffuse pores and uniform emission.
+In P2 and P3 diffuse surfaces emit uniformly over the half-sphere, and the path of a phonon ends where it scatters inside the
+crystal. By default this toolkit uses the cosine law and emits the energy again at the same place, see util/endless_paths.py.
+The script runs the published model, each change alone, and both, for the four models of P2, for the resolved pores of P3
+Fig. 7 with diffuse surfaces, and for silicon with its phonon spectrum at 300 K between those pores.
 
-    python COMPARE.py                  # a few minutes on 4 cores
+    python COMPARE.py                  # about 4 minutes on 4 cores
     python COMPARE.py --phonons 1000   # quick look
 
 P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2.
 P3 is Greaney et al., Nanomaterials 14, 795 (2024), doi:10.3390/nano14090795.
-Units: the group velocity and the mean lifetime are 1. Conductivities are over that of the bulk, per volume of solid.
+Units: in the first table the group velocity and the mean lifetime are 1. Conductivities are over that of the bulk, or in
+W/(m K) for silicon, per volume of solid.
 """
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import numpy as np
 
-from util.endless_paths import default_window
 from util.hcacf_analysis import find_dip
-from util.phonon_ensemble import simulate_ensemble
-from util.pore_ray_tracing import LAYOUTS, PoreLattice, simulate_pores
+from util.phonon_ensemble import MODES, simulate_ensemble
+from util.phonon_spectrum import PhononSpectrum, multigray_conductivity, suppression_table
+from util.pore_ray_tracing import LAYOUTS, PoreLattice, pore_suppression_table, simulate_pores
+from util.ray_tracing import PUBLISHED
 
+SILICON = Path(__file__).parents[1] / "Ex11-Confined-Conductivity" / "Datafiles" / "silicon-300K.csv.gz"
+VARIANTS = {"published": PUBLISHED, "cosine": dict(emission="cosine", re_emission=False),
+            "re-emission": dict(emission="uniform", re_emission=True), "both": {}}
 SPACING, PITCH, RADIUS = 54.3, 13.03, 5.43  # [nm], P3 Fig. 7
-PALISADES = [(mode, alpha, kn) for mode in ("SpecCyli", "DiffCyli") for alpha in (0.5, 0.85, 1.0)
-             for kn in (0.1, 0.3, 1.0, 2.5, 10.0)]
-PORES = [(layout, None, kn) for layout in LAYOUTS for kn in np.logspace(-1.5, 2, 8)]
+ROWS = [(mode, alpha, kn) for mode in MODES for alpha in (0.5, 0.85, 1.0) for kn in (0.1, 0.3, 1.0, 2.5, 10.0)]
+PORES = [(layout, None, kn) for layout in LAYOUTS for kn in (0.1, 0.32, 1.0, 3.2, 10.0, 100.0)]
 
 
 def simulate(job):
 
     """
-    One model, "job" is (kind, alpha, kn, re_emission, phonons, seed). "kind" is a palisade model or a layout of pores
+    One model, "job" is (kind, alpha, kn, variant, phonons, seed). "kind" is a model of P2 or a layout of pores
 
     :returns
         kappa, kappa_se: across the pores over the bulk [unit-less]
@@ -39,47 +46,89 @@ def simulate(job):
             lifetime. NaN without a dip
     """
 
-    kind, alpha, kn, re_emission, phonons, seed = job
-    options = dict(emission="uniform", rng=np.random.default_rng(seed), re_emission=re_emission)
-    step, lags = 0.02*min(1, 1/kn), 300
+    kind, alpha, kn, variant, phonons, seed = job
+    options = dict(VARIANTS[variant], rng=np.random.default_rng(seed))
+    time = np.arange(300)*0.02*min(1, 1/kn)
+    if alpha is None:
+        lattice = PoreLattice(1/kn, PITCH/SPACING/kn, RADIUS/SPACING/kn, kind)  # In mean free paths
+        run = simulate_pores(lattice, 1.0, 1.0, phonons, time=time, **options)
+        acf, acf_se = run.acf[:, 0], run.acf_se[:, 0]
+    else:
+        run = simulate_ensemble(kind, 1.0, 1.0, 1/kn, alpha, phonons, time_step=time[1], max_lag=time[-1], chunk=1000,
+                                **options)
+        acf, acf_se = run.acf, run.acf_se
 
-    def run(num, correlation):
+    # A table takes the conductivity from short flights, so there can be more phonons
+    if variant == "re-emission" and alpha is None:  # The one case without a table
+        kappa, kappa_se = 3*run.kappa_cv[0], 3*run.kappa_cv_se[0]
+    else:
+        options["correlation"] = False
         if alpha is None:
-            lattice = PoreLattice(1/kn, PITCH/SPACING/kn, RADIUS/SPACING/kn, kind)  # In mean free paths
-            result = simulate_pores(lattice, 1.0, 1.0, num, time=np.arange(lags)*step if correlation else [], **options)
-            return result, result.acf[:, 0], result.acf_se[:, 0]
-        # Without the HCACF the time bins can be coarse, because the conductivity has no time-step error
-        result = simulate_ensemble(kind, 1.0, 1.0, 1/kn, alpha, num, time_step=step if correlation else 0.5,
-                                   max_lag=lags*step if correlation else 1.0, chunk=1000, max_time=20.0, **options)
-        return result, result.acf, result.acf_se
-
-    # Few phonons fly far between the pores, and they matter at large Kn. Paths that end are short, so take more of them.
-    # Endless paths last long at small Kn, and an average over time replaces the one over phonons
-    many = max(int(phonons*min(1, 200/default_window(kn))), 100) if re_emission else 10*phonons
-    result, *_ = run(many, False)
-    _, acf, acf_se = run(min(many, phonons), True)
-    time, dip = find_dip(np.arange(lags)*step, 3*acf[:lags], 3*acf_se[:lags])
-    return 3*result.kappa_cv[0], 3*result.kappa_cv_se[0], dip, 3*acf_se[np.argmin(acf)], time
+            table = pore_suppression_table(lattice, [kn], 10*phonons, **options)
+        else:
+            table = suppression_table(kind, alpha, [kn], 10*phonons, **options)
+        kappa, kappa_se = table.suppression[0], table.suppression_se[0]
+    dip_time, dip = find_dip(time, 3*acf, 3*acf_se)
+    return kappa, kappa_se, dip, 3*acf_se[np.argmin(acf)], dip_time
 
 
-def main(phonons=10000, seed=0, palisades=PALISADES, pores=PORES):
-    """Print the table and return its rows, as {(kind, alpha, kn): array with one line per model, see simulate}"""
-    cases = [*palisades, *pores]
-    seeds = np.random.SeedSequence(seed).spawn(2*len(cases))
-    jobs = [(*case, again, phonons, seeds[2*i + again]) for i, case in enumerate(cases) for again in (False, True)]
+def silicon(job):
+
+    """
+    Conductivity of silicon at 300 K across the pores of P3 Fig. 7, and with the same pores and distances scaled up
+
+    :arg
+        job: (layout, variant, spacings, phonons, seed)
+            With the spacings of the pores [m]
+    :returns
+        kappa, kappa_se: np.ndarray
+            For each spacing [W/(m K)], per volume of solid
+    """
+
+    layout, variant, spacings, phonons, seed = job
+    spectrum = PhononSpectrum(*np.loadtxt(SILICON, delimiter=",", unpack=True))
+    table = pore_suppression_table(PoreLattice(SPACING, PITCH, RADIUS, layout), None, phonons, rng=seed,
+                                   correlation=False, **VARIANTS[variant])
+    return np.array([multigray_conductivity(spectrum, table, spacing) for spacing in spacings]).T
+
+
+def main(phonons=10000, seed=0, rows=ROWS, pores=PORES, spacings=(54.3e-9, 200e-9, 1000e-9)):
+
+    """
+    Print the tables
+
+    :returns
+        gray: {(kind, alpha, kn): array with one line for each of VARIANTS, see simulate}
+        crystal: {(layout, variant): result of silicon}
+    """
+
+    cases = [*rows, *pores]
+    names = list(VARIANTS)
+    seeds = iter(np.random.SeedSequence(seed).spawn(len(names)*len(cases) + 6))
+    jobs = [(*case, name, phonons, next(seeds)) for case in cases for name in names]
+    crystals = [(layout, name, spacings, 2*phonons, next(seeds)) for layout in LAYOUTS
+                for name in ("published", "cosine", "both")]
     with ProcessPoolExecutor() as pool:
         values = list(pool.map(simulate, jobs))
-    rows = {case: np.array(values[2*i:2*i + 2]) for i, case in enumerate(cases)}
+        crystal = {job[:2]: value for job, value in zip(crystals, pool.map(silicon, crystals))}
+    gray = {case: np.array(values[4*i:4*i + 4]) for i, case in enumerate(cases)}
 
-    print("                         kappa_x / bulk                                    dip of the HCACF / bulk at time 0, and its time\n"
-          "model      alpha     Kn  path ends        emitted again    change          path ends          emitted again      +-")
-    for (kind, alpha, kn), (ends, again) in rows.items():
-        ratio = again[0]/ends[0]
-        error = ratio*np.hypot(ends[1]/ends[0], again[1]/again[0]) if again[0] > 3*again[1] else again[1]/ends[0]
-        print(f"{kind:10} {'' if alpha is None else alpha:5} {kn:6.2f}  {ends[0]:.4f} +- {ends[1]:.4f}  "
-              f"{again[0]:.4f} +- {again[1]:.4f}  {100*(ratio - 1):+5.1f} +- {100*error:4.1f} %  "
-              f"{ends[2]:+.4f} at {ends[4]:.2f}    {again[2]:+.4f} at {again[4]:.2f}    {again[3]:.4f}")
-    return rows
+    print("kappa_x over the bulk\nmodel      alpha      Kn" + "".join(f"{name:>19}" for name in names) + "    both/published")
+    for (kind, alpha, kn), lines in gray.items():
+        ratio = lines[3, 0]/lines[0, 0]
+        error = np.hypot(lines[3, 1], ratio*lines[0, 1])/lines[0, 0]
+        print(f"{kind:10} {'' if alpha is None else alpha:5} {kn:7.2f}"
+              + "".join(f"   {round(line[0], 6) + 0:.4f} +- {line[1]:.4f}" for line in lines)
+              + f"  {100*(ratio - 1):+6.1f} +- {100*error:.1f} %")
+    print("\nDip of the HCACF over the bulk value at time 0, and its time over the mean lifetime")
+    for (kind, alpha, kn), lines in gray.items():
+        print(f"{kind:10} {'' if alpha is None else alpha:5} {kn:7.2f}"
+              + "".join(f"   {line[2]:+.3f} +- {line[3]:.3f} at {line[4]:.2f}" if np.isfinite(line[2]) else
+                        f"{'no dip':>26}" for line in lines))
+    print("\nSilicon, 300 K, W/(m K)\npores      variant    " + "".join(f"{1e9*d:12.0f} nm" for d in spacings))
+    for (layout, name), (kappa, kappa_se) in crystal.items():
+        print(f"{layout:10} {name:11}" + "".join(f"{k:8.2f} +- {e:.2f}" for k, e in zip(kappa, kappa_se)))
+    return gray, crystal
 
 
 if __name__ == "__main__":

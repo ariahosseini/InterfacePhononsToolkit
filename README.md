@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity of a gray phonon gas between rows of pores, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, for one mean free path or a phonon spectrum, by Monte Carlo sampling at equilibrium | `phonon_ensemble`, `pore_ray_tracing`, `phonon_spectrum`, `endless_paths`, `temperature_field`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
@@ -20,13 +20,14 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 - [Ray tracing](#ray-tracing)
   - [Heat current fluctuations in a bulk crystal](#heat-current-fluctuations-in-a-bulk-crystal)
   - [Correlated scattering](#correlated-scattering)
+  - [Energy emitted again](#energy-emitted-again)
   - [Pore scattering models](#pore-scattering-models)
   - [Anticorrelated heat current](#anticorrelated-heat-current)
   - [Thermal conductivity](#thermal-conductivity)
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
   - [Resolved pores](#resolved-pores)
-  - [Energy emitted again](#energy-emitted-again)
   - [Phonon spectrum](#phonon-spectrum)
+  - [Changes from the published model](#changes-from-the-published-model)
 - [Films, wires and spheres](#films-wires-and-spheres)
   - [Heat flow along the surfaces](#heat-flow-along-the-surfaces)
   - [Heat flow through the surfaces](#heat-flow-through-the-surfaces)
@@ -72,8 +73,8 @@ v_g, tau_mean, d = 6.0, 50.0, 120.0  # nm/ps, ps, nm: Kn = v_g*tau_mean/d = 2.5
 result = simulate_ensemble("DiffCyli", v_g, tau_mean, d, alpha=0.8, rng=1)
 
 kappa_bulk = v_g**2*tau_mean/3
-print("kappa/kappa_bulk along x, y, z:", result.kappa/kappa_bulk)      # 0.093, 0.68, 0.51
-print("standard errors:               ", result.kappa_se/kappa_bulk)   # 0.001, 0.02, 0.01
+print("kappa/kappa_bulk along x, y, z:", result.kappa/kappa_bulk)      # 0.062, 0.54, 0.53
+print("standard errors:               ", result.kappa_se/kappa_bulk)   # 0.001, 0.006, 0.006
 print("time and depth of the dip:     ", find_dip(result.time, result.acf, result.acf_se))
 ```
 
@@ -108,7 +109,20 @@ print(result["angle_independent_transmission_coeff"])  # 0.856
 
 In molecular dynamics (MD) simulations of silicon with closely spaced pores, the heat current becomes *anticorrelated*: heat that has moved forward comes back [[1](#references), [2](#references)]. The shape of the HCACF alone does not tell which kind of scattering causes this. The ray tracing model answers the reverse question: given a scattering rule at the pores, what does the HCACF look like?
 
-The model does not impose a temperature gradient. It follows phonons in a system at equilibrium from birth to annihilation, builds the HCACF from their flux, and gets the conductivity from the Green-Kubo relation, as an equilibrium MD simulation does. Equation numbers below refer to the arXiv version of [[2](#references)], unless they say otherwise.
+The model does not impose a temperature gradient. It follows phonons in a system at equilibrium, builds the HCACF from their flux, and gets the conductivity from the Green-Kubo relation, as an equilibrium MD simulation does. Equation numbers below refer to the arXiv version of [[2](#references)], unless they say otherwise.
+
+**Two changes from the papers.** Diffuse surfaces emit by the cosine law, and the energy of a phonon that scatters inside the crystal is [emitted again](#energy-emitted-again) at the same place. In the papers diffuse surfaces emit uniformly over the half-sphere, and that energy is dropped. The setting `PUBLISHED` restores the model of the papers:
+
+```python
+from util.phonon_ensemble import simulate_ensemble
+from util.ray_tracing import PUBLISHED
+
+default = simulate_ensemble("DiffCyli", v_g=6.0, tau_mean=50.0, L=120.0, alpha=0.8, num_phonons=2000, rng=1)
+papers = simulate_ensemble("DiffCyli", v_g=6.0, tau_mean=50.0, L=120.0, alpha=0.8, num_phonons=2000, rng=1,
+                           **PUBLISHED)
+```
+
+`simulate_pores`, `suppression_table` and `pore_suppression_table` take it in the same way. [The last section](#changes-from-the-published-model) lists what changes and by how much.
 
 ### Heat current fluctuations in a bulk crystal
 
@@ -206,7 +220,7 @@ The first bracket is the volumetric heat capacity of the mode. With one group ve
 
 ### Correlated scattering
 
-A pore scatters a phonon elastically from one mode into another. The flux before and after the event is then correlated, and the modes can no longer be treated one by one. Instead, the model follows the *energy packet* from its birth, through all elastic collisions, to the phonon-phonon scattering event that annihilates it. Even a diffuse collision reverses the velocity component normal to the surface, so it also produces anticorrelation.
+A pore scatters a phonon elastically from one mode into another. The flux before and after the event is then correlated, and the modes can no longer be treated one by one. Instead, the model of the papers follows the *energy packet* from its birth, through all elastic collisions, to the phonon-phonon scattering event that annihilates it. Even a diffuse collision reverses the velocity component normal to the surface, so it also produces anticorrelation.
 
 For a gray population with $`D`$ modes per unit volume, the HCACF along x is an average over unit packets (Eq. 13):
 
@@ -226,11 +240,33 @@ $`A_{xx}`$ is the autocorrelation of $`v_x(t)/v_g`$ of one packet, born at $`\ma
 
 *One phonon between specular walls at Kn = 2.5. Each reflection reverses its flux, which makes its autocorrelation negative and undoes part of the integral.*
 
-The integral over all correlation times is half the squared displacement $`\Delta x`$ between birth and annihilation. `simulate_ensemble` uses this for the final conductivity, which therefore has no time-step error:
+The integral over all correlation times is half the squared displacement $`\Delta x`$ between birth and annihilation. With `re_emission=False`, `simulate_ensemble` uses this for the final conductivity, which therefore has no time-step error:
 
 ```math
 \frac{\kappa_x}{\kappa_\mathrm{bulk}} = \frac{3}{2}\,\frac{\langle\Delta x^2\rangle}{\left(v_g\bar\theta\right)^2}
 ```
+
+### Energy emitted again
+
+A phonon that scatters inside the crystal passes on its energy, and that energy is still at the same place. In front of an obstacle more of it turns back than goes on. Paths that end there miss this and let too much heat across: even walls that reflect everything seem to conduct. By default the energy therefore leaves the same place in a new random direction, and the path goes on. This is the Boltzmann equation in the relaxation time approximation, with a local temperature that conserves energy.
+
+The conductivity is half the growth rate of the squared displacement at long times,
+
+```math
+\kappa_x = \frac{C}{2}\,\frac{\langle\Delta x^2(2t_w)\rangle-\langle\Delta x^2(t_w)\rangle}{t_w}
+```
+
+with a window $`t_w`$ of six estimated relaxation times. $`C`$ is the volumetric heat capacity. The result `kappa_half` uses half the window, to check that it has converged.
+
+**Without long paths.** For short mean free paths a phonon scatters many times between two rows, and long paths take a long time to compute. `util.temperature_field` needs only the flights from one scattering event to the next. A flight from $`\mathbf{r}_0`$ to $`\mathbf{r}_1`$ has the displacement $`d_x`$ along x. Let $`g(\mathbf{r})`$ be the mean displacement still to come for energy that is emitted at $`\mathbf{r}`$. Energy conservation fixes it, and the conductivity follows:
+
+```math
+g(\mathbf{r}_0) = \left\langle d_x+g(\mathbf{r}_1)\right\rangle,
+\qquad
+\kappa_x = \frac{C}{2\bar\theta}\left\langle\left(d_x+g(\mathbf{r}_1)-g(\mathbf{r}_0)\right)^2\right\rangle
+```
+
+$`x+g(\mathbf{r})`$ is the shape of the temperature field in a unit gradient. With $`g=0`$ this is the model with paths that end. The tables of the [phonon spectrum](#phonon-spectrum) section use this form. It agrees with long paths and, between walls, with a direct solution of the Boltzmann equation, `util.scattering_limits.wall_conductivity`.
 
 ### Pore scattering models
 
@@ -283,29 +319,31 @@ p_\mathrm{uniform}(\mu_n) = 1,
 p_\mathrm{cosine}(\mu_n) = 2\mu_n
 ```
 
-- `"uniform"` (default) is uniform over the solid angle.
-- `"cosine"` is Lambert's law. It keeps an isotropic phonon gas isotropic at a diffuse wall; the uniform law does not.
+- `"cosine"` (default) is Lambert's law. It keeps an isotropic phonon gas isotropic at a diffuse wall, as equilibrium requires.
+- `"uniform"` is uniform over the solid angle, as in the papers. It does not keep the gas isotropic: a wall sends out more phonons at grazing angles than arrive there.
 
 ![Transmission of a palisade, angle of incidence and emission laws](figs/emission.png)
 
 *(a) Transmission of a palisade. (b) Density of the angle of incidence, without and with shadowing. (c) The two emission laws: sampled by the code (bars) and exact (lines).*
 
-**Limits of the palisade models.** They are mean-field models: the position of the pores along z is not resolved, and a second collision with a neighboring pore of the same row is neglected.
+**Limits of the palisade models.** They are mean-field models: the position of the pores along z is not resolved, and a second collision with a neighboring pore of the same row is neglected. A phonon can therefore be deflected forward through a row even at α = 1, where the cylinders touch, and a palisade then lets 0.46 (diffuse) or 0.61 (specular) of the bulk value through at Kn = 0.1, and less than 0.01 at Kn = 10. The model does not keep the directions isotropic either: at α = 1 and Kn = 2.5 the HCACF at time 0 is about a quarter (specular) or a fifth (diffuse) lower than in the bulk. The [resolved pores](#resolved-pores) have neither limit.
 
 ### Anticorrelated heat current
 
-The [figure at the top](#interfacephononstoolkit) shows the four models at Kn = 2.5 with the uniform emission law, relative to the bulk value $`A_\mathrm{bulk}(0)`$. At $`\alpha=1`$ (20,000 phonons, ± one standard error):
+The [figure at the top](#interfacephononstoolkit) shows the four models at Kn = 2.5, relative to the bulk value $`A_\mathrm{bulk}(0)`$. At $`\alpha=1`$ (20,000 phonons, ± one standard error):
 
 | Model | Depth of the dip | Time of the dip $`\tau/\bar\theta`$ | $`\kappa_x/\kappa_\mathrm{bulk}`$ |
 | --- | --- | --- | --- |
-| Specular wall | −0.392 ± 0.008 | 0.46 | 0.0322 ± 0.0003 |
-| Diffuse wall | −0.157 ± 0.003 | 0.53 | 0.0349 ± 0.0003 |
-| Specular palisade | −0.133 ± 0.003 | 0.53 | 0.0646 ± 0.0009 |
-| Diffuse palisade | −0.107 ± 0.003 | 0.54 | 0.0635 ± 0.0009 |
+| Specular wall | −0.473 ± 0.003 | 0.47 | 0 |
+| Diffuse wall | −0.447 ± 0.002 | 0.49 | 0 |
+| Specular palisade | −0.188 ± 0.001 | 0.53 | 0.0408 ± 0.0004 |
+| Diffuse palisade | −0.277 ± 0.002 | 0.51 | 0.0261 ± 0.0003 |
 
-Only the specular wall rings, with several dips one after the other. In the other models a phonon forgets its direction after about two collisions, and a single dip is left. MD simulations of porous silicon also show a single dip [[2](#references)]. There, the loss after the peak of the cumulative conductivity reaches about 80 % when the necks between pores are narrow [[1](#references)].
+Two walls that reflect everything let no heat through, so the negative part of the HCACF cancels the positive part completely.
 
-The HCACF of the specular wall is known exactly. This and the next formula were derived for the tests of this toolkit and are not in the papers. A phonon with direction cosine $`\mu`$ crosses $`u=\mu\,\mathrm{Kn}\,\tau/\bar\theta`$ wall spacings in the time $`\tau`$, and each wall multiplies its mean velocity by $`1-2\alpha`$:
+The walls ring, with several dips one after the other. In the palisades a phonon forgets its direction faster, and one dip dominates. MD simulations of porous silicon also show a single dip [[2](#references)]. There, the loss after the peak of the cumulative conductivity reaches about 80 % when the necks between pores are narrow [[1](#references)].
+
+The HCACF of the specular wall is known exactly for paths that end. This and the next formula were derived for the tests of this toolkit and are not in the papers. A phonon with direction cosine $`\mu`$ crosses $`u=\mu\,\mathrm{Kn}\,\tau/\bar\theta`$ wall spacings in the time $`\tau`$, and each wall multiplies its mean velocity by $`1-2\alpha`$:
 
 ```math
 \frac{A_{xx}(\tau)}{A_\mathrm{bulk}(0)} = 3\,e^{-\tau/\bar\theta}\int_0^1 d\mu\,\mu^2\,(1-2\alpha)^{\lfloor u\rfloor}\left[1-2\alpha\left(u-\lfloor u\rfloor\right)\right]
@@ -313,7 +351,7 @@ The HCACF of the specular wall is known exactly. This and the next formula were 
 
 ### Thermal conductivity
 
-The integral of that HCACF gives the conductivity across specular walls:
+The integral of that HCACF gives the conductivity across specular walls for paths that end:
 
 ```math
 \frac{\kappa_x}{\kappa_\mathrm{bulk}} = 3\int_0^1 d\mu\,\mu^2\left[1-\frac{2\alpha\,\mu\,\mathrm{Kn}\left(1-e^{-1/(\mu\,\mathrm{Kn})}\right)}{1-(1-2\alpha)\,e^{-1/(\mu\,\mathrm{Kn})}}\right]
@@ -321,14 +359,14 @@ The integral of that HCACF gives the conductivity across specular walls:
 \frac{3}{4\,\mathrm{Kn}}\left(\frac{1}{\alpha}-1\right)
 ```
 
-`util.scattering_limits` has these results, the exact conductivity of diffuse walls for both emission laws, and the palisades in the dilute limit $`\alpha\to0`$.
+With energy that is emitted again the conductivity is lower, except at large Kn, where both have the same limit. `wall_conductivity` in `util.scattering_limits` solves the Boltzmann equation for that case. The module also has the diffuse walls and the palisades in the dilute limit $`\alpha\to0`$.
 
 ![Conductivity against the Knudsen number](figs/conductivity.png)
 
-*Conductivity at α = 0.5, across (top) and along (bottom) the scatterers. Points: Monte Carlo, 20,000 phonons each, with standard errors that are mostly smaller than the markers. Lines: exact.*
+*Conductivity at α = 0.5, across (top) and along (bottom) the scatterers. Points: Monte Carlo, 20,000 phonons each, with standard errors that are mostly smaller than the markers. Lines: exact, for specular walls and for diffuse walls with the cosine law.*
 
 - Specular scatterers leave the transport along y unchanged. Diffuse ones reduce it.
-- For walls, diffuse scattering suppresses $`\kappa_x`$ more than specular scattering only with the uniform emission law. With the cosine law the two nearly coincide.
+- Specular and diffuse walls conduct nearly the same across the walls. Only with the uniform emission law do diffuse walls suppress $`\kappa_x`$ clearly more.
 
 ### Super-suppression of the mean free path
 
@@ -352,7 +390,7 @@ This is *super-suppression*. The scattering strength $`C=d/\Lambda_\mathrm{eff}`
 
 ![Exact and sampled autocorrelation, and the scattering strength](figs/super_suppression.png)
 
-*(a) HCACF between specular walls: the ray tracing agrees with the exact result. (b) Inverse scattering strength at Kn = 10 from `scattering_strength`. All four models lie below the uncorrelated line.*
+*(a) HCACF between specular walls in the published model, where paths end: the ray tracing agrees with the exact result. (b) Inverse scattering strength at Kn = 10 from `scattering_strength`. All four models lie below the uncorrelated line.*
 
 The dotted line, $`\tfrac{3}{4}(1/\alpha-1)`$, is the large-Kn limit of the specular wall from the previous section.
 
@@ -365,7 +403,7 @@ The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analys
 - `"aligned"`: the pores of all rows are at the same x, in dense columns a distance $`d`$ apart.
 - `"staggered"`: every other row is shifted by $`d/2`$.
 - `specularity` is the probability of a mirror reflection. The rest is diffuse, with the two emission laws above.
-- `thermalization` is the probability that a phonon is absorbed and another one, not correlated with it, is emitted. This removes the backscattering.
+- `thermalization` is the probability that a phonon is absorbed and its energy emitted again at the same place, in any mode. In a gray gas this is the same as diffuse scattering. In a [phonon spectrum](#phonon-spectrum) it is not, because the mean free path changes. With `re_emission=False` the energy that is emitted counts as uncorrelated, which removes the backscattering.
 
 ```python
 from util.pore_ray_tracing import PoreLattice, simulate_pores
@@ -380,60 +418,15 @@ Results are per volume of solid. The factor 1 − porosity turns them into the s
 
 ![Suppression and autocorrelation for resolved pores](figs/pores.png)
 
-*(a, b) Suppression for the geometry of [[3](#references)], Fig. 7, with diffuse pores (uniform emission). The lines are the fits published there, not fitted here. (c) At Kn = 1 the HCACF of the aligned pores turns negative. That of the staggered pores does not, nor does that of pores that thermalize the phonons.*
+*(a, b) Suppression for the geometry of [[3](#references)], Fig. 7, with diffuse pores: the default and the published model. The lines are the fits published there, not fitted here. (c) At Kn = 1 the HCACF of the aligned pores turns negative, and more so in the default model. That of the staggered pores does not.*
 
-For aligned pores the ray tracing agrees with the published fit up to Kn of about 5. For staggered pores it lies above the fit from Kn of about 3, by a factor of 4 at Kn = 100. The published Monte Carlo points leave the fit in the same way, and the ray tracing agrees with those points.
+The published model agrees with the Monte Carlo points of that figure. For staggered pores those points lie above the published fit from Kn of about 3, by a factor of 4 at Kn = 100. The default model conducts less, about half as much for aligned pores at Kn from 0.1 to 1, so those points and fits do not describe it. That it meets the fit for aligned pores above Kn of about 20 is a coincidence: the fit is below the published points there.
 
-The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. Phonons are independent of each other, so for mean free paths much shorter than the pores the model does not contain the resistance that Fourier's law gives for heat that flows around them. The next section adds it.
-
-### Energy emitted again
-
-In the models above, as in the papers, the path of a phonon ends where it scatters inside the crystal, and the energy that it passes on counts as uncorrelated. That energy is still at the same place, though. In front of an obstacle more of it turns back than goes on, so paths that end let too much heat across. With `re_emission=True` the energy leaves the same place in a random direction and the path goes on:
-
-```python
-from util.pore_ray_tracing import PoreLattice, simulate_pores
-
-lattice = PoreLattice(spacing=54.3, pitch=13.03, radius=5.43, layout="aligned")  # nm
-run = simulate_pores(lattice, v_g=6.0, tau_mean=9.05, num_phonons=2000, rng=0, time=[], re_emission=True)
-print(run.kappa_cv/163, run.kappa_half/163)  # Over the bulk, 6.0**2*9.05/3. The second is from shorter paths
-```
-
-This is the gray Boltzmann equation with a local temperature that conserves energy. `simulate_ensemble` has the same option. It is off by default, so results for the papers do not change. The conductivity is half the growth rate of the squared displacement at long times,
-
-```math
-\kappa_x = \frac{C}{2}\,\frac{\langle\Delta x^2(2t_w)\rangle-\langle\Delta x^2(t_w)\rangle}{t_w}
-```
-
-with a window $`t_w`$ of six estimated relaxation times. `kappa_half` uses half of it, to check that the result has converged.
-
-![Conductivity and autocorrelation with paths that end and paths that go on](figs/re_emission.png)
-
-*Paths that end (dashed) and energy emitted again (solid), for diffuse surfaces with uniform emission. (a) Palisades. (b) The geometry of [[3](#references)], Fig. 7, per volume of solid. (c) Its aligned pores at Kn = 1.*
-
-| $`\kappa_x/\kappa_\mathrm{bulk}`$ | Kn | Path ends | Emitted again | Change |
-| --- | --- | --- | --- | --- |
-| Aligned pores | 0.1 | 0.861 ± 0.004 | 0.522 ± 0.007 | −39 % |
-| | 0.32 | 0.597 ± 0.004 | 0.299 ± 0.005 | −50 % |
-| | 1 | 0.224 ± 0.002 | 0.126 ± 0.002 | −44 % |
-| | 10 | 0.0225 ± 0.0005 | 0.0193 ± 0.0005 | −14 % |
-| | 100 | 0.0045 ± 0.0003 | 0.0047 ± 0.0002 | none seen |
-| Staggered pores | 0.1 | 0.877 ± 0.005 | 0.776 ± 0.008 | −12 % |
-| | 1 | 0.370 ± 0.003 | 0.362 ± 0.005 | −2 ± 2 % |
-| | 10 | 0.092 ± 0.002 | 0.092 ± 0.002 | none seen |
-| Diffuse palisade, α = 0.5 | 1 | 0.455 ± 0.004 | 0.417 ± 0.006 | −8 % |
-| Diffuse palisade, α = 0.85 | 1 | 0.248 ± 0.002 | 0.164 ± 0.003 | −34 % |
-
-- The change is large where a dense row of pores lies across the heat flow and Kn is about 1 or less. It fades for long mean free paths, and is small for staggered pores.
-- The dip of the HCACF gets deeper: from −0.072 to −0.169 of the bulk value at time 0 for the aligned pores at Kn = 1, but only from −0.188 to −0.194 at Kn = 10.
-- The published points for these pores agree with paths that end, not with energy emitted again.
-- Even at α = 1 the palisade models let some heat through, 0.6 of the bulk value at Kn = 0.1 and 0.007 at Kn = 10, although the cylinders touch. A phonon can be deflected forward there, because the model leaves out the second collision with the neighbour.
-- The option is for one mean free path. In a crystal the energy is emitted again at other frequencies, and the sum over a [phonon spectrum](#phonon-spectrum) does not describe that. `pore_suppression_table` therefore has no such option.
-
-[Example 12](examples/Ex12-Re-emission) computes all numbers.
+The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. For mean free paths much shorter than the pores the default model turns into Fourier's law, with the heat that flows around the pores: $`\kappa_x`$ per volume of solid is 0.713 ± 0.009 (aligned) and 0.881 ± 0.003 (staggered) of the bulk value for Kn from 0.0003 to 0.003, and Laplace's equation gives 0.70 and 0.88. The published model does not contain that resistance and gives 1.
 
 ### Phonon spectrum
 
-Everything above is for a gray gas, in which all phonons have one speed and one mean lifetime. In a real crystal the mean free paths span several orders of magnitude. The multi-gray model of [[3](#references)] treats each mode $`i`$ as a gray gas of its own, with the heat capacity $`C_i`$, the speed $`v_i`$ and the mean lifetime $`\bar\theta_i`$. The result for a gray gas depends only on its Knudsen number, so the ray tracing runs once per Knudsen number, and each mode is looked up in that table:
+In a real crystal the mean free paths span several orders of magnitude. The multi-gray model of [[3](#references)] treats each mode $`i`$ as a gray gas of its own, with the heat capacity $`C_i`$, the speed $`v_i`$ and the mean lifetime $`\bar\theta_i`$. The result for a gray gas depends only on its Knudsen number:
 
 ```math
 \kappa_x = \frac{1}{3}\sum_i C_i v_i^2\bar\theta_i\,S(\mathrm{Kn}_i),
@@ -441,11 +434,17 @@ Everything above is for a gray gas, in which all phonons have one speed and one 
 \mathrm{Kn}_i = \frac{v_i\bar\theta_i}{d}
 ```
 
-$`S=\kappa_x/\kappa_\mathrm{bulk}`$ is the suppression of a gray gas. The HCACF of the spectrum follows in the same way, from Eq. 9 of [[3](#references)].
+$`S=\kappa_x/\kappa_\mathrm{bulk}`$ is the suppression of a gray gas. This holds only if paths end. Energy that is emitted again does not stay in its mode: it goes to the mode $`i`$ with the probability [[20](#references)]
+
+```math
+P_i = \frac{C_i/\bar\theta_i}{\sum_j C_j/\bar\theta_j}
+```
+
+All modes then share one temperature field $`g(\mathbf{r})`$, and the conductivity of the spectrum is no longer a sum of gray conductivities. The averages over flights in [Energy emitted again](#energy-emitted-again) still are sums over the modes, each with the weight $`P_i`$. So the ray tracing runs once per Knudsen number, each mode is looked up in that table, and $`g`$ follows from the sums.
 
 ```python
 import numpy as np
-from util.phonon_spectrum import PhononSpectrum, multigray_acf, multigray_conductivity, suppression_table
+from util.phonon_spectrum import PhononSpectrum, multigray_conductivity, spectrum_acf, suppression_table
 
 # Two modes with made-up values, only to show the call: J/(m^3 K), m/s, s
 spectrum = PhononSpectrum(heat_capacity=[1.0e6, 0.2e6], speed=[5000.0, 8000.0], lifetime=[5e-12, 100e-12])
@@ -453,14 +452,79 @@ table = suppression_table("DiffCyli", alpha=0.8, kn=[0.1, 0.3, 1, 3, 10], num_ph
 kappa, kappa_se = multigray_conductivity(spectrum, table, spacing=120e-9)
 print(spectrum.kappa.sum(), kappa, kappa_se)  # bulk, between the pores, standard error [W/(m K)]
 time = np.linspace(0, 50e-12, 101)
-acf, acf_se = multigray_acf(spectrum, table, 120e-9, time)
+acf, acf_se = spectrum_acf(spectrum, "DiffCyli", 0.8, 120e-9, time, num_phonons=1000, rng=1)
 ```
 
 - `load_phono3py("kappa-m111111.hdf5", 300)` reads a spectrum that [phono3py](https://phonopy.github.io/phono3py/) computed. It needs `pip install ".[phono3py]"`, which installs only `h5py`. Any other source works through `PhononSpectrum`.
-- The default table has 41 Knudsen numbers from 0.01 to 1000 and takes a few minutes. `correlation=False` leaves out the HCACF and is much faster.
+- The default table has 41 Knudsen numbers from 0.01 to 1000. One table serves all spectra and all sizes of the same geometry.
+- `spectrum_acf`, and `pore_spectrum_acf` for resolved pores, follow long paths through all modes to get the HCACF. With `**PUBLISHED` a table can hold the HCACF too, and `multigray_acf` adds it up (Eq. 9 of [[3](#references)]).
 - `cumulative_conductivity` gives the conductivity against the mean free path, and `fit_matthiessen` the fits of Eqs. 11 and 12 of [[3](#references)].
-- Phonon-phonon scattering enters only through the lifetimes. The energy that it redistributes is taken as uncorrelated (relaxation time approximation). Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low.
+- Phonon-phonon scattering enters only through the lifetimes (relaxation time approximation): each event forgets the direction and the mode. Normal scattering then resists the heat flow as much as Umklapp scattering does, which makes the conductivity somewhat too low.
 - The volume of the pores is not included. For pores with the volume fraction $`\phi`$, multiply by $`1-\phi`$. Eq. 10 of [[3](#references)] prints $`\phi`$ there, but Eq. 11 and Fig. 7 need $`1-\phi`$.
+
+### Changes from the published model
+
+The papers [[2](#references), [3](#references)] use uniform emission and paths that end. The default of the toolkit differs in two points:
+
+- **Cosine law.** In equilibrium as many phonons must leave a surface in each direction as arrive from it, and the flux that arrives follows the cosine law. Uniform emission breaks this balance.
+- **Energy emitted again.** Scattering inside the crystal conserves energy. Without it even walls that let nothing through conduct 0.57 of the bulk value at Kn = 0.3.
+
+![What each change does to the aligned pores, and silicon](figs/re_emission.png)
+
+*(a) Conductivity across the aligned diffuse pores of [[3](#references)], Fig. 7, over that of the published model. (b) Their HCACF at Kn = 1. (c) Silicon at 300 K with its phonon spectrum between these pores, with all lengths scaled together, for the published model and the default.*
+
+| $`\kappa_x/\kappa_\mathrm{bulk}`$ | Kn | Published | Cosine law only | Emitted again only | Both (default) | Change |
+| --- | --- | --- | --- | --- | --- | --- |
+| Aligned pores | 0.1 | 0.870 ± 0.004 | 0.866 ± 0.004 | 0.507 ± 0.007 | 0.454 ± 0.009 | −48 % |
+|  | 0.32 | 0.581 ± 0.004 | 0.575 ± 0.004 | 0.292 ± 0.005 | 0.243 ± 0.003 | −58 % |
+|  | 1 | 0.222 ± 0.002 | 0.206 ± 0.002 | 0.125 ± 0.002 | 0.102 ± 0.002 | −54 % |
+|  | 10 | 0.0220 ± 0.0005 | 0.0155 ± 0.0003 | 0.0197 ± 0.0005 | 0.0140 ± 0.0002 | −37 % |
+|  | 100 | 0.0043 ± 0.0002 | 0.0017 ± 0.0001 | 0.0043 ± 0.0002 | 0.0017 ± 0.0001 | −62 % |
+| Staggered pores | 0.1 | 0.866 ± 0.004 | 0.864 ± 0.004 | 0.775 ± 0.008 | 0.779 ± 0.004 | −10 % |
+|  | 1 | 0.371 ± 0.003 | 0.360 ± 0.003 | 0.358 ± 0.005 | 0.338 ± 0.003 | −9 % |
+|  | 10 | 0.0961 ± 0.0015 | 0.0744 ± 0.0011 | 0.0943 ± 0.0017 | 0.0736 ± 0.0010 | −23 % |
+|  | 100 | 0.0240 ± 0.0005 | 0.0117 ± 0.0003 | 0.0247 ± 0.0006 | 0.0116 ± 0.0003 | −52 % |
+| Diffuse palisade, α = 0.85 | 0.1 | 0.872 ± 0.004 | 0.881 ± 0.004 | 0.685 ± 0.007 | 0.624 ± 0.008 | −28 % |
+|  | 1 | 0.249 ± 0.002 | 0.231 ± 0.002 | 0.161 ± 0.002 | 0.126 ± 0.001 | −49 % |
+|  | 10 | 0.0141 ± 0.0001 | 0.0121 ± 0.0001 | 0.0126 ± 0.0001 | 0.0102 ± 0.0001 | −28 % |
+| Diffuse walls, α = 0.85 | 0.1 | 0.868 ± 0.004 | 0.878 ± 0.004 | 0.590 ± 0.009 | 0.581 ± 0.013 | −33 % |
+|  | 1 | 0.234 ± 0.002 | 0.241 ± 0.002 | 0.110 ± 0.001 | 0.116 ± 0.001 | −50 % |
+|  | 10 | 0.0106 ± 0.0001 | 0.0154 ± 0.0001 | 0.0081 ± 0.0001 | 0.0130 ± 0.0001 | +22 % |
+
+For silicon at 300 K, in W/(m K) per volume of solid (bulk: 124):
+
+| Pores | Spacing | Published | Cosine law only | Both (default) | Change |
+| --- | --- | --- | --- | --- | --- |
+| Aligned pores | 54 nm | 13.5 ± 0.1 | 12.6 ± 0.1 | 6.5 ± 0.1 | −52 % |
+|  | 200 nm | 32.5 ± 0.1 | 31.6 ± 0.1 | 16.0 ± 0.2 | −51 % |
+|  | 1000 nm | 61.1 ± 0.2 | 60.4 ± 0.1 | 35.2 ± 0.5 | −42 % |
+| Staggered pores | 54 nm | 23.3 ± 0.1 | 21.4 ± 0.1 | 20.7 ± 0.1 | −11 % |
+|  | 200 nm | 42.4 ± 0.2 | 40.6 ± 0.1 | 38.2 ± 0.1 | −10 % |
+|  | 1000 nm | 69.3 ± 0.2 | 68.0 ± 0.2 | 62.5 ± 0.2 | −10 % |
+
+Depth of the dip, over the HCACF of the bulk at time 0:
+
+| Scatterers | Kn | Published | Cosine law only | Emitted again only | Both (default) |
+| --- | --- | --- | --- | --- | --- |
+| Aligned pores | 0.1 | none | none | none | −0.023 ± 0.004 |
+|  | 0.32 | none | −0.012 ± 0.003 | −0.079 ± 0.003 | −0.096 ± 0.003 |
+|  | 1 | −0.085 ± 0.005 | −0.108 ± 0.005 | −0.165 ± 0.003 | −0.226 ± 0.003 |
+|  | 10 | −0.183 ± 0.004 | −0.336 ± 0.005 | −0.197 ± 0.003 | −0.358 ± 0.004 |
+|  | 100 | −0.170 ± 0.002 | −0.370 ± 0.004 | −0.173 ± 0.004 | −0.366 ± 0.004 |
+| Diffuse palisade, α = 0.85 | 1 | −0.053 ± 0.004 | −0.084 ± 0.005 | −0.104 ± 0.002 | −0.168 ± 0.003 |
+|  | 10 | −0.087 ± 0.002 | −0.184 ± 0.003 | −0.106 ± 0.002 | −0.200 ± 0.003 |
+| Diffuse walls, α = 0.85 | 1 | −0.046 ± 0.004 | −0.116 ± 0.006 | −0.136 ± 0.002 | −0.210 ± 0.003 |
+|  | 10 | −0.105 ± 0.002 | −0.335 ± 0.005 | −0.119 ± 0.002 | −0.353 ± 0.004 |
+| Specular walls, α = 0.85 | 1 | −0.127 ± 0.007 | −0.132 ± 0.007 | −0.215 ± 0.003 | −0.222 ± 0.003 |
+|  | 10 | −0.354 ± 0.009 | −0.362 ± 0.009 | −0.372 ± 0.006 | −0.375 ± 0.006 |
+
+- Emitting the energy again matters most where a dense row of pores lies across the heat flow and Kn is about 1 or less. The cosine law matters most at large Kn.
+- For silicon the conductivity across aligned pores 54 nm apart drops by half. The exchange of energy between modes plays a small part in this: a plain sum of gray conductivities from the same table is 1 to 4 % lower.
+- The anticorrelation gets stronger, not weaker. The aligned pores show a dip at every Kn from 0.1 to 100, and the staggered ones still show none.
+- Along walls and pores only the cosine law makes a difference.
+- `Ex2`, `Ex3` and `util.ray_tracing`, which step one phonon along a time grid, still follow paths that end.
+
+[Example 12](examples/Ex12-Re-emission) computes all numbers.
 
 ## Films, wires and spheres
 
@@ -562,9 +626,9 @@ The common formula $`1/(1+\frac{4}{3}K)`$ is this one for $`T=1`$ without the la
 S = \left(1+\frac{4}{3}\frac{\Lambda}{d}\frac{R}{1-R}\right)^{-1}
 ```
 
-**Where the ray tracing differs.** In the [ray tracing](#ray-tracing) a phonon that scatters inside the crystal is gone, and the energy that it passes on is taken as uncorrelated, unless [the energy is emitted again](#energy-emitted-again) with `re_emission=True`. Along the surfaces this makes no difference, but across them too much heat passes:
+**Comparison with the ray tracing.** The default [ray tracing](#ray-tracing) agrees with these closed forms. In the published model a phonon that scatters inside the crystal is gone, and the energy that it passes on is taken as uncorrelated. Along the surfaces this makes no difference, but across them too much heat passes:
 
-| Mirror planes | $`\Lambda/d`$ | Ray tracing model | Energy emitted again (simulation) | Closed form |
+| Mirror planes | $`\Lambda/d`$ | Published ray tracing | Default ray tracing | Closed form |
 | --- | --- | --- | --- | --- |
 | $`R=0.5`$ | 1 | 0.461 | 0.415 ± 0.003 | 0.429 |
 | $`R=0.9`$ | 0.3 | 0.608 | 0.217 ± 0.002 | 0.217 |
@@ -572,11 +636,11 @@ S = \left(1+\frac{4}{3}\frac{\Lambda}{d}\frac{R}{1-R}\right)^{-1}
 | $`R=0.9`$ | 3 | 0.048 | 0.027 ± 0.0002 | 0.027 |
 | $`R=1`$ | 0.3 | 0.566 | 0 | 0 |
 
-The two agree when the mean free path is much longer than the distance. Walls that let nothing through must have $`\kappa_x=0`$.
+The published model agrees when the mean free path is much longer than the distance. Walls that let nothing through must have $`\kappa_x=0`$.
 
 ### Conductivity of a real crystal
 
-As in the [phonon spectrum](#phonon-spectrum), each mode is a gray gas of its own, and $`\kappa=\sum_i\kappa_i\,S(\Lambda_i)`$:
+Along the surfaces each mode is a gray gas of its own, and $`\kappa=\sum_i\kappa_i\,S(\Lambda_i)`$:
 
 ```python
 import numpy as np
@@ -1060,15 +1124,15 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex1-Phonon-Wavepacket`](examples/Ex1-Phonon-Wavepacket) | From the Si hessian to a wavepacket at a Si/Ge interface and its kinetic energy map. `./run.sh 2` takes about 10 minutes, the full 160,000 atoms about 4 hours on one core. Needs LAMMPS. |
 | [`Ex2-Ray-Tracing`](examples/Ex2-Ray-Tracing) | Steps single phonons along a time grid and compares two ways to compute the autocorrelation. |
 | [`Ex3-Google-Colab-Ray-Tracing`](examples/Ex3-Google-Colab-Ray-Tracing) | Notebooks with pore-resolved, three-dimensional ray tracing. The parallel one reads and writes files in Google Drive. |
-| [`Ex4-Scattering-Models`](examples/Ex4-Scattering-Models) | Sweeps the four scattering models over α and Kn, as in Figs. 5 to 7 of [[2](#references)]. |
-| [`Ex5-Pore-Ray-Tracing`](examples/Ex5-Pore-Ray-Tracing) | Suppression by aligned and staggered pores against the fits of [[3](#references)]. |
+| [`Ex4-Scattering-Models`](examples/Ex4-Scattering-Models) | Sweeps the four scattering models over α and Kn. With `--published` as in Figs. 5 to 7 of [[2](#references)]. |
+| [`Ex5-Pore-Ray-Tracing`](examples/Ex5-Pore-Ray-Tracing) | Suppression by aligned and staggered pores. With `--published` against the fits of [[3](#references)]. |
 | [`Ex6-Participation-Ratio`](examples/Ex6-Participation-Ratio) | Participation ratio of all modes of a Si/Ge and a Si/SiC interface. About 7 minutes on one core, or 20 with the relaxation. Needs LAMMPS. |
 | [`Ex7-Transmission`](examples/Ex7-Transmission) | Transmission spectra of the Si/Ge interface from one packet for each band and side, against the Green's function. About 5 minutes on one core. Needs LAMMPS. |
 | [`Ex8-Interface-Resistance`](examples/Ex8-Interface-Resistance) | Transmission and thermal resistance of Si/Ge and annealed Si/3C-SiC interfaces along [001], [110] and [111]. About a day on one core for everything. Needs LAMMPS. |
 | [`Ex9-Wavepacket-3D`](examples/Ex9-Wavepacket-3D) | Packets localized in all three directions, in silicon and at a Si/Ge interface, at a right angle and at 35°. About 40 minutes on 4 cores. Needs LAMMPS. |
 | [`Ex10-Hole-Scattering`](examples/Ex10-Hole-Scattering) | Packets at one and two cylindrical holes in 3C-SiC: reflection, transmission and the energy that stays between the holes. About two hours on 4 cores. Needs LAMMPS. |
 | [`Ex11-Confined-Conductivity`](examples/Ex11-Confined-Conductivity) | Silicon films and wires at 300 K from the closed forms and a first-principles spectrum. A few seconds. |
-| [`Ex12-Re-emission`](examples/Ex12-Re-emission) | How much palisades and resolved pores change when phonons are emitted again where they scatter in the crystal. A few minutes on 4 cores. |
+| [`Ex12-Re-emission`](examples/Ex12-Re-emission) | The published model against the default: conductivity and dip for rows of scatterers and resolved pores, and silicon with its phonon spectrum. About 4 minutes on 4 cores. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1082,7 +1146,8 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── phonon_ensemble.py        Ray tracing of many phonons at once, exact flight times
 │   ├── phonon_spectrum.py        Sum of the ray tracing over a phonon spectrum
 │   ├── pore_ray_tracing.py       Ray tracing between resolved cylindrical pores
-│   ├── endless_paths.py          Ray tracing with energy emitted again after scattering in the crystal
+│   ├── endless_paths.py          Paths that go on after scattering in the crystal, in one mode or a spectrum
+│   ├── temperature_field.py      The same conductivity from single flights and a temperature field
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
 │   ├── confined_conductivity.py  Films, wires and spheres in closed form
@@ -1138,3 +1203,4 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 17. C. Hua, A. J. Minnich. *Cross-plane heat conduction in thin solid films.* [arXiv:1410.2845](https://arxiv.org/abs/1410.2845)
 18. E. Chávez-Ángel et al. *Reduction of the thermal conductivity in free-standing silicon nano-membranes investigated by non-invasive Raman thermometry.* APL Materials **2** (2014). [Full text](https://ddd.uab.cat/record/204830?ln=en). The point is their 9 ± 2 W/(m K) at 9 nm over 148 W/(m K)
 19. J. Cuffe et al. *Reconstructing phonon mean-free-path contributions to thermal conductivity using nanoscale membranes.* Physical Review B **91**, 245423 (2015). [arXiv:1408.6747](https://arxiv.org/abs/1408.6747). The points are the 13 % and 74 % of the bulk value that the abstract gives for the range of 15 nm to 1.5 µm
+20. J.-P. M. Péraud, N. G. Hadjiconstantinou. *An alternative approach to efficient simulation of micro/nanoscale phonon transport.* Applied Physics Letters **101**, 153114 (2012). [arXiv:1206.3316](https://arxiv.org/abs/1206.3316), Eq. 2

@@ -1,10 +1,10 @@
 """
 Phonon paths that go on after scattering inside the crystal, and the conductivity and auto-correlation along them
 
-In P2 and P3 the path of a phonon ends where it scatters inside the crystal, and the energy that it passes on counts as
-uncorrelated with it. That energy does not vanish, though: it is emitted again at the same place. Here it leaves in a
-random direction, with the same speed and mean lifetime, and the path goes on without end. This is the gray Boltzmann
-equation in the relaxation time approximation, with a local temperature that conserves energy.
+This is the default of the ray tracing. In P2 and P3 the path of a phonon ends where it scatters inside the crystal, and the
+energy that it passes on counts as uncorrelated with it. That energy does not vanish, though: it is emitted again at the
+same place. Here it leaves in a random direction and the path goes on without end. This is the Boltzmann equation in the
+relaxation time approximation, with a local temperature that conserves energy.
 
 Why it matters: energy that is held up at an obstacle scatters in front of it and is emitted there again. It is still at
 the same obstacle and turns back more often than it goes on. Paths that end miss this, so their conductivity across
@@ -12,15 +12,16 @@ obstacles is too high. It is not zero even between closed walls. The two models 
 event says nothing about the way ahead: along walls, and between walls for mean free paths much longer than their
 distance.
 
-One mean free path only: in a real crystal the energy is emitted again as phonons of other frequencies. A sum over a
-spectrum of gray results (phonon_spectrum.multigray_conductivity) does not describe that exchange.
+In a crystal with many modes the energy is emitted again in other modes, see Gas. temperature_field.py gets the
+conductivity of the same model from the flights between two scattering events, without long paths.
 
-phonon_ensemble.simulate_ensemble and pore_ray_tracing.simulate_pores use this module with re_emission=True.
+phonon_ensemble.simulate_ensemble, pore_ray_tracing.simulate_pores and flux_correlation use this module.
 
 P2 is Hosseini et al., Materials Today Physics 27, 100719 (2022), arXiv:2110.11566v2.
 P3 is Greaney et al., Nanomaterials 14, 795 (2024), doi:10.3390/nano14090795.
 
-Units here: v_g = tau_mean = 1, so lengths are in mean free paths and times in mean lifetimes.
+Units here: v_g = tau_mean = 1, so lengths are in mean free paths and times in mean lifetimes. With more than one mode, any
+consistent set.
 """
 
 from dataclasses import dataclass
@@ -44,6 +45,44 @@ def default_window(kn: float) -> float:
     """
 
     return 6*(1 + 3/(np.pi*kn)**2)
+
+
+class Gas:
+
+    """
+    Modes of the phonons that a path goes through
+
+    Energy that is emitted inside the crystal goes to the mode i with a probability in proportion to C_i/tau_i, and energy
+    that a surface absorbs and emits again in proportion to C_i v_i. A phonon then spends a share of its time in the mode
+    that is in proportion to C_i, as in equilibrium.
+
+    :arg
+        heat_capacity: array_like
+            C_i, any unit, shape (n,)
+        speed: array_like
+            v_i [length/time], shape (n,)
+        lifetime: array_like
+            Mean lifetimes tau_i, positive [time], shape (n,)
+    """
+
+    def __init__(self, heat_capacity, speed, lifetime):
+        capacity, self.speed, self.lifetime = (np.asarray(x, dtype=float) for x in (heat_capacity, speed, lifetime))
+        self._cumulative = {"start": np.cumsum(capacity), "inside": np.cumsum(capacity/self.lifetime),
+                            "surface": np.cumsum(capacity*self.speed)}
+
+    def draw(self, where: str, num: int, rng):
+        """
+        Speeds [length/time] and mean lifetimes [time] of "num" phonons, shape (num,). "where" is "start" for a random
+        moment in equilibrium, or the place where the energy is emitted, "inside" or "surface"
+        """
+        if len(self.speed) == 1:
+            return np.full(num, self.speed[0]), np.full(num, self.lifetime[0])
+        weights = self._cumulative[where]
+        mode = np.searchsorted(weights, rng.uniform(0, weights[-1], num), side="right")
+        return self.speed[mode], self.lifetime[mode]
+
+
+GRAY = Gas([1.0], [1.0], [1.0])
 
 
 class _Grid:
@@ -252,3 +291,27 @@ def average(trace, num_phonons: int, chunk: int, window: float, lag_step: float,
         kappa_cv=_control_variate(data["kappa"], data["free"], expected=1/3),
         v_squared=mean_and_error(data["v_squared"]), collisions=mean_and_error(data["collisions"]),
         acf=(acf, acf_error))
+
+
+def flux_correlation(trace, time, num_phonons: int, chunk: int):
+
+    """
+    Auto-correlation of the flux of single phonons in the steady state, without the conductivity
+
+    :arg
+        trace: see "average"
+        time: array_like
+            Correlation times, evenly spaced from 0 [time], shape (n,)
+    :returns
+        acf, acf_se: np.ndarray
+            Along x, y, z, averaged over one time step, and its standard error [velocity^2], shape (n, 3)
+    """
+
+    time = np.asarray(time, dtype=float)
+    if not (time.ndim == 1 and time.size > 1 and time[0] == 0 and time[1] > 0
+            and np.allclose(np.diff(time), time[1], rtol=1e-6)):
+        raise ValueError("time must be evenly spaced and ascend from 0")
+    if num_phonons < 2:
+        raise ValueError("a standard error needs at least 2 phonons")
+    # The first part of each path, half as long as the correlation, only serves to reach the steady state
+    return average(trace, num_phonons, chunk, time[-1]/2, time[1], len(time)).acf
