@@ -35,6 +35,7 @@ from .phonon_spectrum import (
     spectrum_k_eta,
     suppression_table,
 )
+from .pore_cell import PoreCell
 from .pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table
 
 
@@ -136,7 +137,7 @@ class TransportResult:
                        acf_se=None)
 
 
-def transport(pores: PoreLattice | PoreRows, spectrum: PhononSpectrum, time=None, num_phonons: int = 20000,
+def transport(pores: PoreLattice | PoreCell | PoreRows, spectrum: PhononSpectrum, time=None, num_phonons: int = 20000,
               acf_phonons: int = 5000, rng=None, roughness: float | None = None, **options) -> TransportResult:
 
     """
@@ -146,8 +147,9 @@ def transport(pores: PoreLattice | PoreRows, spectrum: PhononSpectrum, time=None
     share one temperature field. ray_tracing.PUBLISHED restores the model of the papers for the conductivity.
 
     :arg
-        pores: PoreLattice or PoreRows
-            Resolved pores, or rows of scatterers in a mean-field model, with lengths in m
+        pores: PoreLattice, PoreCell or PoreRows
+            Resolved pores in a lattice, resolved pores at any places and membranes, see pore_cell.py, or rows of scatterers in
+            a mean-field model. Lengths in m
         spectrum: PhononSpectrum
             From load_phono3py or load_silicon. "spectrum.gray()" has one mean free path for all phonons
         time: array_like
@@ -183,7 +185,7 @@ def transport(pores: PoreLattice | PoreRows, spectrum: PhononSpectrum, time=None
         options["kn"] = _knudsen_numbers(spectrum, pores.spacing)
     if published:
         options.setdefault("correlation", False)
-    resolved = isinstance(pores, PoreLattice)
+    resolved = isinstance(pores, (PoreLattice, PoreCell))
 
     def trace(**surface):
         if resolved:

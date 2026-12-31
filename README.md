@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `pore_cell`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `transmission_angle`, `mixed_interface`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
@@ -28,6 +28,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Thermal conductivity](#thermal-conductivity)
   - [Super-suppression of the mean free path](#super-suppression-of-the-mean-free-path)
   - [Resolved pores](#resolved-pores)
+  - [Random pores and membranes](#random-pores-and-membranes)
   - [Rough surfaces](#rough-surfaces)
   - [Normal and Umklapp collisions](#normal-and-umklapp-collisions)
   - [Rows that scatter waves](#rows-that-scatter-waves)
@@ -538,6 +539,86 @@ Results are per volume of solid. The factor 1 − porosity turns them into the s
 The published model agrees with the Monte Carlo points of that figure. For staggered pores those points lie above the published fit from Kn of about 3, by a factor of 4 at Kn = 100. The default model conducts less, about half as much for aligned pores at Kn from 0.1 to 1, so those points and fits do not describe it. That it meets the fit for aligned pores above Kn of about 20 is a coincidence: the fit is below the published points there.
 
 The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. For mean free paths much shorter than the pores the default model turns into Fourier's law, with the heat that flows around the pores: $`\kappa_x`$ per volume of solid is 0.713 ± 0.009 (aligned) and 0.881 ± 0.003 (staggered) of the bulk value for Kn from 0.0003 to 0.003, and Laplace's equation gives 0.70 and 0.88. The published model does not contain that resistance and gives 1.
+
+### Random pores and membranes
+
+`PoreLattice` has pores of one size on a regular lattice, without an end along z. A `PoreCell` from `util.pore_cell` takes pores of any size at any place, and can be a **membrane** with two surfaces and holes through it. It goes wherever a `PoreLattice` goes: `transport`, `simulate_pores`, `pore_suppression_table` and `pore_spectrum_acf`.
+
+```python
+import numpy as np
+from util.phonon_spectrum import load_silicon
+from util.phonon_transport import transport
+from util.pore_cell import PoreCell, random_pores
+
+rng = np.random.default_rng(0)
+radii = 20e-9*rng.lognormal(0, 0.3, 24)  # m. 24 pores of mixed sizes, from any distribution
+pores = random_pores(radii, porosity=0.2, thickness=100e-9, gap=5e-9, rng=rng)  # holes in a membrane of 100 nm
+run = transport(pores, load_silicon(300), num_phonons=2000, rng=1)
+print(run.kappa, run.kappa_se, (1 - pores.porosity)*run.kappa)  # W/(m K), per volume of solid and of the whole membrane
+
+film = PoreCell(1e-6, 1e-6, thickness=100e-9)                                             # without holes
+square = PoreCell(300e-9, 300e-9, [(0, 0, 100e-9)], thickness=145e-9)                     # x, y and radius of each pore
+polished = PoreCell(300e-9, 300e-9, [(0, 0, 100e-9)], 145e-9, surface_specularity=0.5)    # smoother than the holes
+```
+
+- **Cell.** A rectangle `length` × `width` that repeats along x and y. The pores are along z, the heat flows along x, in the plane of the membrane. `cell.turned()` swaps x and y. `PoreCell.from_lattice` turns a `PoreLattice` into a membrane.
+- **Random pores.** `random_pores` places them one after the other where they fit, without overlap. This works up to a porosity of about 0.5. One cell is one sample: average over several.
+- **Surfaces** are diffuse like the pores. `specularity`, `thermalization` and `roughness` act on both, and `surface_specularity` sets the membrane surfaces apart.
+
+![Membranes with holes against published Monte Carlo results, and random pores](figs/membranes.png)
+
+*Silicon at 300 K with diffuse surfaces, per volume of solid. (a, b) Membranes of 145 nm with holes: conductivity over that without holes. Lines: this toolkit, not fitted. Points: the Monte Carlo of Lacroix et al. [[29](#references)], read from their figures. (c) One random cell with the hole sizes of [[30](#references)]. (d) HCACF between pores of the radius and porosity of [[3](#references)], Fig. 7, on the two lattices of that paper and at random places (average of 6 cells of 48 pores). The legend has the conductivity.*
+
+**Membranes against Lacroix et al.** They compute the same kind of membrane with phonon Monte Carlo and the Green-Kubo formula [[29](#references)]. The table compares the conductivity over that without holes at all 112 of their points, and the conductivity itself with the measured values in their figures.
+
+| Holes, pitch | Points | Mean difference to [[29](#references)] | Root mean square | Ours over measured | Theirs over measured |
+| --- | --- | --- | --- | --- | --- |
+| Aligned, 160 nm | 12 | +0.014 | 0.021 | 1.05 | 1.10 |
+| Aligned, 200 nm | 12 | −0.002 | 0.021 | 0.86 | 0.93 |
+| Aligned, 300 nm | 10 | −0.043 | 0.051 | 0.83 | 1.00 |
+| Aligned, 350 nm | 14 | −0.034 | 0.047 | 0.85 | 0.99 |
+| Aligned, 500 nm | 13 | −0.045 | 0.060 | 0.75 | 0.90 |
+| Staggered, 160 nm | 12 | +0.001 | 0.006 | 1.12 | 1.20 |
+| Staggered, 200 nm | 12 | −0.002 | 0.015 | 0.85 | 0.93 |
+| Staggered, 350 nm | 14 | −0.028 | 0.032 | 0.83 | 0.95 |
+| Staggered, 500 nm | 13 | −0.033 | 0.041 | 0.73 | 0.85 |
+| All | 112 | −0.020 | 0.037 | | |
+
+- **Large pitch.** We are lower there, by up to 0.117. Their membrane is 5 µm wide, and the 9 columns of holes 500 nm apart leave a rim without holes at both sides, where heat flows easily. With this rim (dashed line) the root mean square difference for aligned holes falls from 0.060 to 0.019. At 160 nm, where the rim is narrow, it rises from 0.021 to 0.039. The strips repeat here, while the sides of their membrane are diffuse surfaces.
+- **Without holes** the membrane conducts 58.6 W/(m K) here (0.473 of the bulk value), 63.2 there (0.494), and 75 in the measurement. That is why our conductivities are mostly below the measured ones. For holes 160 nm apart the measured conductivity falls more than either calculation.
+- **Lifetimes** differ too. Theirs follow formulas of the Callaway type, those here come from phono3py. With the constants printed in their paper we get 75 W/(m K) for bulk silicon and not their 128, so their phonons could not be used here.
+
+**Random holes of many sizes.** Sledzinska et al. [[30](#references)] etched such membranes of 100 nm, measured them, and computed them with Monte Carlo. With hole sizes drawn from their distribution (its line in the insets of their Fig. 1), without overlap, in 8 cells of 40 holes:
+
+| Porosity | This toolkit, W/(m K) | Their Monte Carlo | Measured |
+| --- | --- | --- | --- |
+| 0 % | 52.3 | 59.3 ± 1.3 | 60 ± 3 |
+| 25 % | 33.0 ± 0.2 | 35.6 ± 0.1 | 19 ± 3 |
+| 37 % | 28.6 ± 0.2 | 30.0 ± 0.1 | 11 ± 3 |
+
+The two calculations agree within 5 to 12 %, and both are far above the measured values. The authors name disordered silicon at the hole walls and small, partly etched holes as likely reasons. Neither is in the model. They do not say if their conductivity is per volume of solid, as here. The comparison takes it that way.
+
+**Order matters more than size.** The pores of [[3](#references)], Fig. 7, with a porosity of 13 %:
+
+| Pores | Conductivity, W/(m K) | Lowest point of the HCACF over its start |
+| --- | --- | --- |
+| Lattice, aligned | 6.5 ± 0.1 | −0.081 ± 0.005 at 15 ps |
+| Lattice, staggered | 20.6 ± 0.1 | none |
+| Random places | 19.7 ± 0.2 | −0.004 ± 0.002 at 38 ps |
+| Random places, mixed sizes | 22.6 ± 0.4 | none |
+
+The anticorrelation comes from the dense columns of the aligned lattice. At random places nearly nothing is left of it, and three times as much heat gets through. Mixed sizes (standard deviation 0.4 of the logarithm of the radius) have less surface at the same porosity, which explains that they conduct a little more.
+
+**Checks.** Without holes the result is Fuchs's formula for a film, also for [rough surfaces](#rough-surfaces). A lattice gives the same as a `PoreCell` and as a `PoreLattice`. For short mean free paths a square lattice of holes follows Laplace's equation, the mean free path between surfaces is 4 V/S, and mirrors as surfaces change nothing.
+
+**Limits**
+
+- Phonons are particles here. Holes a few wavelengths apart, or a membrane a few nanometers thick, change the phonons themselves.
+- The pores are straight cylinders along z and do not overlap. Heat across the membrane, from one surface to the other, is not covered: see [Heat flow through the surfaces](#heat-flow-through-the-surfaces).
+- The temperature field that `transport` uses is constant through the thickness. Against the paths of `simulate_pores`, which do not need it, this made no difference beyond the errors of 1 to 2 %.
+- [Collisions that conserve momentum](#normal-and-umklapp-collisions) need a `PoreLattice`.
+
+[Example 20](examples/Ex20-Membranes) computes the figure and the tables.
 
 ### Rough surfaces
 
@@ -1562,6 +1643,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex17-Pore-Stack`](examples/Ex17-Pore-Stack) | Packets between two, four and eight rows of pores in silicon, as waves and as particles, and the HCACF of the same crystals. About an hour on 4 cores. Needs LAMMPS. |
 | [`Ex18-Transmission-Angle`](examples/Ex18-Transmission-Angle) | Transmission of every phonon against frequency and angle at Si/Ge and annealed Si/3C-SiC interfaces, against elasticity for long waves. About 40 minutes on 4 cores. Needs LAMMPS. |
 | [`Ex19-Mixed-Interface`](examples/Ex19-Mixed-Interface) | Si/Ge interfaces with atomic mixing or roughness: transmission and thermal resistance, and a check with forces from density functional theory. About an hour and a half on 4 cores. Needs LAMMPS, and phono3py for the check. |
+| [`Ex20-Membranes`](examples/Ex20-Membranes) | Silicon membranes with aligned and staggered holes and with random holes of many sizes against published Monte Carlo results and measurements, and pores at random places and of mixed sizes against a lattice: conductivity and dip. About 4 minutes on 4 cores. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1577,6 +1659,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── data/                     Phonon spectrum of silicon from phono3py, 100 to 600 K
 │   ├── phonon_ensemble.py        Ray tracing of many phonons at once, exact flight times
 │   ├── pore_ray_tracing.py       Ray tracing between resolved cylindrical pores
+│   ├── pore_cell.py              Pores at any place and of any size, and membranes, for the ray tracing
 │   ├── endless_paths.py          Paths that go on after scattering in the crystal, in one mode or a spectrum
 │   ├── temperature_field.py      The same conductivity from single flights and a temperature field
 │   ├── normal_scattering.py      Normal collisions that conserve momentum: conductivity and HCACF with a drift
@@ -1616,7 +1699,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, and `mixed_interface.png` from Example 19.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, `mixed_interface.png` from Example 19, and `membranes.png` from Example 20.
 
 ## References
 
@@ -1650,3 +1733,5 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 26. S. B. Soffer. *Statistical model for the size effect in electrical conduction.* Journal of Applied Physics **38**, 1710 (1967)
 27. A. A. Maznev. *Boundary scattering of phonons: specularity of a randomly rough surface in the small-perturbation limit.* Physical Review B **91**, 134306 (2015). [arXiv:1411.1721](https://arxiv.org/abs/1411.1721), Eq. 1 and note 21
 28. Z. Tian, K. Esfarjani, G. Chen. *Enhancing phonon transmission across a Si/Ge interface by atomic roughness: First-principles study with the Green's function method.* Physical Review B **86**, 235304 (2012). [doi:10.1103/PhysRevB.86.235304](https://doi.org/10.1103/PhysRevB.86.235304). The value of the flat interface is quoted from [doi:10.1103/PhysRevB.96.104310](https://doi.org/10.1103/PhysRevB.96.104310)
+29. D. Lacroix, M. Isaiev, G. Pernot. *Thermal properties of nanoporous materials, large scale modelling with the use of Monte Carlo phonon transport autocorrelation.* Journal of Applied Physics **134**, 025101 (2023). [HAL](https://hal.science/hal-04282245v1). The points are read from their Figs. 7, 8, 9, 11 and 12
+30. M. Sledzinska, B. Graczykowski, F. Alzina, U. Melia, K. Termentzidis, D. Lacroix, C. M. Sotomayor Torres. *Thermal conductivity of disordered porous membranes.* Nanotechnology **30**, 265401 (2019). [arXiv:1810.01236](https://arxiv.org/abs/1810.01236). The conductivities are those in their Table 1
