@@ -191,6 +191,8 @@ class _PoreDrift:
     """
 
     def __init__(self, lattice: pore_ray_tracing.PoreLattice, cells=(7, 3)):
+        if not isinstance(lattice, pore_ray_tracing.PoreLattice):
+            raise TypeError("normal collisions that conserve momentum need a PoreLattice")
         self.lattice = lattice
         finest = max(lattice.radius, 0.01*lattice.spacing)
         self.x = finest*np.sinh(np.linspace(0, 1, cells[0] + 1)*np.arcsinh(lattice.spacing/2/finest))

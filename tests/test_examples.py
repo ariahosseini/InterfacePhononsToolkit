@@ -595,6 +595,34 @@ def test_mixed_interface_data(mixed_scripts, tmp_path):
     assert (tmp_path / 'figure.png').exists()
 
 
+def test_membranes(capsys, monkeypatch):
+    """Close to the published membranes, and pores at random places have no dip"""
+    script = load(EXAMPLES / 'Ex20-Membranes' / 'MEMBRANES.py')
+    points = {shape: script.POINTS[shape] for shape in
+              (('aligned', 160, 42.5), ('aligned', 500, 213), ('staggered', 200, 62), ('staggered', 350, 110))}
+    assert len(script.POINTS) == 112
+    assert points['aligned', 500, 213] == (34.1, 1.0, 35.0)
+    monkeypatch.setattr(script, 'ProcessPoolExecutor', lambda: ThreadPoolExecutor(1))  # More threads are slower here
+    for name, value in {'POINTS': points, 'COLUMNS': {500: 9}, 'SAMPLES': {0.37: script.SAMPLES[0.37]}, 'SAMPLE_CELLS': 2,
+                        'HOLES': 16, 'CELLS': 2, 'PORES': 24}.items():
+        monkeypatch.setattr(script, name, value)
+    holes, strip, samples, disorder = script.main(phonons=1300)
+    plain = script.film(script.THICKNESS)
+    assert plain / 123.9 == pytest.approx(script.PLAIN / script.BULK, abs=0.03)
+    wide = 'aligned', 500, 213  # Lower without the rim of their membrane
+    for shape in points:
+        kappa, error = (strip if shape == wide else holes)[shape]
+        assert kappa / plain == pytest.approx(points[shape][0] / script.PLAIN, abs=0.05 + 3 * error / plain)
+    assert strip[wide][0] > holes[wide][0] + 3 * np.hypot(strip[wide][1], holes[wide][1])
+    for porosity, values in samples.items():
+        assert script.sample(porosity).porosity == pytest.approx(porosity)
+        assert values.mean() == pytest.approx(script.RANDOM[porosity][0], rel=0.2)
+    aligned, random = disorder['aligned'][0], disorder['random']
+    assert all(one[0] > 2 * aligned[0] for one in random)
+    assert aligned[2].min() < -0.04 < np.mean([one[2] for one in random], axis=0).min()
+    assert 'root mean square' in capsys.readouterr().out
+
+
 @pytest.fixture
 def composite_scripts(monkeypatch):
     """The scripts of Example 21 import each other"""

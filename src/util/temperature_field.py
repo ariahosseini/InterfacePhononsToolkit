@@ -204,10 +204,15 @@ def solve(moments, shape):
     if first is None:
         # The smallest value of the quadratic form. Functions that are zero wherever phonons go drop out of lstsq
         system, density = energy[0, 1:], np.ones(1)
+        try:
+            change = np.linalg.lstsq(system[:, 1:], -system[:, 0], rcond=1e-10)[0]
+        except np.linalg.LinAlgError:  # Happens with many such functions. The matrix is symmetric, which is safer to invert
+            change = -np.linalg.pinv(system[:, 1:], rcond=1e-10, hermitian=True) @ system[:, 0]
     else:
         system = first
         density = np.append(1, np.linalg.lstsq(drift[1:].T, -drift[0], rcond=1e-10)[0])
-    field = np.append(1, np.linalg.lstsq(system[:, 1:], -system[:, 0], rcond=1e-10)[0])
+        change = np.linalg.lstsq(system[:, 1:], -system[:, 0], rcond=1e-10)[0]
+    field = np.append(1, change)
     return float(density @ (energy @ field @ field)), field, density
 
 

@@ -6,6 +6,9 @@ the pores are resolved: a phonon flies through a periodic lattice of cylinders a
 that it hits. This is the model of P2 section 3.2.4 and P3 section 5, and a port of the notebook
 MC_RayTracing_HCACF_Thermalization_Parallel.ipynb.
 
+The pores are of one size on a regular lattice (PoreLattice). All functions here also take a PoreCell of pore_cell.py, with
+pores of any size at any place, and with the two surfaces of a membrane.
+
 Axes: the pores are along z, as in the notebook. In ray_tracing.py and phonon_ensemble.py they are along y. In both, heat
 flows along x across the rows of pores, so the x components can be compared directly; y and z swap their roles.
 
@@ -38,6 +41,7 @@ from .phonon_spectrum import (
     knudsen_grid,
     spectrum_k_eta,
 )
+from .pore_cell import PoreCell
 from .ray_tracing import check_emission
 from .rough_surface import check_k_eta, reflect_rough
 from .temperature_field import FlightAverages
@@ -81,6 +85,11 @@ class PoreLattice:
     def shift(self) -> float:
         """Shift along x from one row to the next [length]"""
         return self.spacing/2 if self.layout == "staggered" else 0.0
+
+    @property
+    def extent(self) -> float:
+        """Largest distance between neighbouring pores, over which the temperature can vary [length]"""
+        return max(self.spacing, self.pitch)
 
     @property
     def porosity(self) -> float:
@@ -175,13 +184,15 @@ class _Paths:
     collisions: np.ndarray
 
 
-def _birth_places(num: int, lattice: PoreLattice, rng) -> np.ndarray:
+def _birth_places(num: int, lattice: PoreLattice | PoreCell, rng) -> np.ndarray:
 
     """
     "num" positions, uniform over the solid part of the cell, in units of the lattice vectors (spacing, 0) and
     (shift, pitch), from -1/2 to 1/2 with the pore at the center [unit-less], shape (num, 2)
     """
 
+    if isinstance(lattice, PoreCell):
+        return lattice.birth_places(num, rng)
     places = np.empty((0, 2))
     while len(places) < num:
         new = rng.uniform(-0.5, 0.5, (num, 2))
@@ -190,17 +201,34 @@ def _birth_places(num: int, lattice: PoreLattice, rng) -> np.ndarray:
     return places[:num]
 
 
-def _reflect(direction, normal, specularity: float, emission: str, rng, k_eta=None) -> np.ndarray:
+def _positions(place, lattice: PoreLattice | PoreCell) -> np.ndarray:
+    """x and y of the places of _birth_places [length], shape (n, 2)"""
+    if isinstance(lattice, PoreCell):
+        return lattice.positions(place)
+    return np.column_stack([place[:, 0]*lattice.spacing + place[:, 1]*lattice.shift, place[:, 1]*lattice.pitch])
+
+
+def _reflect(direction, normal, specularity: float, emission: str, rng, k_eta=None, lattice=None) -> np.ndarray:
 
     """
     Directions after a collision with a surface: specular with probability "specularity", else diffuse. With "k_eta", for all
-    phonons or for each, by rough_surface.reflect_rough
+    phonons or for each, by rough_surface.reflect_rough. The surfaces of a membrane can have a specularity of their own
 
     :arg
         direction, normal: np.ndarray
             Unit vectors along the velocity and along the outward normal of the pore [unit-less], shape (n, 3)
+        lattice: PoreLattice or PoreCell
+            Only for its surface_specularity
     """
 
+    flat_specularity = getattr(lattice, "surface_specularity", None)
+    if flat_specularity is not None:
+        flat = normal[:, 2] != 0
+        new = np.empty(direction.shape)
+        new[flat] = _reflect(direction[flat], normal[flat], flat_specularity, emission, rng)
+        each = k_eta if np.ndim(k_eta) == 0 else k_eta[~flat]
+        new[~flat] = _reflect(direction[~flat], normal[~flat], specularity, emission, rng, each)
+        return new
     if k_eta is not None:
         return reflect_rough(direction, normal, k_eta, rng)
     new = direction - 2*np.sum(direction*normal, axis=1, keepdims=True)*normal
@@ -209,7 +237,7 @@ def _reflect(direction, normal, specularity: float, emission: str, rng, k_eta=No
     return new
 
 
-def _next_event(place, direction, lattice: PoreLattice):
+def _next_event(place, direction, lattice: PoreLattice | PoreCell):
 
     """
     Flight of each phonon to the pore of its cell or to the side of the cell, in units where v_g = tau_mean = 1
@@ -228,6 +256,8 @@ def _next_event(place, direction, lattice: PoreLattice):
             Velocity in units of the lattice vectors [unit-less], shape (n, 2)
     """
 
+    if isinstance(lattice, PoreCell):
+        return lattice.next_event(place, direction)
     speed_2 = direction[:, 1]/lattice.pitch
     speed = np.column_stack([(direction[:, 0] - lattice.shift*speed_2)/lattice.spacing, speed_2])
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -249,13 +279,28 @@ def _next_event(place, direction, lattice: PoreLattice):
     return flight, is_hit, side, speed
 
 
-def _touch(place, direction, flight, lattice: PoreLattice):
+def _cross(place, speed, flight, side, lattice: PoreLattice | PoreCell) -> np.ndarray:
+
+    """
+    Places after the flights of _next_event to the side of the cell, seen from the next cell, shape of "place"
+    """
+
+    if isinstance(lattice, PoreCell):
+        return lattice.cross(place, speed, flight, side)
+    new, rows = place + speed*flight[:, None], np.arange(len(place))
+    new[rows, side] = -0.5*np.sign(speed[rows, side])
+    return new
+
+
+def _touch(place, direction, flight, lattice: PoreLattice | PoreCell, side=None):
 
     """
     Places on the surface of the pore after the flights of _next_event, shape (n, 2), and the outward normals there,
-    shape (n, 3), both [unit-less]
+    shape (n, 3), both [unit-less]. "side" is that of _next_event, only for a PoreCell
     """
 
+    if isinstance(lattice, PoreCell):
+        return lattice.touch(place, direction, flight, side)
     normal = np.zeros((len(place), 3))
     normal[:, 0] = place[:, 0]*lattice.spacing + place[:, 1]*lattice.shift
     normal[:, 1] = place[:, 1]*lattice.pitch
@@ -265,7 +310,7 @@ def _touch(place, direction, flight, lattice: PoreLattice):
     return np.column_stack([(normal[:, 0]*lattice.radius - y*lattice.shift)/lattice.spacing, y]), normal
 
 
-def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float, thermalization: float, emission: str, rng,
+def _trace_endless(recorder, num: int, lattice: PoreLattice | PoreCell, specularity: float, thermalization: float, emission: str, rng,
                    gas=GRAY, k_eta=None):
 
     """
@@ -292,12 +337,11 @@ def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float,
         cross = np.flatnonzero(~is_hit & ~inside)
         hit = np.flatnonzero(is_hit & ~inside)
         inside = np.flatnonzero(inside)
-        place[cross] += speed[cross]*flight[cross, None]
-        place[cross, side[cross]] = -0.5*np.sign(speed[cross, side[cross]])
+        place[cross] = _cross(place[cross], speed[cross], flight[cross], side[cross], lattice)
         if hit.size:
-            place[hit], normal = _touch(place[hit], direction[hit], flight[hit], lattice)
+            place[hit], normal = _touch(place[hit], direction[hit], flight[hit], lattice, side[hit])
             each = k_eta if np.ndim(k_eta) == 0 else k_eta[mode[hit]]
-            direction[hit] = _reflect(direction[hit], normal, specularity, emission, rng, each)
+            direction[hit] = _reflect(direction[hit], normal, specularity, emission, rng, each, lattice)
             if thermalization:
                 absorbed = rng.random(len(hit)) < thermalization
                 again = hit[absorbed]
@@ -310,7 +354,7 @@ def _trace_endless(recorder, num: int, lattice: PoreLattice, specularity: float,
         left[inside] = rng.exponential(1.0, len(inside))*lifetime[inside]
 
 
-def _trace(place, direction, life, lattice: PoreLattice, specularity: float, thermalization: float, emission: str,
+def _trace(place, direction, life, lattice: PoreLattice | PoreCell, specularity: float, thermalization: float, emission: str,
            rng, k_eta: float | None = None) -> _Paths:
 
     """
@@ -346,16 +390,15 @@ def _trace(place, direction, life, lattice: PoreLattice, specularity: float, the
 
         # Across the side of the cell, into the next one
         cross = np.flatnonzero(~is_hit & ~dead)
-        place[cross] += speed[cross]*flight[cross, None]
-        place[cross, side[cross]] = -0.5*np.sign(speed[cross, side[cross]])
+        place[cross] = _cross(place[cross], speed[cross], flight[cross], side[cross], lattice)
         now = now + flight  # A new array, because the records keep the old one
         left = left - flight
 
         hit = np.flatnonzero(is_hit & ~dead)
         if hit.size:
-            place[hit], normal = _touch(place[hit], direction[hit], flight[hit], lattice)
+            place[hit], normal = _touch(place[hit], direction[hit], flight[hit], lattice, side[hit])
             collisions[alive[hit]] += 1
-            new = _reflect(direction[hit], normal, specularity, emission, rng, k_eta)
+            new = _reflect(direction[hit], normal, specularity, emission, rng, k_eta, lattice)
 
             cut = rng.random(len(hit)) < thermalization
             stay, cut_hit = hit[~cut], hit[cut]
@@ -454,7 +497,7 @@ def _correlate(paths: _Paths, lag: np.ndarray, block: np.ndarray, num_blocks: in
     return moment - weight*lag
 
 
-def _field_functions(x, y, lattice: PoreLattice, at_pore=None) -> np.ndarray:
+def _field_functions(x, y, lattice: PoreLattice | PoreCell, at_pore=None) -> np.ndarray:
 
     """
     Functions of the place for temperature_field.py [unit-less], shape (n, number of functions)
@@ -464,6 +507,8 @@ def _field_functions(x, y, lattice: PoreLattice, at_pore=None) -> np.ndarray:
     its surface: "at_pore" marks places there, and cosines of the angle describe it.
     """
 
+    if isinstance(lattice, PoreCell):
+        return lattice.field_functions(x, y, at_pore)
     half = lattice.pitch/2
     row = np.round(y/lattice.pitch)
     y, x = y - row*lattice.pitch, x - row*lattice.shift
@@ -489,7 +534,7 @@ def _field_functions(x, y, lattice: PoreLattice, at_pore=None) -> np.ndarray:
     return np.column_stack([values*~at_pore[:, None], np.cos(angle[:, None]*[1, 3, 5, 7])*at_pore[:, None]])
 
 
-def _field_moments(lattice: PoreLattice, num_phonons: int, specularity: float, thermalization: float, emission: str, rng,
+def _field_moments(lattice: PoreLattice | PoreCell, num_phonons: int, specularity: float, thermalization: float, emission: str, rng,
                    chunk: int = 5000, k_eta: float | None = None):
 
     """
@@ -513,9 +558,7 @@ def _field_moments(lattice: PoreLattice, num_phonons: int, specularity: float, t
         last = np.append(first[1:], True)
         end = np.cumsum(flight, axis=0)
         end -= (end - flight)[first][phonon]
-        origin = birth[phonon, 1]*lattice.pitch
-        origin = np.column_stack([birth[phonon, 0]*lattice.spacing + birth[phonon, 1]*lattice.shift, origin])
-        end += origin
+        end += _positions(birth, lattice)[phonon]
         begin = end - flight
         at_pore = (None, None) if thermalization == 0 else (~first, ~last)  # Only these flights begin or end at a pore
         functions = [_field_functions(*places.T, lattice, there) for places, there in zip((begin, end), at_pore)]
@@ -528,7 +571,7 @@ def _field_moments(lattice: PoreLattice, num_phonons: int, specularity: float, t
     return averages.moments(bulk), averages.jump_moments(bulk), averages.shape
 
 
-def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonons: int = 20000,
+def simulate_pores(lattice: PoreLattice | PoreCell, v_g: float, tau_mean: float, num_phonons: int = 20000,
                    specularity: float = 0.0, thermalization: float = 0.0, emission: str = "cosine", rng=None,
                    time=None, chunk: int = 5000, re_emission: bool = True,
                    window: float | None = None, second_collision: bool = True,
@@ -557,7 +600,7 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
     from single flights.
 
     :arg
-        lattice: PoreLattice
+        lattice: PoreLattice or PoreCell
             Arrangement of the pores [length]
         v_g: float
             Group velocity [length/time]
@@ -620,7 +663,7 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
     if re_emission:
         if lag.size and not np.allclose(np.diff(lag), lag[1], rtol=1e-6):
             raise ValueError("re_emission needs evenly spaced times")
-        window = default_window(1/max(scaled.spacing, scaled.pitch)) if window is None else window
+        window = default_window(1/scaled.extent) if window is None else window
         mean = average(lambda recorder, num: _trace_endless(recorder, num, scaled, specularity, thermalization, emission,
                                                                     rng, k_eta=k_eta),
                        num_phonons, chunk, window, lag[1] if lag.size else 0.0, len(lag))
@@ -660,7 +703,7 @@ def simulate_pores(lattice: PoreLattice, v_g: float, tau_mean: float, num_phonon
                   v_squared=v2_mean, v_squared_se=v2_se, collisions=float(hits), collisions_se=float(hits_se))
 
 
-def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 20000, specularity: float = 0.0,
+def pore_suppression_table(lattice: PoreLattice | PoreCell, kn=None, num_phonons: int = 20000, specularity: float = 0.0,
                            thermalization: float = 0.0, emission: str = "cosine", rng=None,
                            correlation: bool | None = None, max_lag: float = 8.0,
                            re_emission: bool = True, second_collision: bool = True,
@@ -733,7 +776,7 @@ def pore_suppression_table(lattice: PoreLattice, kn=None, num_phonons: int = 200
         acf_se=np.array([run.acf_se[:, 0] for run in runs])/bulk[:, None])
 
 
-def pore_spectrum_acf(spectrum: PhononSpectrum, lattice: PoreLattice, time, num_phonons: int = 20000,
+def pore_spectrum_acf(spectrum: PhononSpectrum, lattice: PoreLattice | PoreCell, time, num_phonons: int = 20000,
                       specularity: float = 0.0, thermalization: float = 0.0, emission: str = "cosine", rng=None,
                       chunk: int = 2000, roughness: float | None = None):
 
@@ -742,7 +785,7 @@ def pore_spectrum_acf(spectrum: PhononSpectrum, lattice: PoreLattice, time, num_
     is emitted again in other modes. See phonon_spectrum.spectrum_acf
 
     :arg
-        lattice: PoreLattice
+        lattice: PoreLattice or PoreCell
             Arrangement of the pores [m]
         time: array_like
             Correlation times, evenly spaced from 0 [s], shape (n,). The flux is averaged over one step
