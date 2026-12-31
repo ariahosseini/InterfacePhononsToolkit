@@ -1,8 +1,8 @@
 """
-Draw figs/membranes.png from the results of MEMBRANES.py. About 3 minutes on 4 cores
+Draw figs/membranes.png from the results of MEMBRANES.py. About 4 minutes on 4 cores
 
     python PLOT.py
-    python PLOT.py --phonons 1000 --out quick.png
+    python PLOT.py --phonons 1500 --out quick.png
 """
 
 import argparse
@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Circle
-from MEMBRANES import FITTED, NM, POROSITY, TIME, lacroix, main, pores
+from MEMBRANES import NM, PLAIN, POINTS, THICKNESS, TIME, film, main, membrane, sample
 
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
 INK, MUTED, SOLID = "#191919", "#666666", "#d9e6f5"
@@ -43,22 +43,30 @@ def draw_cell(ax, cell, title):
     ax.grid(False)
 
 
-def figure(plain, holes, disorder):
+def draw_membranes(ax, holes, layout, color_of, line="-", label="{} nm"):
+    """Conductivity over that without holes against the porosity, one line for each pitch"""
+    for pitch, color in color_of.items():
+        shapes = [shape for shape in holes if shape[:2] == (layout, pitch)]
+        phi = [membrane(*shape).porosity for shape in shapes]
+        ax.plot(phi, [holes[shape][0]/film(THICKNESS) for shape in shapes], line, color=color, label=label.format(pitch))
+        if line == "-":
+            kappa, error, _ = np.array([POINTS[shape] for shape in shapes]).T/PLAIN
+            ax.errorbar(phi, kappa, error, fmt="o", color=color, markersize=5.5, elinewidth=1, markeredgecolor="white")
+
+
+def figure(holes, strip, samples, disorder):
     """The figure from the results of MEMBRANES.main"""
     fig, ((ax_a, ax_s), (ax_cell, ax_acf)) = plt.subplots(2, 2, figsize=(10, 7.6))
-    phi = np.linspace(0.001, 0.62, 200)
     for ax, layout, letter in ((ax_a, "aligned", "a"), (ax_s, "staggered", "b")):
-        for pitch, color in PITCHES.items():
-            ax.plot(phi, [lacroix(layout, pitch, value) for value in phi], color=color, label=f"{pitch} nm, fit in [29]")
-            kappa, error = np.array([holes[layout, pitch, value] for value in POROSITY]).T/plain
-            ax.errorbar(POROSITY, kappa, error, fmt="o", color=color, markersize=7, markeredgecolor="white",
-                        label=f"{pitch} nm, this toolkit")
-        ax.set(title=f"({letter}) Membranes of 145 nm, {layout} holes", xlabel="Porosity", xlim=(0, 0.65), ylim=(0, 1),
+        draw_membranes(ax, holes, layout, PITCHES)
+        if layout == "aligned":
+            draw_membranes(ax, strip, layout, {500: PITCHES[500]}, "--", "{} nm, in a strip of 5 µm")
+        ax.errorbar([], [], [], fmt="o", color=MUTED, markersize=5.5, elinewidth=1, label="Lacroix et al. [29]")
+        ax.set(title=f"({letter}) Membranes of 145 nm, {layout} holes", xlabel="Porosity", xlim=(0, 0.68), ylim=(0, 1),
                ylabel=r"$\kappa/\kappa$ without holes")
-        ax.legend(title="Pitch", ncols=1, loc="upper right")
-    assert set(PITCHES) <= set(FITTED["aligned"]) & set(FITTED["staggered"])
+        ax.legend(title="Pitch. Lines: this toolkit", loc="lower left", alignment="left")
 
-    draw_cell(ax_cell, pores("mixed", 0), "(c) One cell with random places and mixed sizes")
+    draw_cell(ax_cell, sample(0.37), f"(c) Holes as in [30], porosity 37 %: {samples[0.37].mean():.1f} W/(m K)")
     for kind, (label, color) in STYLE.items():
         acf = np.array([one[2] for one in disorder[kind]])
         error = np.sqrt(np.sum([one[3]**2 for one in disorder[kind]], axis=0))/len(acf)
@@ -74,7 +82,7 @@ def figure(plain, holes, disorder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--phonons", type=int, default=10000)
+    parser.add_argument("--phonons", type=int, default=3000)
     parser.add_argument("--out", default=Path(__file__).parents[2]/"figs"/"membranes.png")
     options = parser.parse_args()
     figure(*main(options.phonons)).savefig(options.out)

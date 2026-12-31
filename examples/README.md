@@ -217,10 +217,12 @@ Run `./run.sh` to compute the thermal resistance of Si/Ge [001] interfaces with 
 
 ## Ex20-Membranes
 
-Run `python MEMBRANES.py` to compute the conductivity of silicon membranes with holes, and that between pores at random places, at 300 K. It takes about a minute on 4 cores and needs no input files.
+Run `python MEMBRANES.py` to compute the conductivity of silicon membranes with holes, and that between pores at random places, at 300 K. It takes about 4 minutes on 4 cores.
 
-[1] The first table has membranes of 145 nm with aligned and staggered holes at nine pitches and four porosities, over the membrane without holes, next to the fits of Lacroix et al., J. Appl. Phys. 134, 025101 (2023).
+[1] The first table has membranes of 145 nm with aligned and staggered holes at the 112 points of Lacroix et al., J. Appl. Phys. 134, 025101 (2023), next to their Monte Carlo and to measured values. Datafiles/lacroix-2023.csv has these points, read from the figures of the paper. For two pitches the table also has the strip of 5 µm that they use.
 
-[2] The second table has the pores of the 2024 paper on its two lattices, at random places, and at random places with mixed radii: conductivity and the lowest point of the heat current autocorrelation.
+[2] The second table has membranes of 100 nm with random holes of many sizes, next to the Monte Carlo and the measurements of Sledzinska et al., Nanotechnology 30, 265401 (2019).
 
-[3] `python PLOT.py` runs both with more phonons and draws figs/membranes.png, in about 3 minutes.
+[3] The third table has the pores of the 2024 paper on its two lattices, at random places, and at random places with mixed radii: conductivity and the lowest point of the heat current autocorrelation.
+
+[4] `python PLOT.py` computes the same and draws figs/membranes.png.
