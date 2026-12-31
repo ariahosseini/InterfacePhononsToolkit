@@ -225,12 +225,14 @@ Fig. 7 of [[3](#references)] has the HCACF of silicon with the Stillinger-Weber 
 
 ### Against molecular dynamics of the same pores
 
-Fig. 7(a) leaves open why the default model has a deeper dip for aligned pores than MD. [Example 23](examples/Ex23-Green-Kubo-MD) has the LAMMPS files to run MD of the pores that the ray tracing sees, and [`interfacephonons.green_kubo`](src/interfacephonons/green_kubo.py) turns the heat current into an HCACF in W/(m K ps), the unit of the ray tracing. **The full runs are not done yet.** They take days on a few cores. Shorter runs in a thin cell already show two things about the comparison:
+Fig. 7(a) leaves open why the default model has a deeper dip for aligned pores than MD. [Example 23](examples/Ex23-Green-Kubo-MD) has the LAMMPS files to run MD of the pores that the ray tracing sees, and [`interfacephonons.green_kubo`](src/interfacephonons/green_kubo.py) turns the heat current into an HCACF in W/(m K ps), the unit of the ray tracing. **The full runs are not done yet.** They take days on a few cores. Short runs with aligned pores 27 nm apart already show three things:
 
 - **Do not divide by the start of the MD curve.** The current of atoms also has fast oscillations that carry no heat. The raw HCACF starts at 5.4 times $`\sum_i C_i v_i^2/3`$, where that of the phonons starts. Averaged over 0.5 ps it starts at 1.11 ± 0.05 times that. The depth of a normalized dip therefore depends on the smoothing. The example compares absolute values.
 - **The heat current of LAMMPS is close enough.** For the Stillinger-Weber potential `compute heat/flux` with `stress/atom` is not the exact energy current: in a free nanocrystal with a hole, it differs by 40 to 50 % from what energy conservation gives. The plugin of the example has the exact one, which agrees within 0.4 %. But most of the difference oscillates fast. Averaged over 0.5 ps the two have a correlation of 0.98, and the one of LAMMPS has 7 % less power. Its dip is 10 % shallower, which does not explain −0.09 against −0.16. For the crystal without pores, others find nearly the same conductivity from both [[39](#references)].
 
-These numbers are from aligned pores 27 nm apart in a cell of 1.1 nm along the pores, 1.9 ns in total.
+- **MD has at least as deep a dip as the default model here.** In absolute terms, over $`\sum_i C_i v_i^2/3`$, it reaches −0.29 ± 0.06 at 7 ps in 1.0 ns of the example's cell `small`, and −0.32 ± 0.04 at 8 ps in a thinner cell. The default model has −0.18 at 7 ps, mirror pores −0.13 and the published model −0.08. This is the other way round than in Fig. 7(a), and only the full runs can settle it.
+
+The first two are from a cell of 1.1 nm along the pores and 1.9 ns in total.
 
 ### Heat current fluctuations in a bulk crystal
 
