@@ -532,3 +532,64 @@ def test_transmission_angle_data(tmp_path):
             assert row[3:] == pytest.approx([angle, value], abs=0.1) and row[4] == pytest.approx(value, abs=0.005)
     plot.main(folder / 'Datafiles', tmp_path)
     assert len(list(tmp_path.glob('*.png'))) == 4
+
+
+@pytest.fixture
+def mixed_scripts(interface_scripts, monkeypatch):
+    """The scripts of Example 19 use those of Example 8, and other examples have files with the same names"""
+    folder = EXAMPLES / 'Ex19-Mixed-Interface'
+    monkeypatch.syspath_prepend(folder)
+    names = 'STRUCTURE', 'TABLE', 'PLOT', 'MIXED', 'MASSES'
+    for name in names:
+        sys.modules.pop(name, None)
+    yield folder
+    for name in names:
+        sys.modules.pop(name, None)
+
+
+@pytest.mark.parametrize('case, reach', [('mix2-001-flat', 0), ('mix4-001-d80s1', 8), ('mix4-001-a56s2', 2.8),
+                                         ('mix6-001-r28l60s1', 8.4), ('mix4-001-d600s1', 60)])
+def test_mixed_boxes(mixed_scripts, monkeypatch, case, reach):
+    """Both interfaces have the same disorder, in the middle, and pure layers beside it on both sides"""
+    structure = load(mixed_scripts / 'STRUCTURE.py')
+    plane, thickness = np.eye(3) * 3.93, 2.779
+    side = SimpleNamespace(thickness=thickness)
+    monkeypatch.setattr(structure, 'read_box', lambda *_: (None, None, None, None, plane, (side, side)))
+    positions, types, box = structure.build(case, 'flat')
+    cells, layers = int(case[3]), structure.SYSTEMS[case.split('-')[0]]['layers']['001'][0]
+    assert len(types) == 4 * cells ** 2 * layers and box[2, 2] == pytest.approx(2 * layers * thickness)
+    assert np.mean(types == 2) == pytest.approx(0.5, abs=0.02)
+    height = positions[:, 2] + thickness / 4  # Interfaces halfway between two planes of atoms
+    for middle, sign in ((layers * thickness, 1), (0, -1)):
+        away = height - middle
+        away -= box[2, 2] * np.round(away / box[2, 2])
+        near = np.abs(away) < layers * thickness / 2
+        germanium = sign * away > 0
+        wrong = near & ((types == 2) != germanium)
+        assert wrong.any() == (reach > 0)
+        assert not np.any(wrong & (np.abs(away) > reach + 1e-6))
+        depth = structure.DEPTH[case.split('-')[0], '001'][0]
+        assert depth * thickness > reach + 5 * thickness
+
+
+def test_mixed_interface_data(mixed_scripts, tmp_path):
+    """The stored tables: the flat interface is that of Example 8, and no other one passes more than the elastic limit"""
+    data = mixed_scripts / 'Datafiles'
+    plot = load(mixed_scripts / 'PLOT.py')
+    room = {(r['system'], r['kind']): r for r in plot.rows(data / 'resistance.csv') if r['temperature_K'] == '300'}
+    other = load(EXAMPLES / 'Ex8-Interface-Resistance' / 'PLOT.py')
+    stored = other.table(EXAMPLES / 'Ex8-Interface-Resistance' / 'Datafiles', 'resistance.csv')
+    own = other.chosen(stored, system='ge', direction='001', temperature_K=300)
+    value = {key: float(r['R_m2K/GW']) for key, r in room.items()}
+    assert value['mix2', 'flat'] == pytest.approx(stored['R_interface_m2K/GW'][own][0], rel=0.005)
+    for r in plot.rows(data / 'total.csv.gz'):
+        modes = min(float(r['modes_silicon_1/nm2']), float(r['modes_other_1/nm2']))
+        assert float(r['transmission_1/nm2']) < modes + 0.02
+    # The cell is large enough, thin mixing and roughness help, thick mixing does not
+    for kind in ('d80', 'd300', 'a280'):
+        assert value['mix4', kind] == pytest.approx(value['mix6', kind], rel=0.05)
+    for key in (('mix6', 'd30'), ('mix6', 'd80'), ('mix6', 'a28'), ('mix6', 'r28l60')):
+        assert float(room[key]['R_diffuse']) < value[key] < 0.95 * value['mix2', 'flat']
+    assert value['mix6', 'd300'] > 1.5 * value['mix2', 'flat']
+    plot.main(data, tmp_path / 'figure.png')
+    assert (tmp_path / 'figure.png').exists()

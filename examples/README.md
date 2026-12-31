@@ -200,3 +200,17 @@ Run `./run.sh` to compute the transmission of every phonon against its angle at 
 [2] MAP.py follows phonons through the Green's function and writes four tables: transmission by frequency and angle, maps over the in-plane wave vectors at five frequencies, and long waves from elasticity and from the Green's function. Its docstring describes the columns. SETUP holds the meshes.
 
 [3] PLOT.py draws the figures. `python PLOT.py` alone draws figs/transmission_angle.png, figs/transmission_plane_ge.png, figs/transmission_plane_sic.png and figs/transmission_angle_heat.png from the tables in Datafiles, without LAMMPS.
+
+## Ex19-Mixed-Interface
+
+Run `./run.sh` to compute the thermal resistance of Si/Ge [001] interfaces with atomic mixing or roughness in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), and phono3py 4.16 and access to PyPI for the check with forces from density functional theory. Everything takes about an hour and a half on 4 cores. `./run.sh mix4-001-d80s1` does one structure, without the check.
+
+[1] The scripts of Example 8 relax the flat interface and write the force constants of both crystals.
+
+[2] STRUCTURE.py chooses the element of each atom. Its docstring explains the names of the cases, which are listed in the file `cases`. in.relax relaxes the atoms and the height of the box, with the plane of the flat interface. The box has two interfaces, which are two random samples.
+
+[3] MIXED.py cuts out both interfaces and computes the transmission of all modes from their force constants.
+
+[4] MASSES.py does the same for silicon with two masses, which needs no relaxed structures: with the Stillinger-Weber and Tersoff potentials (in.silicon) and with the forces of two examples of phono3py. The file `masses` lists the cases.
+
+[5] TABLE.py puts the tables together and PLOT.py draws the figure. `python PLOT.py` alone draws figs/mixed_interface.png from the tables in Datafiles, without LAMMPS.

@@ -6,7 +6,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
-| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `transmission_angle`, `participation_ratio`, `lammps_io` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `transmission_angle`, `mixed_interface`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
 ![How pores redistribute the heat over the phonon spectrum of silicon](figs/redistribution.png)
@@ -45,6 +45,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Green's function method (NEGF)](#greens-function-method-negf)
   - [Thermal resistance of an interface](#thermal-resistance-of-an-interface)
   - [Transmission against angle](#transmission-against-angle)
+  - [Mixed and rough interfaces](#mixed-and-rough-interfaces)
   - [Packets localized in all three directions](#packets-localized-in-all-three-directions)
   - [Packets at holes](#packets-at-holes)
   - [Packets between rows of pores](#packets-between-rows-of-pores)
@@ -1155,7 +1156,7 @@ At 300 K:
 
 - **Annealing matters.** Si and SiC differ by 20 % in lattice constant, so the bonds across the interface do not fit. 50 ps at 1800 K and 50 ps of cooling lower the energy of the box of 1400 to 2200 atoms by 26 eV for [001], 30 eV for [110] and 13 eV for [111]. Temperatures of 1200 and 2200 K, or 400 ps, give the same energy within 1.3 eV (checked along [001]). Along [001] and [110] the conductance hardly depends on it. Along [111], the interface with Si-C bonds conducts 86 MW/m²/K without annealing and 358 to 387 with it. Si/Ge fits and needs no annealing.
 - **Energy.** With a time step of 1 fs, Si/SiC gains 0.1 eV/ps (1512 atoms, 300 K, no thermostat). With 0.5 fs it does not drift, so all its runs use that. Si/Ge is fine with 1 fs.
-- **Against measurements.** An experiment extrapolates the temperatures of the crystals to the interface, so $`R`$ is the one to compare. Si/SiC along [111] comes out at 1.95 m²K/GW, and 1.6 (1.3 to 2.0) was measured [[13](#references)]. Si/Ge comes out at about 2, half of the measured 4.1 (2.9 to 5.6) [[12](#references)].
+- **Against measurements.** An experiment extrapolates the temperatures of the crystals to the interface, so $`R`$ is the one to compare. Si/SiC along [111] comes out at 1.95 m²K/GW, and 1.6 (1.3 to 2.0) was measured [[13](#references)]. Si/Ge comes out at about 2, half of the measured 4.1 (2.9 to 5.6) [[12](#references)]. Mixing and roughness do not explain this, the potential does for the most part: see [below](#mixed-and-rough-interfaces).
 - **Limits.** The calculation is harmonic, the crystals are strained to share a cell, and the interfaces are flat, without mixing of the elements or defects. Nothing is fitted.
 - **Tersoff.** With this potential, Si/SiC has modes at 40 to 90 THz that are not physical ([Example 6](examples/Ex6-Participation-Ratio)). They lie above the modes of silicon, which end at 16.3 THz, so no heat passes through them here.
 
@@ -1218,6 +1219,64 @@ print(angle.round())   # 0 30 45 58 77: the energy of this wave travels at anoth
 ```
 
 **Limits.** The calculation is harmonic and the interfaces are flat, without mixing. One Si/SiC sample is shown for each direction; the conductances of the six interfaces in the [previous section](#thermal-resistance-of-an-interface) span 9 % along [001] and 12 % along [111]. Bands are counted from below, so at high frequency and large angles "transverse" and "longitudinal" are only names.
+
+### Mixed and rough interfaces
+
+Real interfaces are not flat. The Si/Ge interface that was measured in [[12](#references)] is mixed over about 0.8 nm. [`util.mixed_interface`](src/util/mixed_interface.py) chooses which atoms are Si and which are Ge, and [Example 19](examples/Ex19-Mixed-Interface) relaxes these structures and computes their resistance like that of the [flat interface](#thermal-resistance-of-an-interface), along [001]:
+
+- **Interdiffusion** (`interdiffusion_profile`): the concentration of Ge follows an error function. The width is the distance from 10 to 90 %.
+- **Alloy layer** (`alloy_profile`): a layer of 1:1 random alloy between two flat faces.
+- **Roughness** (`rough_height`): pure Si below and pure Ge above a random surface with a Gaussian correlation of 0.6 nm.
+
+![Mixed and rough Si/Ge interfaces, their transmission and their resistance](figs/mixed_interface.png)
+
+*(a) One plane of atoms at a flat, a mixed and a rough interface. (b) Transmission of all modes, Tersoff potential unless noted. Gray: the smaller of the two numbers of modes, the most that can pass without a change of frequency. (c) Resistance of the interface alone at 300 K. Bars: standard error over the samples, mostly smaller than the symbols. Gray: measured [[12](#references)]. DFT: silicon with two masses and forces from density functional theory, see below.*
+
+At 300 K, mean and standard error:
+
+| Interface | $`h`$ (MW/m²/K) | Interface alone, $`R`$ (m²K/GW) | $`R`$ with forces from DFT |
+| --- | --- | --- | --- |
+| Flat | 307 | 2.20 | 4.56 |
+| Mixed, 0.3 nm | 351 | 1.80 ± 0.01 | 3.55 ± 0.04 |
+| Mixed, 0.55 nm | 349 | 1.82 ± 0.02 |  |
+| **Mixed, 0.8 nm, as in the experiment** | 330 | 1.98 ± 0.02 | 3.47 ± 0.01 |
+| Mixed, 1.5 nm | 282 | 2.50 ± 0.03 | 4.03 ± 0.02 |
+| Mixed, 3 nm | 213 | 3.65 ± 0.02 | 5.25 ± 0.06 |
+| Mixed, 6 nm | 149 | 5.64 ± 0.03 |  |
+| Alloy, two planes of atoms | 350 | 1.81 ± 0.01 | 3.62 ± 0.02 |
+| Alloy, 1.1 nm | 276 | 2.58 ± 0.01 |  |
+| Alloy, 2.8 nm | 192 | 4.15 ± 0.01 |  |
+| Rough, 0.14 nm rms | 359 | 1.74 ± 0.01 |  |
+| Rough, 0.28 nm rms | 365 | 1.69 ± 0.01 |  |
+| Rough, 0.55 nm rms | 343 | 1.86 ± 0.04 |  |
+| Measured [[12](#references)] | | 4.1 (2.9 to 5.6) | |
+
+- **A little disorder helps.** On a flat interface, a phonon has to keep its wave vector in the plane, and many have no partner on the other side. Disorder lifts this rule. The best that can come of it is a phonon that forgets where it came from: it leaves through any of the $`M_1+M_2`$ open modes with the same probability, so $`\mathcal{T}=M_1M_2/(M_1+M_2)`$ (`diffuse_limit`, the diffuse mismatch model for the full bands). That gives 1.62 m²K/GW, and rough interfaces come close to it.
+- **Much disorder hurts.** A thick mixed layer scatters more than once. Its resistance passes that of the flat interface at a width of about 1.1 nm (interdiffusion) or 0.7 nm (alloy layer).
+- **It does not explain the measurement.** At the 0.8 nm that were seen in the microscope, mixing makes the resistance smaller, not larger. To reach 4.1 m²K/GW, the interface would have to be mixed over 3.7 nm, or hold 2.8 nm of alloy. For the lower end of the error, 2.9, it takes 2.0 and 1.5 nm.
+- **The potential matters more.** With forces from density functional theory the flat interface has 4.56 m²K/GW, and 3.47 when it is mixed over 0.8 nm. Both are within the error of the measurement. The transverse phonons at the edge of the zone (X) are at 4.1 THz with these forces and at 6.9 THz with the Tersoff potential, which has too many modes that carry heat between 4 and 7 THz.
+
+**The check with DFT.** `mass_interface` gives all atoms the force constants of silicon and only changes the mass, as in [[28](#references)]. The forces come from the example Si-LDA of phono3py. Two mixed planes of atoms raise 1/R by 24 % with the Stillinger-Weber potential and by 26 % with DFT, against about 20 % and 30 % in [[28](#references)]. The flat interface has 1/R = 219 MW/m²/K, against 209 there. The shortcut has a price: with the Tersoff potential, it gives 2.72 m²K/GW for the flat interface instead of 2.20. If the error is as large with DFT, the flat interface has about 3.7 and the mixed one about 2.8, the lower end of the measurement. To know, one needs first-principles forces for germanium and for Si-Ge bonds, which are not in the repository.
+
+```python
+import numpy as np
+from util.interface_conductance import Crystal
+from util.mixed_interface import alloy_profile, mass_interface, mix
+
+steps = np.vstack([np.zeros((1, 3)), np.eye(3), -np.eye(3)])  # Simple cubic crystal with springs to 6 neighbors
+springs = 1e26*np.array([6, -1, -1, -1, -1, -1, -1])[:, None, None]*np.eye(3)  # 1/s^2 for a mass of 1
+crystal = Crystal(springs, 3.0*steps, steps[:, 2].astype(int))
+
+height = np.repeat(np.arange(6) - 2.5, 5**2)  # 6 layers of 5 x 5 atoms
+omega = 1e13*np.array([0.5, 1.5])  # rad/s
+for thickness in (0, 2):
+    upper = mix(alloy_profile(height, thickness), height, rng=1)
+    interface = mass_interface(crystal, np.zeros((1, 3)), 3.0*np.eye(2), 5, 6, upper, masses=(1.0, 2.5))
+    print(interface.transmission(np.array([0.05, 0.1]), omega).round(1))
+# flat [2.7 2.5], then with two mixed layers [2.9 5.6]
+```
+
+**Limits.** The calculation is harmonic, and Si and Ge share one lattice constant in the plane. A germanium film of 250 nm like the measured one is far too thick for that and has misfit dislocations, which should add resistance. The random structures repeat every 2.4 nm; 1.6 nm gives the same within 2 %.
 
 ### Packets localized in all three directions
 
@@ -1502,6 +1561,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex16-Rough-Pores`](examples/Ex16-Rough-Pores) | Silicon between pores with a roughness from 0 to 1 nm: long waves see a mirror, short ones a rough surface. Conductivity, share of the low frequencies and dip. About 3 minutes on 4 cores. |
 | [`Ex17-Pore-Stack`](examples/Ex17-Pore-Stack) | Packets between two, four and eight rows of pores in silicon, as waves and as particles, and the HCACF of the same crystals. About an hour on 4 cores. Needs LAMMPS. |
 | [`Ex18-Transmission-Angle`](examples/Ex18-Transmission-Angle) | Transmission of every phonon against frequency and angle at Si/Ge and annealed Si/3C-SiC interfaces, against elasticity for long waves. About 40 minutes on 4 cores. Needs LAMMPS. |
+| [`Ex19-Mixed-Interface`](examples/Ex19-Mixed-Interface) | Si/Ge interfaces with atomic mixing or roughness: transmission and thermal resistance, and a check with forces from density functional theory. About an hour and a half on 4 cores. Needs LAMMPS, and phono3py for the check. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1535,6 +1595,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── hole_scattering.py        Holes in a crystal, absorbing layers and the energy budget of a packet
 │   ├── interface_conductance.py  Transmission of any flat or annealed interface (NEGF), Landauer conductance
 │   ├── transmission_angle.py     Transmission of every phonon against its angle, and elastic waves
+│   ├── mixed_interface.py        Atomic mixing and roughness at an interface, and the diffuse limit
 │   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
 │   ├── mismatch_models.py        Acoustic and diffuse mismatch models
@@ -1555,7 +1616,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, and `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, and `mixed_interface.png` from Example 19.
 
 ## References
 
@@ -1588,3 +1649,4 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 25. J. M. Ziman. *Electrons and Phonons.* Oxford University Press (1960)
 26. S. B. Soffer. *Statistical model for the size effect in electrical conduction.* Journal of Applied Physics **38**, 1710 (1967)
 27. A. A. Maznev. *Boundary scattering of phonons: specularity of a randomly rough surface in the small-perturbation limit.* Physical Review B **91**, 134306 (2015). [arXiv:1411.1721](https://arxiv.org/abs/1411.1721), Eq. 1 and note 21
+28. Z. Tian, K. Esfarjani, G. Chen. *Enhancing phonon transmission across a Si/Ge interface by atomic roughness: First-principles study with the Green's function method.* Physical Review B **86**, 235304 (2012). [doi:10.1103/PhysRevB.86.235304](https://doi.org/10.1103/PhysRevB.86.235304). The value of the flat interface is quoted from [doi:10.1103/PhysRevB.96.104310](https://doi.org/10.1103/PhysRevB.96.104310)

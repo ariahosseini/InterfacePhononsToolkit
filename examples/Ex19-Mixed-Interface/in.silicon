@@ -1,0 +1,17 @@
+# Mass weighted force constants [1/ps^2] of perfect silicon in data.silicon.${name}, in the binary file hessian.${name}
+#   -var name sw         Stillinger-Weber potential, Si.sw of Example 15
+#   -var name tersoff    Tersoff potential of Example 8
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.silicon.${name}
+
+if "${name} == sw" then "pair_style sw" "pair_coeff * * Si.sw Si" &
+    else "pair_style tersoff" "pair_coeff * * SiCGe.tersoff Si(D)"
+
+thermo_style    custom step pe pxx pzz fmax
+run             0
+print           "FINAL $(pxx) $(pzz) $(fmax)"
+dynamical_matrix all eskm 1e-4 file hessian.${name} binary yes
