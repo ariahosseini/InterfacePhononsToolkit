@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from util.interface_conductance import (
+from interfacephonons.interface_conductance import (
     BOLTZMANN,
     EV,
     HBAR,

@@ -6,11 +6,11 @@ and tables against long paths. The spectrum of three modes is made up for testin
 import numpy as np
 import pytest
 
-from util import phonon_ensemble, pore_ray_tracing
-from util.confined_conductivity import film_in_plane
-from util.endless_paths import Gas, average
-from util.phonon_ensemble import simulate_ensemble
-from util.phonon_spectrum import (
+from interfacephonons import phonon_ensemble, pore_ray_tracing
+from interfacephonons.confined_conductivity import film_in_plane
+from interfacephonons.endless_paths import Gas, average
+from interfacephonons.phonon_ensemble import simulate_ensemble
+from interfacephonons.phonon_spectrum import (
     SILICON,
     SILICON_CELL,
     PhononSpectrum,
@@ -22,10 +22,10 @@ from util.phonon_spectrum import (
     spectrum_acf,
     suppression_table,
 )
-from util.phonon_transport import PoreRows, transport
-from util.pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table, simulate_pores
-from util.ray_tracing import PUBLISHED
-from util.rough_surface import mean_specularity, reflect_rough, rough_film_conductivity, ziman_specularity
+from interfacephonons.phonon_transport import PoreRows, transport
+from interfacephonons.pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table, simulate_pores
+from interfacephonons.ray_tracing import PUBLISHED
+from interfacephonons.rough_surface import mean_specularity, reflect_rough, rough_film_conductivity, ziman_specularity
 
 LATTICE = PoreLattice(1.0, 0.4, 0.16)
 # Mean free paths 0.05, 0.6 and 3 distances of the rows. The last mode has the longest wave

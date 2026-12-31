@@ -17,8 +17,8 @@ from pathlib import Path
 import numpy as np
 from STRUCTURE import blocked
 
-from util.phonon_spectrum import PhononSpectrum, multigray_conductivity, suppression_table
-from util.pore_row import RayRow, RowTable, WaveRow, random_signs, row_acf, row_conductivity
+from interfacephonons.phonon_spectrum import PhononSpectrum, multigray_conductivity, suppression_table
+from interfacephonons.pore_row import RayRow, RowTable, WaveRow, random_signs, row_acf, row_conductivity
 
 DATA = Path(__file__).parent / 'Datafiles'
 SPACINGS = np.array([10, 20, 50, 100, 200, 500, 1000, 2000.0])  # [nm]

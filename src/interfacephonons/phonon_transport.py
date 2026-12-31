@@ -1,9 +1,9 @@
 """
 Heat across pores with the full phonon spectrum of a crystal: the main entry to the ray tracing
 
-    from util.phonon_spectrum import load_phono3py, load_silicon
-    from util.phonon_transport import transport
-    from util.pore_ray_tracing import PoreLattice
+    from interfacephonons.phonon_spectrum import load_phono3py, load_silicon
+    from interfacephonons.phonon_transport import transport
+    from interfacephonons.pore_ray_tracing import PoreLattice
 
     silicon = load_silicon(300)                              # or load_phono3py("kappa-m313131.hdf5", 300)
     pores = PoreLattice(54.3e-9, 13.03e-9, 5.43e-9)          # [m]

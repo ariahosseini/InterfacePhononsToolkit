@@ -7,6 +7,8 @@ name = "InterfacePhononsToolkit"
 version = "0.1"
 description = "Interface Phonons Toolkit"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "src/interfacephonons/data/LICENSE-phono3py.txt"]
 authors = [{ name = "S. Aria Hosseini" }]
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.21", "scipy>=1.7", "h5py>=3.6"]
@@ -24,7 +26,7 @@ Repository = "https://github.com/ariahosseini/InterfacePhononsToolkit"
 where = ["src"]
 
 [tool.setuptools.package-data]
-util = ["data/*.hdf5"]
+interfacephonons = ["data/*.hdf5", "data/LICENSE-phono3py.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

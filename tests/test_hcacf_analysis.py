@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from util.hcacf_analysis import find_dip, fit_dip_power_law, scattering_strength
+from interfacephonons.hcacf_analysis import find_dip, fit_dip_power_law, scattering_strength
 
 
 def test_find_dip():

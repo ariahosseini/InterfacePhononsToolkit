@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from conftest import simple_cubic
 
-from util import lammps_io
+from interfacephonons import lammps_io
 
 
 def write_dump(path, frames, columns, bounds='0 1\n0 1\n0 1'):

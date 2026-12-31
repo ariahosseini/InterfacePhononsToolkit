@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 from matplotlib.colors import to_hex
 
-from util.interface_conductance import Crystal
-from util.lammps_io import kinetic_temperature
+from interfacephonons.interface_conductance import Crystal
+from interfacephonons.lammps_io import kinetic_temperature
 
 matplotlib.use('Agg')
 EXAMPLES = Path(__file__).parents[1] / 'examples'
@@ -718,7 +718,7 @@ def warm_scripts(monkeypatch):
 
 
 def test_warm_packet_modes(warm_scripts):
-    """The amplitudes hold the energy that util.interface_conductance finds in each mode, and are linear in the motion"""
+    """The amplitudes hold the energy that interfacephonons.interface_conductance finds in each mode, and are linear in the motion"""
     script = warm_scripts.WARM
     cells, layers, rng = 3, 6, np.random.default_rng(5)
     size, step = 2 * cells, script.LATTICE / np.sqrt(2)

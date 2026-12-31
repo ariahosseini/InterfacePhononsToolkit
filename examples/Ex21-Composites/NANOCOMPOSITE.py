@@ -16,7 +16,7 @@ import numpy as np
 import SUPERLATTICE
 from SPECTRA import spectra
 
-from util.composite_ray_tracing import Inclusions, composite_transport
+from interfacephonons.composite_ray_tracing import Inclusions, composite_transport
 
 DIAMETERS = 5, 10, 20, 50, 100, 200, 500, 1000, 2000  # [nm]
 FRACTIONS = 0.05, 0.1, 0.2, 0.3, 0.4

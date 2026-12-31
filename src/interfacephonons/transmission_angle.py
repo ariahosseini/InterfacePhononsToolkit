@@ -2,12 +2,12 @@
 Transmission of phonons against their angle of incidence, for all phonons of a crystal beside an interface
 
 incident_waves follows every phonon that arrives with one frequency through the harmonic Green's function of
-util.interface_conductance, and angle_average sorts them by angle. Phonons that arrive are spread evenly over the in-plane
+interfacephonons.interface_conductance, and angle_average sorts them by angle. Phonons that arrive are spread evenly over the in-plane
 wave vectors, one for each band, as in the Landauer formula. The number of them at an angle therefore contains the factor
 cos(theta) of the heat flux, and averages over angles need no other weight.
 
 elastic_transmission is the limit of long waves: two elastic crystals of any symmetry that are welded together, with
-conversion between longitudinal and transverse waves. acoustic_mismatch in util.mismatch_models is the scalar form of it.
+conversion between longitudinal and transverse waves. acoustic_mismatch in interfacephonons.mismatch_models is the scalar form of it.
 
 The interface is normal to z. The angle is that of the group velocity, so of the energy, to the normal. In an anisotropic
 crystal the wave vector has another one.
@@ -20,7 +20,7 @@ from dataclasses import dataclass, fields
 
 import numpy as np
 
-from util.interface_conductance import Crystal, Interface
+from interfacephonons.interface_conductance import Crystal, Interface
 
 ATOMIC_MASS = 1.66053907e-27  # [kg]
 
@@ -191,7 +191,7 @@ def incident_waves(interface: Interface, omega: float, mesh: int, share: float =
 
     :arg
         interface: Interface
-            See util.interface_conductance
+            See interfacephonons.interface_conductance
         omega: float
             Angular frequency [rad/s]
         mesh: int

@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from util.interface_conductance import Crystal, plane_mesh
-from util.mixed_interface import (
+from interfacephonons.interface_conductance import Crystal, plane_mesh
+from interfacephonons.mixed_interface import (
     alloy_profile,
     diffuse_limit,
     elastic_limit,

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy.special import expn
 
-from util.confined_conductivity import (
+from interfacephonons.confined_conductivity import (
     casimir_length,
     film_cross_plane,
     film_in_plane,
@@ -14,8 +14,8 @@ from util.confined_conductivity import (
     wire_circular,
     wire_rectangular,
 )
-from util.phonon_ensemble import simulate_ensemble
-from util.scattering_limits import wall_conductivity
+from interfacephonons.phonon_ensemble import simulate_ensemble
+from interfacephonons.scattering_limits import wall_conductivity
 
 KN = np.array([0.03, 0.3, 1, 3, 30])
 

@@ -22,7 +22,7 @@ import numpy as np
 from scipy.linalg import eig
 from scipy.sparse import csr_array
 
-from util.dynam import _named_bands
+from interfacephonons.dynam import _named_bands
 
 HBAR, BOLTZMANN = 1.054571817e-34, 1.380649e-23  # [J s], [J/K]
 EV = 1.66053907e-27 * 1e4 / 1.602176634e-19  # g/mol (angstrom/ps)^2 [eV]
@@ -230,7 +230,7 @@ def normal_bands(force_constants: np.ndarray, positions: np.ndarray, box: np.nda
         spacing: float
             Smallest step of the lattice along z [angstrom]. The bands end at pi / spacing
         num_qpoints, tolerance:
-            See util.dynam.phonon_bands
+            See interfacephonons.dynam.phonon_bands
     :returns
         frequency: np.ndarray
             Angular frequency [rad/s], shape (6, num_qpoints): 0 and 1 transverse along x and y, 2 longitudinal, then
@@ -783,7 +783,7 @@ def normal_packet(frequency: np.ndarray, polarization: np.ndarray, wave_vector: 
                   direction: int = 1, max_displacement: float = 2e-4):
 
     """
-    Displacements and velocities of a packet of one band at normal incidence, see util.transmission.layer_packet
+    Displacements and velocities of a packet of one band at normal incidence, see interfacephonons.transmission.layer_packet
 
     :arg
         frequency, polarization, wave_vector: np.ndarray
@@ -827,7 +827,7 @@ def crystal_mode_energy(displacements: np.ndarray, velocities: np.ndarray, masse
     """
     Energy of a crystal beside the interface in each of its phonon modes, for all directions of travel
 
-    The amplitude of a mode comes from displacements and velocities together, as in util.transmission.mode_energy, for
+    The amplitude of a mode comes from displacements and velocities together, as in interfacephonons.transmission.mode_energy, for
     every wave vector that fits the supercell. So it also finds the waves that an interface without the periods of the
     crystal scatters to other angles.
 

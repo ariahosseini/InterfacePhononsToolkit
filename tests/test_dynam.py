@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from conftest import DATAFILES, W2_L, W2_T, A, omega, simple_cubic
 
-from util import dynam
+from interfacephonons import dynam
 
 CELL = dict(num_atoms_unit_cell=1, central_unit_cell=14, lattice_parameter=A, num_qpoints=41)
 

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from util.hole_scattering import absorbing_layers, cut_holes, dwell_time, energy_budget, ray_shares
+from interfacephonons.hole_scattering import absorbing_layers, cut_holes, dwell_time, energy_budget, ray_shares
 
 A = 4.32
 

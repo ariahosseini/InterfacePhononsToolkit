@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from util.phonon_spectrum import load_phono3py
+from interfacephonons.phonon_spectrum import load_phono3py
 
 DATA = Path(__file__).resolve().parent / 'Datafiles'
 LATTICE = {'Si': 5.432, 'Ge': 5.6567}  # Lattice constants of the potential [angstrom], as in CRYSTALS.py of Example 8

@@ -16,7 +16,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from util.mixed_interface import interdiffusion_profile, mix, rough_height
+from interfacephonons.mixed_interface import interdiffusion_profile, mix, rough_height
 
 HERE = Path(__file__).resolve().parent
 INK, MUTED = '#191919', '#666666'

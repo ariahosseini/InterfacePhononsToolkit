@@ -6,9 +6,9 @@ default is in test_endless_paths.py and test_temperature_field.py. Units with v_
 import numpy as np
 import pytest
 
-from util import ray_tracing as rt
-from util.phonon_ensemble import MODES, scatter, simulate_ensemble
-from util.scattering_limits import dilute_palisade_conductivity, specular_wall_acf, wall_conductivity
+from interfacephonons import ray_tracing as rt
+from interfacephonons.phonon_ensemble import MODES, scatter, simulate_ensemble
+from interfacephonons.scattering_limits import dilute_palisade_conductivity, specular_wall_acf, wall_conductivity
 
 LAWS = ["uniform", "cosine"]
 

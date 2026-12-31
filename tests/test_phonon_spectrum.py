@@ -11,8 +11,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from util.phonon_ensemble import simulate_ensemble
-from util.phonon_spectrum import (
+from interfacephonons.phonon_ensemble import simulate_ensemble
+from interfacephonons.phonon_spectrum import (
     BOLTZMANN,
     PhononSpectrum,
     SuppressionTable,
@@ -25,7 +25,7 @@ from util.phonon_spectrum import (
     multigray_conductivity,
     suppression_table,
 )
-from util.scattering_limits import specular_wall_acf, wall_conductivity
+from interfacephonons.scattering_limits import specular_wall_acf, wall_conductivity
 
 SPACING = 100e-9  # [m]
 STORED = json.loads((Path(__file__).parent / "data" / "phono3py-si-m222.json").read_text())

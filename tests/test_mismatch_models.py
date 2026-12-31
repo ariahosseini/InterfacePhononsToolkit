@@ -3,8 +3,8 @@ import pytest
 from conftest import DATAFILES, fcc
 from scipy.constants import Boltzmann, hbar
 
-from util.dynam import brillouin_zone_modes
-from util.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
+from interfacephonons.dynam import brillouin_zone_modes
+from interfacephonons.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
 
 SPEED = np.array([5400.0, 8433.0])  # [m/s]
 DENSITY = np.array([5323.0, 2329.0])  # [kg/m^3]

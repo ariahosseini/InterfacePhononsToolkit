@@ -1,7 +1,7 @@
 """
 Superlattices with every phonon of the real crystals, and the S matrix of the interface between them
 
-    table = wave_table(interface, omega, mesh=20)                      # an Interface of util.interface_conductance
+    table = wave_table(interface, omega, mesh=20)                      # an Interface of interfacephonons.interface_conductance
     contact = WaveCrossing(table, silicon, germanium, temperature=300)   # spectra from phono3py, for the lifetimes
     run = composite_transport(Layers(10e-9, 10e-9), contact)
     contact = Crossing.from_table(silicon, germanium, table.angles())    # the same transmission for any geometry
@@ -19,7 +19,7 @@ with the opposite k too, with the same S matrix. This needs a twofold axis norma
 
 Phonons are particles here too: waves from different interfaces do not interfere.
 
-Axes: the interface is normal to x in the ray tracing and to z in util.interface_conductance, whose x and y are y and z here.
+Axes: the interface is normal to x in the ray tracing and to z in interfacephonons.interface_conductance, whose x and y are y and z here.
 
 Units: SI. Frequencies in THz are not angular. The table itself has nm and ps, as pore_row.py.
 """
@@ -168,7 +168,7 @@ def wave_table(interface, omega: np.ndarray, mesh: int, rng=None, tolerance: flo
     Compute the table of an interface with the Green's function
 
     :arg
-        interface: util.interface_conductance.Interface
+        interface: interfacephonons.interface_conductance.Interface
             The interface, with the first crystal of the superlattice below
         omega: np.ndarray
             Evenly spaced angular frequencies, the middles of the intervals that they stand for [rad/s]

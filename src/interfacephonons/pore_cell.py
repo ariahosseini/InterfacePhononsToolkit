@@ -1,9 +1,9 @@
 """
 Pores at any place and of any size, and membranes: the geometry for the ray tracing of pore_ray_tracing.py
 
-    from util.phonon_spectrum import load_silicon
-    from util.phonon_transport import transport
-    from util.pore_cell import PoreCell, random_pores
+    from interfacephonons.phonon_spectrum import load_silicon
+    from interfacephonons.phonon_transport import transport
+    from interfacephonons.pore_cell import PoreCell, random_pores
 
     radii = 20e-9*rng.lognormal(0, 0.3, 24)                               # [m], any distribution
     pores = random_pores(radii, porosity=0.2, thickness=100e-9, rng=1)    # holes through a membrane of 100 nm

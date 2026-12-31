@@ -28,10 +28,10 @@ from CONDUCTIVITY import lifetimes  # noqa: E402
 from STRUCTURE import LATTICE, MASS  # noqa: E402
 from TABLE import load  # noqa: E402
 
-from util.hole_scattering import absorbing_layers  # noqa: E402
-from util.lammps_io import read_dump, write_data  # noqa: E402
-from util.pore_row import RowTable  # noqa: E402
-from util.pore_stack import (  # noqa: E402
+from interfacephonons.hole_scattering import absorbing_layers  # noqa: E402
+from interfacephonons.lammps_io import read_dump, write_data  # noqa: E402
+from interfacephonons.pore_row import RowTable  # noqa: E402
+from interfacephonons.pore_stack import (  # noqa: E402
     PoreStack,
     current_correlation,
     evolve,

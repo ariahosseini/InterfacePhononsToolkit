@@ -21,10 +21,10 @@ from pathlib import Path
 
 import numpy as np
 
-from util.green_kubo import heat_current_acf, read_current
-from util.phonon_spectrum import load_phono3py, multigray_acf
-from util.pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table
-from util.ray_tracing import PUBLISHED
+from interfacephonons.green_kubo import heat_current_acf, read_current
+from interfacephonons.phonon_spectrum import load_phono3py, multigray_acf
+from interfacephonons.pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table
+from interfacephonons.ray_tracing import PUBLISHED
 
 HERE = Path(__file__).parent
 SPECTRUM = HERE.parent/"Ex15-Phonon-Spectrum"/"Datafiles"/"sw-silicon-kappa-m313131.hdf5"

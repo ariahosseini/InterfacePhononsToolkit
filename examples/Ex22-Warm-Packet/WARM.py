@@ -23,9 +23,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'Ex14-Pore-Row'))
 import PACKET  # noqa: E402
 from STRUCTURE import LATTICE, LAYER, MASS  # noqa: E402
 
-from util.interface_conductance import EV  # noqa: E402
-from util.lammps_io import read_dump, write_data  # noqa: E402
-from util.warm_packets import (  # noqa: E402
+from interfacephonons.interface_conductance import EV  # noqa: E402
+from interfacephonons.lammps_io import read_dump, write_data  # noqa: E402
+from interfacephonons.warm_packets import (  # noqa: E402
     classical_lifetime,
     coherent_energy,
     even_part,
@@ -122,7 +122,7 @@ class Modes:
 
     amplitudes(state) is linear in the displacements [angstrom] and velocities [angstrom/ps] of one period, shape (wide, 6), so
     the mean over the snapshots can be taken before or after it. energy() sums |amplitude|^2 by side, order along x and band,
-    in eV. Same definition as util.interface_conductance.crystal_mode_energy, but with the eigenvectors computed only once.
+    in eV. Same definition as interfacephonons.interface_conductance.crystal_mode_energy, but with the eigenvectors computed only once.
     With "whole" the box is one crystal, without a row, and there is one side.
     """
 

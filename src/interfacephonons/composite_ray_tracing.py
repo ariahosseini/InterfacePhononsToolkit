@@ -1,8 +1,8 @@
 """
 Ray tracing through two crystals: superlattices, and wires or particles of one crystal in another one (nanocomposites)
 
-    from util.composite_ray_tracing import Inclusions, Layers, composite_transport
-    from util.interface_crossing import Crossing
+    from interfacephonons.composite_ray_tracing import Inclusions, Layers, composite_transport
+    from interfacephonons.interface_crossing import Crossing
 
     contact = Crossing.from_table(silicon, germanium, "angles.ge-001-cold.csv.gz")
     run = composite_transport(Layers(10e-9, 10e-9), contact)                       # superlattice, heat across the layers

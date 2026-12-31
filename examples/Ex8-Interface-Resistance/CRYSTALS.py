@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-from util.lammps_io import write_data
+from interfacephonons.lammps_io import write_data
 
 R2, R3, R6 = np.sqrt([2, 3, 6])
 

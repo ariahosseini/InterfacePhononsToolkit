@@ -11,7 +11,7 @@ import sys
 import matplotlib.pyplot as plt
 import numpy as np
 
-from util.lammps_io import layer_average, read_dump
+from interfacephonons.lammps_io import layer_average, read_dump
 
 LAYERS = 800  # Unit cells along z. The interface is in the middle
 LAYERS_PER_BIN = 4

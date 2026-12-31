@@ -3,11 +3,11 @@
 import numpy as np
 import pytest
 
-from util import endless_paths
-from util.confined_conductivity import film_in_plane, stack_cross_plane
-from util.phonon_ensemble import MODES, simulate_ensemble
-from util.pore_ray_tracing import LAYOUTS, PoreLattice, simulate_pores
-from util.scattering_limits import wall_conductivity
+from interfacephonons import endless_paths
+from interfacephonons.confined_conductivity import film_in_plane, stack_cross_plane
+from interfacephonons.phonon_ensemble import MODES, simulate_ensemble
+from interfacephonons.pore_ray_tracing import LAYOUTS, PoreLattice, simulate_pores
+from interfacephonons.scattering_limits import wall_conductivity
 
 by_layout = pytest.mark.parametrize('layout', LAYOUTS)
 
@@ -56,7 +56,7 @@ def planes(kn, alpha, mirror, cells=200):
 
 
 def test_the_exact_solution_has_its_own_limits():
-    """And agrees with the one in util.scattering_limits, which takes the temperature as linear in each cell"""
+    """And agrees with the one in interfacephonons.scattering_limits, which takes the temperature as linear in each cell"""
     for kn, alpha in ((0.3, 0.9), (1, 0.5), (10, 0.9)):
         for mirror, reflection in ((True, 'specular'), (False, 'cosine')):
             assert wall_conductivity(kn, alpha, reflection)[0] == pytest.approx(planes(kn, alpha, mirror), abs=5e-5)

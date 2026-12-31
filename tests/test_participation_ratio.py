@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from conftest import DATAFILES, simple_cubic
 
-from util.participation_ratio import (
+from interfacephonons.participation_ratio import (
     atomic_participation_ratio,
     atomic_share,
     local_sum,

@@ -3,7 +3,7 @@ Rows of pores one behind the other as waves: packets that start between them, an
 
 pore_row.py follows phonons as particles from row to row. Each row scatters them as waves do, but waves from different rows do
 not interfere. Here the atoms of all rows and of the crystal between them move together, with harmonic forces. PoreStack puts
-the force constants together from those of one row (util.interface_conductance.Interface), so a stack needs no new molecular
+the force constants together from those of one row (interfacephonons.interface_conductance.Interface), so a stack needs no new molecular
 dynamics. Two things can be computed with it:
 
 - evolve() lets a packet run, as LAMMPS would for small displacements, and records its energy by layer and its heat current.
@@ -45,7 +45,7 @@ class PoreStack:
     Rows of pores with perfect crystal between them
 
     :arg
-        interface: util.interface_conductance.Interface
+        interface: interfacephonons.interface_conductance.Interface
             One row, with the same crystal below and above
         gaps: list of int
             Layers of perfect crystal below the first row, between the rows, and above the last one, so one more than there are
@@ -293,7 +293,7 @@ def evolve(stack: PoreStack, u, v, duration: float, wave_vector=(0.0, 0.0), step
             Steps between two records
         damping: np.ndarray
             Rate g [1/ps] of a friction -g v for each atom, which absorbs the waves that leave, shape (n,). See
-            util.hole_scattering.absorbing_layers
+            interfacephonons.hole_scattering.absorbing_layers
         inside: np.ndarray
             True for the atoms whose heat current counts, shape (n,). All by default
     :returns
@@ -568,7 +568,7 @@ def ray_correlation(table, rows, height: float, time, num: int = 100000, decay=N
     The same as current_correlation for particles that follow the S matrix of each row and do not interfere
 
     :arg
-        table: util.pore_row.RowTable
+        table: interfacephonons.pore_row.RowTable
             All rows are the same
         rows, height: np.ndarray, float
             z of each row within one period, and the period [angstrom]

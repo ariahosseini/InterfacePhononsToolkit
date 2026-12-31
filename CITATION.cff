@@ -1,0 +1,50 @@
+cff-version: 1.2.0
+message: "Please cite the papers on the method, listed under references, and the version of the software that you used."
+title: "InterfacePhononsToolkit"
+abstract: "Python tools for phonons that meet an interface or a pore: Monte Carlo ray tracing of the heat current autocorrelation, phonon wavepackets, and transmission across interfaces."
+type: software
+authors:
+  - family-names: Hosseini
+    given-names: S. Aria
+license: MIT
+repository-code: "https://github.com/ariahosseini/InterfacePhononsToolkit"
+references:
+  - type: article
+    title: "Heat current anticorrelation effects leading to thermal conductivity reduction in nanoporous Si"
+    authors:
+      - {family-names: de Sousa Oliveira, given-names: Laura}
+      - {family-names: Hosseini, given-names: S. Aria}
+      - {family-names: Greaney, given-names: Alex}
+      - {family-names: Neophytou, given-names: Neophytos}
+    journal: "Physical Review B"
+    volume: 102
+    start: 205405
+    year: 2020
+    doi: 10.1103/PhysRevB.102.205405
+  - type: article
+    title: "Super-suppression of long phonon mean-free-paths in nano-engineered Si due to heat current anticorrelations"
+    authors:
+      - {family-names: Hosseini, given-names: S. Aria}
+      - {family-names: Davies, given-names: Alathea}
+      - {family-names: Dickey, given-names: Ian}
+      - {family-names: Neophytou, given-names: Neophytos}
+      - {family-names: Greaney, given-names: P. Alex}
+      - {family-names: de Sousa Oliveira, given-names: Laura}
+    journal: "Materials Today Physics"
+    volume: 27
+    start: 100719
+    year: 2022
+    doi: 10.1016/j.mtphys.2022.100719
+  - type: article
+    title: "Super-suppression of long-wavelength phonons in constricted nanoporous geometries"
+    authors:
+      - {family-names: Greaney, given-names: P. Alex}
+      - {family-names: Hosseini, given-names: S. Aria}
+      - {family-names: de Sousa Oliveira, given-names: Laura}
+      - {family-names: Davies, given-names: Alathea}
+      - {family-names: Neophytou, given-names: Neophytos}
+    journal: "Nanomaterials"
+    volume: 14
+    start: 795
+    year: 2024
+    doi: 10.3390/nano14090795

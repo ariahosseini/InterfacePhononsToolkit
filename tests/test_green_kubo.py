@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy.constants import k
 
-from util.green_kubo import correlate, heat_current_acf, read_current
+from interfacephonons.green_kubo import correlate, heat_current_acf, read_current
 
 
 def decaying_noise(num, columns, tau, rng):

@@ -2,7 +2,7 @@
 How much heat normal collisions let through between pores: silicon at 100 and 300 K, and a gray gas
 
 By default every collision inside the crystal forgets the direction of the phonon. Here only Umklapp collisions and isotopes
-do; normal ones conserve the total momentum, see util/normal_scattering.py. The script compares the two for the resolved
+do; normal ones conserve the total momentum, see interfacephonons/normal_scattering.py. The script compares the two for the resolved
 pores of P3 Fig. 7 with diffuse surfaces: the conductivity across them and the dip of the HCACF.
 
     python NORMAL.py                   # about a minute on 4 cores
@@ -21,14 +21,14 @@ from pathlib import Path
 
 import numpy as np
 
-from util.normal_scattering import (
+from interfacephonons.normal_scattering import (
     NormalSpectrum,
     callaway_conductivity,
     drift_conductivity,
     pore_drift_acf,
     pore_drift_table,
 )
-from util.pore_ray_tracing import LAYOUTS, PoreLattice
+from interfacephonons.pore_ray_tracing import LAYOUTS, PoreLattice
 
 DATA = Path(__file__).parent / "Datafiles"
 SPACING, PITCH, RADIUS = 54.3, 13.03, 5.43  # [nm], P3 Fig. 7
