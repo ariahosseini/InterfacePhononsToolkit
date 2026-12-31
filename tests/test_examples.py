@@ -593,3 +593,19 @@ def test_mixed_interface_data(mixed_scripts, tmp_path):
     assert value['mix6', 'd300'] > 1.5 * value['mix2', 'flat']
     plot.main(data, tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
+
+
+def test_membranes(capsys, monkeypatch):
+    """Close to the published membranes, and pores at random places have no dip"""
+    script = load(EXAMPLES / 'Ex20-Membranes' / 'MEMBRANES.py')
+    monkeypatch.setattr(script, 'ProcessPoolExecutor', ThreadPoolExecutor)
+    monkeypatch.setattr(script, 'FITTED', {'aligned': {160: 227.7}, 'staggered': {350: 260.2}})
+    monkeypatch.setattr(script, 'CELLS', 2)
+    plain, holes, disorder = script.main(phonons=2000)
+    assert plain / 123.9 == pytest.approx(0.494, abs=0.03)
+    for shape, (kappa, error) in holes.items():
+        assert kappa / plain == pytest.approx(script.lacroix(*shape), abs=0.08 + 3 * error / plain)
+    aligned, random = disorder['aligned'][0], disorder['random']
+    assert all(one[0] > 2 * aligned[0] for one in random)
+    assert aligned[2].min() < -0.04 < np.mean([one[2] for one in random], axis=0).min()
+    assert 'root mean square' in capsys.readouterr().out

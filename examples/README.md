@@ -214,3 +214,13 @@ Run `./run.sh` to compute the thermal resistance of Si/Ge [001] interfaces with 
 [4] MASSES.py does the same for silicon with two masses, which needs no relaxed structures: with the Stillinger-Weber and Tersoff potentials (in.silicon) and with the forces of two examples of phono3py. The file `masses` lists the cases.
 
 [5] TABLE.py puts the tables together and PLOT.py draws the figure. `python PLOT.py` alone draws figs/mixed_interface.png from the tables in Datafiles, without LAMMPS.
+
+## Ex20-Membranes
+
+Run `python MEMBRANES.py` to compute the conductivity of silicon membranes with holes, and that between pores at random places, at 300 K. It takes about a minute on 4 cores and needs no input files.
+
+[1] The first table has membranes of 145 nm with aligned and staggered holes at nine pitches and four porosities, over the membrane without holes, next to the fits of Lacroix et al., J. Appl. Phys. 134, 025101 (2023).
+
+[2] The second table has the pores of the 2024 paper on its two lattices, at random places, and at random places with mixed radii: conductivity and the lowest point of the heat current autocorrelation.
+
+[3] `python PLOT.py` runs both with more phonons and draws figs/membranes.png, in about 3 minutes.
