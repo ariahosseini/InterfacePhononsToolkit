@@ -21,7 +21,7 @@ import numpy as np
 from CRYSTALS import SYSTEMS, box_vectors, crystal, write
 from INTERFACE import COPIES, DEPTH, read_box
 
-from util.mixed_interface import alloy_profile, interdiffusion_profile, mix, rough_height
+from interfacephonons.mixed_interface import alloy_profile, interdiffusion_profile, mix, rough_height
 
 LAYERS = 40  # Of each crystal in the box, 0.28 nm each. More if the disorder needs it
 MARGIN = 6  # Layers without mixing on each side of the region of the Green's function

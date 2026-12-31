@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
-from util.interface_conductance import landauer_conductance
+from interfacephonons.interface_conductance import landauer_conductance
 
 HERE = Path(__file__).resolve().parent
 INK, MUTED, EMPTY = '#191919', '#666666', '#ececec'

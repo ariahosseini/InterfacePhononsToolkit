@@ -64,7 +64,7 @@ def omega(w2, k):
 
 @pytest.fixture
 def cubic_files(tmp_path):
-    """The one-atom crystal written to disk, in the format that util.dynam reads (no header lines)"""
+    """The one-atom crystal written to disk, in the format that interfacephonons.dynam reads (no header lines)"""
     hessian, pos = simple_cubic(3)
     np.savetxt(tmp_path / 'hessian.d', hessian)
     np.savetxt(tmp_path / 'positions', pos)

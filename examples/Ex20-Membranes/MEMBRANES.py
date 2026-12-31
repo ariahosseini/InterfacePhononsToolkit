@@ -29,11 +29,11 @@ from pathlib import Path
 
 import numpy as np
 
-from util.confined_conductivity import film_in_plane
-from util.phonon_spectrum import load_silicon
-from util.phonon_transport import transport
-from util.pore_cell import PoreCell, random_pores
-from util.pore_ray_tracing import PoreLattice, pore_spectrum_acf
+from interfacephonons.confined_conductivity import film_in_plane
+from interfacephonons.phonon_spectrum import load_silicon
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_cell import PoreCell, random_pores
+from interfacephonons.pore_ray_tracing import PoreLattice, pore_spectrum_acf
 
 NM = 1e-9
 THICKNESS = 145  # [nm], part 1

@@ -17,7 +17,7 @@ import numpy as np
 from CRYSTALS import SYSTEMS
 from INTERFACE import contact_wave, load
 
-from util.interface_conductance import plane_mesh
+from interfacephonons.interface_conductance import plane_mesh
 
 THZ = 2e12 * np.pi
 MESH, STEP = {'ge': 24, 'sic': 4}, {'ge': 0.1, 'sic': 0.2}  # In-plane mesh and distance of the frequencies [THz]

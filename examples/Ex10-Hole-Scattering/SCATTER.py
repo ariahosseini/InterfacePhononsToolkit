@@ -16,10 +16,10 @@ from pathlib import Path
 
 import numpy as np
 
-from util.hole_scattering import absorbing_layers, cut_holes, energy_budget
-from util.interface_conductance import crystal_from_hessian
-from util.lammps_io import read_dump, write_data
-from util.wavepacket_3d import wavepacket_3d
+from interfacephonons.hole_scattering import absorbing_layers, cut_holes, energy_budget
+from interfacephonons.interface_conductance import crystal_from_hessian
+from interfacephonons.lammps_io import read_dump, write_data
+from interfacephonons.wavepacket_3d import wavepacket_3d
 
 LATTICE = 4.32105957   # Of SiC with this potential, at zero pressure
 MASSES = np.array([28.08, 12.011])

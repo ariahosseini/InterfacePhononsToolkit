@@ -5,15 +5,15 @@ Thermal conductivity of silicon films and wires at 300 K, from the closed forms 
     python CONDUCTIVITY.py --specularity 0.5
     python CONDUCTIVITY.py --file kappa-m313131.hdf5 --temperature 300   # another crystal, from phono3py
 
-The spectrum is that of util.phonon_spectrum.load_silicon, from phono3py. Nothing is fitted here.
+The spectrum is that of interfacephonons.phonon_spectrum.load_silicon, from phono3py. Nothing is fitted here.
 """
 
 import argparse
 
 import numpy as np
 
-from util.confined_conductivity import film_cross_plane, film_in_plane, wire_circular, wire_rectangular
-from util.phonon_spectrum import load_phono3py, load_silicon
+from interfacephonons.confined_conductivity import film_cross_plane, film_in_plane, wire_circular, wire_rectangular
+from interfacephonons.phonon_spectrum import load_phono3py, load_silicon
 
 SIZES = np.array([10, 20, 50, 100, 200, 500, 1000, 2000, 10000])*1e-9  # [m]
 

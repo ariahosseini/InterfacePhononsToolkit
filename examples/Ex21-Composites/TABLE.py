@@ -3,7 +3,7 @@ Phonons on both sides of the Si/Ge [001] interface and their squared S matrix, f
 
 usage: TABLE.py [mesh] [step] [processes]        in the folder with dump.ge-001-cold and hessian.ge-001-cold-0-*
 
-Writes waves.npz, a util.wave_crossing.WaveTable with mesh x mesh in-plane wave vectors every "step" THz (30 and 0.25), and
+Writes waves.npz, a interfacephonons.wave_crossing.WaveTable with mesh x mesh in-plane wave vectors every "step" THz (30 and 0.25), and
 angles.ge-001.csv.gz, the same transmission against side, band, frequency and angle for Crossing.from_table. Each of its
 cells has 5 rows, for the fifths of its phonons from the least to the most likely to pass. Its columns are
 
@@ -19,7 +19,7 @@ from multiprocessing import Pool
 import numpy as np
 from INTERFACE import load
 
-from util.wave_crossing import TURN, WaveTable, wave_table
+from interfacephonons.wave_crossing import TURN, WaveTable, wave_table
 
 TOP, PART = 17.0, 4  # Highest frequency [THz], frequencies in one task
 

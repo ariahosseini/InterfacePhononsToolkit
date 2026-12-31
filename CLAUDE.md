@@ -1,6 +1,6 @@
 # InterfacePhononsToolkit
 
-Python 3.10+, `src/` layout. The import package is `util` (`src/util`); the distribution is `InterfacePhononsToolkit`.
+Python 3.10+, `src/` layout. The import package is `interfacephonons` (`src/interfacephonons`); the distribution is `InterfacePhononsToolkit`.
 
 ```bash
 pip install -e ".[dev]"      # install with pytest, ruff and matplotlib

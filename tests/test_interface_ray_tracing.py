@@ -9,9 +9,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from util.composite_ray_tracing import Inclusions, Layers, composite_acf, composite_transport, path_conductivity
-from util.interface_crossing import Crossing, frequency_groups
-from util.phonon_spectrum import PhononSpectrum, load_silicon
+from interfacephonons.composite_ray_tracing import (
+    Inclusions,
+    Layers,
+    composite_acf,
+    composite_transport,
+    path_conductivity,
+)
+from interfacephonons.interface_crossing import Crossing, frequency_groups
+from interfacephonons.phonon_spectrum import PhononSpectrum, load_silicon
 
 TABLE = Path(__file__).parents[1]/"examples"/"Ex18-Transmission-Angle"/"Datafiles"/"angles.ge-001-cold.csv.gz"
 SOFT, HARD = PhononSpectrum([3.0], [1.0], [1.0]), PhononSpectrum([2.0], [0.5], [3.0])  # kappa = 1 and 0.5

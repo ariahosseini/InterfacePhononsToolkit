@@ -14,8 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
-from util.hole_scattering import cut_holes
-from util.lammps_io import read_dump, write_data
+from interfacephonons.hole_scattering import cut_holes
+from interfacephonons.lammps_io import read_dump, write_data
 
 LATTICE = 5.432  # Of silicon with the Tersoff potential Si(D)
 STEP, LAYER = LATTICE / np.sqrt(2), LATTICE / 2

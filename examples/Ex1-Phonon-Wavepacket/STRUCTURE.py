@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from util.lammps_io import box_from_bounds, read_dump, write_data
+from interfacephonons.lammps_io import box_from_bounds, read_dump, write_data
 
 MASSES = [28.08, 72.61]  # Si and Ge [g/mol]
 

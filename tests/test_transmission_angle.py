@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from test_interface_conductance import SPRING, A, exact, mass_step
 
-from util.mismatch_models import acoustic_mismatch
-from util.transmission_angle import (
+from interfacephonons.mismatch_models import acoustic_mismatch
+from interfacephonons.transmission_angle import (
     angle_average,
     elastic_constants,
     elastic_transmission,

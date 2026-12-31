@@ -3,7 +3,7 @@ Keep only what the toolkit reads of a kappa-m*.hdf5 file from phono3py, in singl
 
     python TRIM.py kappa-m313131.hdf5 small.hdf5
 
-This is how Datafiles/sw-silicon-kappa-m313131.hdf5 and src/util/data/silicon-kappa-m313131.hdf5 were made.
+This is how Datafiles/sw-silicon-kappa-m313131.hdf5 and src/interfacephonons/data/silicon-kappa-m313131.hdf5 were made.
 """
 
 import sys

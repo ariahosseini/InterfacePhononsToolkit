@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from util import transmission as tr
+from interfacephonons import transmission as tr
 
 A = 3.0  # Spacing [angstrom]
 SPRINGS = np.array([4.0, 4.0, 9.0]) * 0.1  # x, y, z [eV/angstrom^2]

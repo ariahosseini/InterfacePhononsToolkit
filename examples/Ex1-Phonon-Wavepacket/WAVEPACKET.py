@@ -13,8 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
-from util.dynam import wavepacket
-from util.lammps_io import box_from_bounds, kinetic_temperature, read_dump, write_data
+from interfacephonons.dynam import wavepacket
+from interfacephonons.lammps_io import box_from_bounds, kinetic_temperature, read_dump, write_data
 
 DATA = Path(__file__).parent / 'Datafiles'
 MASSES = np.array([28.08, 72.61])  # Si and Ge [g/mol]

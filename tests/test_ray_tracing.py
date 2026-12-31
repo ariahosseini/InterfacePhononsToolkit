@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from util import ray_tracing as rt
+from interfacephonons import ray_tracing as rt
 
 V_G, TAU = 5.0, 0.5
 GRID = dict(tau_max=12.5, time_intervals=501, v_g=V_G, tau_mean=TAU)

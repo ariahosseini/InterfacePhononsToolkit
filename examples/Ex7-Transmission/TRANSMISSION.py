@@ -11,8 +11,8 @@ function on a finer grid, without the packet.
 import numpy as np
 from PACKETS import CASES, DISTANCE, initial, read_structure, sides
 
-from util.lammps_io import read_dump
-from util.transmission import energy_spectrum, green_transmission, mode_energy
+from interfacephonons.lammps_io import read_dump
+from interfacephonons.transmission import energy_spectrum, green_transmission, mode_energy
 
 THZ = 2e12 * np.pi
 

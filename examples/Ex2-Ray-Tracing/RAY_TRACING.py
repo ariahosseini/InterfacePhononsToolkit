@@ -9,9 +9,9 @@ import time
 import matplotlib.pyplot as plt
 import numpy as np
 
-from util.autocorrelation_func import acf, acf_fft
-from util.generate_figs import quickmultierrplot, quickmultiplot
-from util.ray_tracing import average_phonons, get_random_phonon_spec_wall
+from interfacephonons.autocorrelation_func import acf, acf_fft
+from interfacephonons.generate_figs import quickmultierrplot, quickmultiplot
+from interfacephonons.ray_tracing import average_phonons, get_random_phonon_spec_wall
 
 
 # Define a function to write a block of data as a big file

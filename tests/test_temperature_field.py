@@ -9,10 +9,10 @@ from functools import partial
 import numpy as np
 import pytest
 
-from util import phonon_ensemble, pore_ray_tracing
-from util.endless_paths import Gas, average
-from util.phonon_ensemble import MODES, simulate_ensemble
-from util.phonon_spectrum import (
+from interfacephonons import phonon_ensemble, pore_ray_tracing
+from interfacephonons.endless_paths import Gas, average
+from interfacephonons.phonon_ensemble import MODES, simulate_ensemble
+from interfacephonons.phonon_spectrum import (
     PhononSpectrum,
     cumulative_conductivity,
     mode_suppression,
@@ -21,10 +21,16 @@ from util.phonon_spectrum import (
     spectrum_acf,
     suppression_table,
 )
-from util.pore_ray_tracing import LAYOUTS, PoreLattice, pore_spectrum_acf, pore_suppression_table, simulate_pores
-from util.ray_tracing import PUBLISHED
-from util.scattering_limits import wall_conductivity
-from util.temperature_field import FlightAverages
+from interfacephonons.pore_ray_tracing import (
+    LAYOUTS,
+    PoreLattice,
+    pore_spectrum_acf,
+    pore_suppression_table,
+    simulate_pores,
+)
+from interfacephonons.ray_tracing import PUBLISHED
+from interfacephonons.scattering_limits import wall_conductivity
+from interfacephonons.temperature_field import FlightAverages
 
 LATTICES = {layout: PoreLattice(1.0, 0.4, 0.16, layout) for layout in LAYOUTS}
 by_layout = pytest.mark.parametrize('layout', LAYOUTS)

@@ -20,10 +20,10 @@ import argparse
 
 import numpy as np
 
-from util.phonon_spectrum import load_phono3py, load_silicon
-from util.phonon_transport import transport
-from util.pore_ray_tracing import LAYOUTS, PoreLattice
-from util.ray_tracing import PUBLISHED
+from interfacephonons.phonon_spectrum import load_phono3py, load_silicon
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_ray_tracing import LAYOUTS, PoreLattice
+from interfacephonons.ray_tracing import PUBLISHED
 
 SPACING, PITCH, RADIUS = 54.3e-9, 13.03e-9, 5.43e-9  # [m], P3 Fig. 7
 SPACINGS = np.array([54.3, 200, 1000, 5000])*1e-9  # [m]

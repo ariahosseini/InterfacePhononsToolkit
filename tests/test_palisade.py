@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 
-from util.palisade import meet_row, mirror
-from util.phonon_ensemble import _emit, simulate_ensemble
-from util.phonon_spectrum import PhononSpectrum, spectrum_acf, suppression_table
-from util.pore_ray_tracing import PoreLattice, simulate_pores
+from interfacephonons.palisade import meet_row, mirror
+from interfacephonons.phonon_ensemble import _emit, simulate_ensemble
+from interfacephonons.phonon_spectrum import PhononSpectrum, spectrum_acf, suppression_table
+from interfacephonons.pore_ray_tracing import PoreLattice, simulate_pores
 
 NUM = 200000
 

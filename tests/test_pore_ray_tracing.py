@@ -8,10 +8,10 @@ test_temperature_field.py.
 import numpy as np
 import pytest
 
-from util import phonon_spectrum as ps
-from util import pore_ray_tracing as prt
-from util.pore_ray_tracing import PoreLattice
-from util.ray_tracing import PUBLISHED
+from interfacephonons import phonon_spectrum as ps
+from interfacephonons import pore_ray_tracing as prt
+from interfacephonons.pore_ray_tracing import PoreLattice
+from interfacephonons.ray_tracing import PUBLISHED
 
 V_G, TAU = 5.0, 2.0  # Mean free path 10
 BULK = V_G**2*TAU/3

@@ -27,7 +27,7 @@ import numpy as np
 from CRYSTALS import SYSTEMS
 from INTERFACE import load
 
-from util.transmission_angle import (
+from interfacephonons.transmission_angle import (
     angle_average,
     elastic_constants,
     elastic_transmission,

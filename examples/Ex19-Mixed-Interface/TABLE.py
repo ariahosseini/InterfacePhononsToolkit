@@ -6,7 +6,7 @@ usage: TABLE.py [folder] [output]        by default from the folder it runs in t
 Writes total.csv.gz, the tables of all cases with the columns system, kind, seed and interface in front, and
 resistance.csv with the columns system, kind (see STRUCTURE.py), number of interfaces, temperature [K], conductance h
 [MW/m^2/K] (Landauer) and resistance R of the interface alone [m^2 K/GW], each with its standard error over the
-interfaces (0 for a single one), and both numbers for the diffuse and the elastic limit of util.mixed_interface.
+interfaces (0 for a single one), and both numbers for the diffuse and the elastic limit of interfacephonons.mixed_interface.
 """
 
 import gzip
@@ -18,8 +18,8 @@ from pathlib import Path
 import numpy as np
 from RESISTANCE import conductances
 
-from util.interface_conductance import interface_resistance
-from util.mixed_interface import diffuse_limit, elastic_limit
+from interfacephonons.interface_conductance import interface_resistance
+from interfacephonons.mixed_interface import diffuse_limit, elastic_limit
 
 TEMPERATURES = np.array([50., 100., 200., 300., 500.])
 

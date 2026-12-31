@@ -5,16 +5,16 @@ Pores at any place and membranes against exact results: films, Laplace's equatio
 import numpy as np
 import pytest
 
-from util import pore_ray_tracing as prt
-from util import temperature_field
-from util.confined_conductivity import film_in_plane
-from util.normal_scattering import pore_drift_table
-from util.phonon_ensemble import _isotropic
-from util.phonon_spectrum import PhononSpectrum, load_silicon
-from util.phonon_transport import transport
-from util.pore_cell import PoreCell, random_pores
-from util.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
-from util.rough_surface import rough_film_conductivity
+from interfacephonons import pore_ray_tracing as prt
+from interfacephonons import temperature_field
+from interfacephonons.confined_conductivity import film_in_plane
+from interfacephonons.normal_scattering import pore_drift_table
+from interfacephonons.phonon_ensemble import _isotropic
+from interfacephonons.phonon_spectrum import PhononSpectrum, load_silicon
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_cell import PoreCell, random_pores
+from interfacephonons.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
+from interfacephonons.rough_surface import rough_film_conductivity
 
 FILM = PoreCell(1.0, 1.0, thickness=1.0)
 RADII = np.random.default_rng(0).lognormal(-2, 0.4, 12)

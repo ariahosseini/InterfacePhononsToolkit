@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from util import pore_ray_tracing as prt
-from util.endless_paths import average
-from util.normal_scattering import (
+from interfacephonons import pore_ray_tracing as prt
+from interfacephonons.endless_paths import average
+from interfacephonons.normal_scattering import (
     NormalSpectrum,
     callaway_conductivity,
     drift_acf,
@@ -22,10 +22,10 @@ from util.normal_scattering import (
     pore_drift_acf,
     pore_drift_table,
 )
-from util.phonon_ensemble import _emit
-from util.phonon_spectrum import multigray_conductivity, spectrum_acf, suppression_table
-from util.pore_ray_tracing import LAYOUTS, PoreLattice, pore_suppression_table
-from util.scattering_limits import wall_conductivity
+from interfacephonons.phonon_ensemble import _emit
+from interfacephonons.phonon_spectrum import multigray_conductivity, spectrum_acf, suppression_table
+from interfacephonons.pore_ray_tracing import LAYOUTS, PoreLattice, pore_suppression_table
+from interfacephonons.scattering_limits import wall_conductivity
 
 KN = np.logspace(-2, 1, 11)
 MODES = ([3.0, 1.5, 1.0], [1.0, 2.0, 1.5], [0.05, 0.3, 2.0])  # As in test_temperature_field.py

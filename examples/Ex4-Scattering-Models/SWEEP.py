@@ -20,8 +20,8 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from util.hcacf_analysis import find_dip, fit_dip_power_law, scattering_strength
-from util.phonon_ensemble import simulate_ensemble
+from interfacephonons.hcacf_analysis import find_dip, fit_dip_power_law, scattering_strength
+from interfacephonons.phonon_ensemble import simulate_ensemble
 
 MODELS = [("SpecCyli", "cosine"), ("DiffCyli", "uniform"), ("DiffCyli", "cosine"),
           ("SpecWall", "cosine"), ("DiffWall", "uniform"), ("DiffWall", "cosine")]

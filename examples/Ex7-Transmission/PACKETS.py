@@ -10,8 +10,8 @@ Lengths are in angstrom, wave vectors in 1/angstrom, frequencies are angular [ra
 
 import numpy as np
 
-from util.lammps_io import box_from_bounds, read_dump, write_data
-from util.transmission import layer_bands, layer_packet
+from interfacephonons.lammps_io import box_from_bounds, read_dump, write_data
+from interfacephonons.transmission import layer_bands, layer_packet
 
 MASSES = np.array([28.08, 72.61])  # Si and Ge [g/mol]
 AROUND = 20  # Layers on each side of the interface in hessian.bin

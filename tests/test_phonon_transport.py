@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from util.phonon_ensemble import simulate_ensemble
-from util.phonon_spectrum import (
+from interfacephonons.phonon_ensemble import simulate_ensemble
+from interfacephonons.phonon_spectrum import (
     BOLTZMANN,
     PhononSpectrum,
     distribution,
@@ -12,9 +12,9 @@ from util.phonon_spectrum import (
     load_silicon,
     multigray_conductivity,
 )
-from util.phonon_transport import PoreRows, transport
-from util.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
-from util.ray_tracing import PUBLISHED
+from interfacephonons.phonon_transport import PoreRows, transport
+from interfacephonons.pore_ray_tracing import PoreLattice, pore_suppression_table, simulate_pores
+from interfacephonons.ray_tracing import PUBLISHED
 
 NM = 1e-9
 PORES = PoreLattice(54.3*NM, 13.03*NM, 5.43*NM)  # P3 Fig. 7
@@ -141,7 +141,7 @@ def test_gray_rows_match_the_ensemble(silicon):
 
 
 def test_frequencies_come_from_the_file(silicon):
-    from util.phonon_spectrum import SILICON
+    from interfacephonons.phonon_spectrum import SILICON
     again = load_phono3py(SILICON, 300)
     assert again.frequency == pytest.approx(silicon.frequency)
     assert again.kappa == pytest.approx(silicon.kappa)

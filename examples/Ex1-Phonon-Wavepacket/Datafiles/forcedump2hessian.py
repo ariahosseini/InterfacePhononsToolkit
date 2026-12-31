@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from util.lammps_io import hessian_from_force_dump
+from interfacephonons.lammps_io import hessian_from_force_dump
 
 if __name__ == '__main__':
     if len(sys.argv) != 3:

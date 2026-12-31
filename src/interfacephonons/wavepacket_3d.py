@@ -1,7 +1,7 @@
 """
 Wavepackets that are localized in all three directions, from the phonons of a crystal
 
-The packet of util.dynam.wavepacket is a sum over wave vectors on one line, so it fills the cross section of the box.
+The packet of interfacephonons.dynam.wavepacket is a sum over wave vectors on one line, so it fills the cross section of the box.
 Here the sum runs over all wave vectors of the periodic box around q_o (Phys. Rev. B 102, 205405, Eq. 2, in 3D):
 
     u(l, j, t) = Re sum_q G(q) w_j(q, t) / sqrt(m_j) exp(i q.(r_l + b_j - r_o))
@@ -22,8 +22,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from util.dynam import _force_blocks, _named_bands, _structure
-from util.interface_conductance import Crystal, Interface
+from interfacephonons.dynam import _force_blocks, _named_bands, _structure
+from interfacephonons.interface_conductance import Crystal, Interface
 
 
 @dataclass
@@ -65,7 +65,7 @@ def crystal_from_files(path_to_mass_weighted_hessian: str, path_to_atoms_positio
                        num_atoms_unit_cell: int, central_unit_cell: int, skip_lines: int = 16):
 
     """
-    Crystal and basis from the files that util.dynam reads. The arguments are those of util.dynam.dynamical_matrix
+    Crystal and basis from the files that interfacephonons.dynam reads. The arguments are those of interfacephonons.dynam.dynamical_matrix
 
     :returns
         crystal: Crystal
@@ -138,7 +138,7 @@ def packet_waves(crystal: Crystal, basis: np.ndarray, points: np.ndarray, weight
         center: np.ndarray
             Wave vector q_o at which the band is chosen [1/angstrom], shape (3,)
         band: int
-            Band as in util.dynam.phonon_bands, on the straight line from 0 to q_o: 0 and 1 transverse, 2 longitudinal,
+            Band as in interfacephonons.dynam.phonon_bands, on the straight line from 0 to q_o: 0 and 1 transverse, 2 longitudinal,
             then optical
         tolerance: float
             Bands with a smaller difference in omega^2 than this fraction of the largest omega^2 coincide
@@ -217,7 +217,7 @@ def wavepacket_3d(crystal: Crystal, basis: np.ndarray, masses: np.ndarray, cell:
     :arg
         crystal: Crystal
             Mass weighted force constants of the primitive cell, from crystal_from_files or
-            util.interface_conductance.crystal_from_hessian
+            interfacephonons.interface_conductance.crystal_from_hessian
         basis: np.ndarray
             Atoms of the primitive cell from its lattice point [angstrom], shape (sites, 3)
         masses: np.ndarray
@@ -230,7 +230,7 @@ def wavepacket_3d(crystal: Crystal, basis: np.ndarray, masses: np.ndarray, cell:
             Center q_o [1/angstrom], shape (3,). It does not have to fit the box
         sigma: tuple
             Width of the Gaussian along and across q_o [1/angstrom]. A width of 0 gives a plane wave in that direction, so
-            (sigma, 0) is the packet of util.dynam.wavepacket. The box has to be about 6 / sigma wide
+            (sigma, 0) is the packet of interfacephonons.dynam.wavepacket. The box has to be about 6 / sigma wide
         band: int
             0 or 1 transverse, 2 longitudinal, 3 and up optical, see packet_waves
         start: np.ndarray

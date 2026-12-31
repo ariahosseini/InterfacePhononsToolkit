@@ -6,7 +6,7 @@ Heat between rough pores in silicon: long waves see a smooth surface, short wave
     python ROUGHNESS.py --temperature 100
 
 Each phonon with the wave number k is reflected like by a mirror with the probability exp(-4 k^2 eta^2 cos^2(theta)), where
-eta is the rms roughness (Ziman's formula, see util.rough_surface). The rest is diffuse. The pores are the aligned and
+eta is the rms roughness (Ziman's formula, see interfacephonons.rough_surface). The rest is diffuse. The pores are the aligned and
 staggered cylinders of P3 Fig. 7, and the same with all lengths scaled together at a fixed roughness.
 
 The values of the roughness are examples. For a real sample use the measured one.
@@ -20,10 +20,10 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from util.phonon_spectrum import load_silicon
-from util.phonon_transport import transport
-from util.pore_ray_tracing import LAYOUTS, PoreLattice, pore_spectrum_acf
-from util.rough_surface import mean_specularity
+from interfacephonons.phonon_spectrum import load_silicon
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_ray_tracing import LAYOUTS, PoreLattice, pore_spectrum_acf
+from interfacephonons.rough_surface import mean_specularity
 
 PORES = {layout: PoreLattice(54.3e-9, 13.03e-9, 5.43e-9, layout) for layout in LAYOUTS}  # [m], P3 Fig. 7
 SPACINGS = np.array([54.3, 200, 1000])*1e-9  # [m]
