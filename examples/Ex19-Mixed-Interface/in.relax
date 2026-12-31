@@ -1,0 +1,27 @@
+# Relax the atoms of data.${start} and the height and shear of the box, with the plane as it is, and write dump.${s}
+# Force constants are second derivatives at the relaxed positions, so forces up to 1e-4 eV/angstrom do not matter
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+read_data       data.${start}
+
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D) Ge
+
+thermo          100
+thermo_style    custom step pe lx lz xz yz pxx pyy pzz fmax
+thermo_modify   format float %.10g
+min_style       cg
+minimize        0 1e-3 5000 50000
+fix             relax all box/relax z 0 xz 0 yz 0 scalexz no scaleyz no vmax 0.001
+minimize        1e-13 1e-3 500 5000
+unfix           relax
+fix             relax all box/relax z 0 xz 0 yz 0 scalexz no scaleyz no vmax 0.001
+minimize        1e-13 1e-3 500 5000
+unfix           relax
+minimize        0 1e-4 5000 50000
+
+write_dump      all custom dump.${s} id type xu yu zu modify sort id format float %.12f
+print           "FINAL $(pe) $(lx) $(ly) $(lz) $(xz) $(yz) $(fmax) $(pzz)"
