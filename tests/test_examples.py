@@ -808,3 +808,58 @@ def test_warm_packet_atoms(warm_scripts, tmp_path):
     assert one[-1].std(axis=0).mean() > 10 * one[0].std(axis=0).mean()
     warm_scripts.PLOT.atoms(data, tmp_path / 'figure.png')
     assert (tmp_path / 'figure_atoms.png').exists()
+
+
+@pytest.fixture
+def green_kubo_scripts():
+    """The scripts of Example 23"""
+    folder = EXAMPLES / 'Ex23-Green-Kubo-MD'
+    return SimpleNamespace(**{name: load(folder / f'{name}.py') for name in ('CHECK', 'COMPARE', 'PLOT')})
+
+
+def test_green_kubo_comparison(green_kubo_scripts, tmp_path, capsys):
+    """Everything but the LAMMPS runs: a current with a known auto-correlation goes through, next to the ray tracing"""
+    script = green_kubo_scripts.COMPARE
+    rng = np.random.default_rng(5)
+    num, tau = 30000, 100  # Values of the current, 20 fs apart, and their correlation time
+    a, volume, atoms, full = 5.44, 5e5, 21600, 24000
+    size = 2000.0  # [eV angstrom/ps]
+    for layout in ('none', 'aligned'):
+        for seed in (1, 2):
+            current = rng.normal(size=(num, 6)) * np.sqrt(1 - np.exp(-2 / tau))
+            for i in range(1, num):
+                current[i] += np.exp(-1 / tau) * current[i - 1]
+            current[:, 3:] = 2 * current[:, :3]
+            table = np.column_stack([10 * np.arange(num), size * current])
+            (tmp_path / f'cell.small-{layout}.{seed}').write_text(f'{a} {volume} {atoms} {full}\n')
+            np.savetxt(tmp_path / f'current.small-{layout}.{seed}.0', table[:20001])
+            np.savetxt(tmp_path / f'current.small-{layout}.{seed}.200000', table[20000:])
+    assert script.compare('small', tmp_path, 'staggered') is None
+    kappa = (size * 1.602177e-19 * 1e2) ** 2 / (volume * atoms / full * 1e-30 * 1.380649e-23 * 300 ** 2) * 2e-12
+    for layout in ('none', 'aligned'):
+        table = script.compare('small', tmp_path, layout, max_time=10e-12, num_phonons=600)
+        values = dict(zip(script.COLUMNS, table.T))
+        assert values['kappa'][-1] == pytest.approx(kappa, abs=4 * values['kappa_se'][-1])
+        assert values['usual'] == pytest.approx(4 * values['md'])
+        assert values['rays'][0] == pytest.approx(8.0, rel=0.15)
+    assert values['rays'][8:18].mean() < 0  # The dip of aligned pores 27 nm apart
+    text = capsys.readouterr().out
+    assert 'radius 2.74 nm' not in text and 'porosity 0.100' in text and '1.2 ns' in text
+
+    plot = green_kubo_scripts.PLOT
+    tables = plot.read(tmp_path, 'small')
+    assert list(tables) == ['none', 'aligned']
+    fig = plot.figure(tables)
+    assert len(fig.axes) == 4
+    fig.savefig(tmp_path / 'figure.png')
+
+
+def test_green_kubo_check(green_kubo_scripts):
+    """The derivative of the energy moment has no error, and a current that is 10 % too large has 10 %"""
+    step = green_kubo_scripts.CHECK.STEP
+    time = step * np.arange(2000)
+    moment, current = np.sin(20 * time), 20 * np.cos(20 * time)
+    table = np.column_stack([time / step, moment, moment, current, current, 1.1 * current, 1.1 * current])
+    errors = green_kubo_scripts.CHECK.errors(table)
+    assert np.all(errors['heat/current/sw'] < 1e-4)
+    assert errors['heat/flux'] == pytest.approx([0.1, 0.1], rel=1e-3)

@@ -1,0 +1,80 @@
+# Silicon with one cylindrical pore along z in a periodic cell, in equilibrium at ${temperature} K and zero pressure: state.${name}
+#
+# The cell has nx x ny x nz cubic cells. One pore of radius r [cubic cells] and the periodic images make a lattice of pores that
+# are nx apart along x, in rows that are ny apart along y. shift = 0 puts all rows at the same x (aligned), and shift = nx/2
+# moves every row by half the spacing (staggered). r = 0 is the crystal without pores.
+#
+# cell.${name}: length of a cubic cell [angstrom], volume of the box [angstrom^3], number of atoms, number without the pore
+
+variable        temperature index 300
+variable        seed index 1
+variable        dt index 0.002
+variable        nx index 50
+variable        ny index 12
+variable        nz index 6
+variable        r index 5
+variable        shift index 0
+variable        name index small-aligned.1
+variable        short index 1           # 0.1 for a quick test: all times below times this
+
+variable        warm equal round(20*v_short/v_dt)
+variable        press equal round(20*v_short/v_dt)
+variable        measure equal 100*round(0.4*v_short/v_dt)
+variable        rest equal round(40*v_short/v_dt)
+
+units           metal
+atom_modify     map array
+lattice         diamond 5.431
+if "${shift} == 0" then &
+    "region cell block 0 ${nx} 0 ${ny} 0 ${nz}" &
+else &
+    "region cell prism 0 ${nx} 0 ${ny} 0 ${nz} ${shift} 0 0"
+create_box      1 cell
+create_atoms    1 box
+mass            1 28.0855
+pair_style      sw
+pair_coeff      * * Si.sw Si
+neighbor        1.0 bin
+variable        full equal $(atoms)
+
+# The pore. Atoms with fewer than two bonds are cut off too
+variable        x equal (v_nx+v_shift)/2
+variable        y equal v_ny/2
+if "${r} > 0" then &
+    "region pore cylinder z ${x} ${y} ${r} INF INF" &
+    "delete_atoms region pore compress yes" &
+    "compute bonds all coord/atom cutoff 2.8" &
+    "variable loose atom c_bonds<2" &
+    "run 0 post no" &
+    "group loose variable loose" &
+    "delete_atoms group loose compress yes" &
+    "minimize 0 1e-4 200 2000"
+
+# Heat, then let the length of the cell follow the pressure, and take its mean
+timestep        ${dt}
+reset_timestep  0
+velocity        all create $(2*v_temperature) ${seed} mom yes dist gaussian
+thermo          1000
+thermo_style    custom step temp press lx pe etotal
+fix             bath all langevin ${temperature} ${temperature} 0.5 ${seed} zero yes
+fix             move all nph iso 0 0 1.0
+run             ${warm}
+run             ${press}
+variable        length equal lx
+fix             length all ave/time 1 ${measure} ${measure} v_length
+run             ${measure}
+variable        ratio equal $(f_length/lx)
+unfix           length
+unfix           move
+change_box      all x scale ${ratio} y scale ${ratio} z scale ${ratio} remap units box
+
+# At this volume with the bath, then without it
+fix             move all nve
+run             ${rest}
+unfix           bath
+velocity        all zero linear
+run             ${rest}
+
+print           "$(lx/v_nx:%.8g) $(vol:%.10g) $(atoms) ${full}" file cell.${name} screen no
+reset_timestep  0
+write_restart   state.${name}

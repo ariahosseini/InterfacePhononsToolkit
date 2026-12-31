@@ -1,0 +1,47 @@
+# Heat current in equilibrium at constant energy, from state.${name} up to ${total} ps in parts of ${part} ps
+#
+# It goes on from the last complete part: start it again after a stop, or with a larger "total" for more data.
+#
+# current.${name}.N, a complete part from step N on, every ${every} steps: J*V along x, y, z [eV*angstrom/ps] of
+#     columns 2 to 4   heat/current/sw, the exact energy current of the potential (heat_current_sw.cpp)
+#     columns 5 to 7   heat/flux with stress/atom of LAMMPS, as in the papers
+
+variable        name index small-aligned.1
+variable        total index 10000
+variable        part index 500
+variable        dt index 0.002
+variable        every index 10
+variable        steps equal ${every}*round(v_part/v_dt/${every})
+
+units           metal
+read_restart    state.${name}
+pair_style      sw
+pair_coeff      * * Si.sw Si
+neighbor        1.0 bin
+timestep        ${dt}
+plugin          load ./heat_current_sw.so
+
+compute         exact all heat/current/sw Si.sw
+compute         kinetic all ke/atom
+compute         potential all pe/atom
+compute         stress all stress/atom NULL virial
+compute         usual all heat/flux kinetic potential stress
+variable        ux equal c_usual[1]
+variable        uy equal c_usual[2]
+variable        uz equal c_usual[3]
+
+fix             move all nve
+thermo_style    custom step temp etotal press
+thermo          5000
+
+label           part
+if "$(step*dt+0.001) >= ${total}" then "quit"
+variable        first delete
+variable        first string $(step:%.0f)
+fix             out all ave/time ${every} 1 ${every} c_exact[*] v_ux v_uy v_uz file part.${name} format " %.7g"
+run             ${steps}
+unfix           out
+shell           mv part.${name} current.${name}.${first}
+write_restart   next.${name}
+shell           mv next.${name} state.${name}
+jump            SELF part
