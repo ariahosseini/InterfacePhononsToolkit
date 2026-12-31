@@ -1,0 +1,84 @@
+# A packet in a crystal at ${temperature} K: ${snapshots} snapshots of the equilibrium, 3 ps apart or more, and for each one
+# three runs of ${time} ps from the same state: without the packet (s = 0), with it (s = 1) and with it subtracted (s = -1).
+# data.${p} comes from WARM.py. Every seed is an independent crystal. At 0 K there is one snapshot, the crystal at rest
+#
+# frames.${p}.${seed}.${n}.${s}     positions [angstrom] and velocities [angstrom/ps] every 0.5 ps
+# profile.${p}.${seed}.${n}.${s}    kinetic energy of an atom [eV], mean over each layer and 0.1 ps
+# energy.${p}.${seed}               n, s and the total energy at the start of each run [eV]
+
+variable        temperature index 300
+variable        snapshots index 4
+variable        time index 6
+variable        equilibration index 6
+variable        dt equal 0.002
+variable        steps equal round(v_time/v_dt)
+variable        name string ${p}.${seed}
+
+units           metal
+boundary        p p p
+atom_modify     map array sort 0 0.0
+atom_style      atomic
+fix             packet all property/atom d_ux d_uy d_uz d_wx d_wy d_wz i_layer
+read_data       data.${p} fix packet NULL Packet
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D)
+neighbor        1.0 bin
+timestep        ${dt}
+
+# Half of the kinetic energy goes into the bonds, so start with twice the temperature
+variable        twice equal 2*v_temperature
+variable        warm equal round(v_equilibration/v_dt)
+if "${temperature} > 0" then &
+    "velocity all create ${twice} ${seed} dist gaussian" &
+    "fix move all nve" &
+    "fix bath all langevin ${temperature} ${temperature} 0.5 ${seed} zero yes" &
+    "run ${warm}" &
+    "unfix bath" &
+    "velocity all zero linear"
+write_restart   state.${name}
+
+label           snapshot
+variable        n loop ${snapshots}
+label           one
+variable        s index 0 1 -1
+
+clear
+units           metal
+atom_modify     map array sort 0 0.0
+read_restart    state.${name}
+fix             packet all property/atom d_ux d_uy d_uz d_wx d_wy d_wz i_layer
+pair_style      tersoff
+pair_coeff      * * SiCGe.tersoff Si(D)
+neighbor        1.0 bin
+timestep        ${dt}
+reset_timestep  0
+run             0
+
+variable        ux atom v_s*d_ux
+variable        uy atom v_s*d_uy
+variable        uz atom v_s*d_uz
+variable        wx atom v_s*d_wx
+variable        wy atom v_s*d_wy
+variable        wz atom v_s*d_wz
+displace_atoms  all move v_ux v_uy v_uz units box
+velocity        all set v_wx v_wy v_wz sum yes units box
+
+fix             move all nve
+compute         ke all ke/atom
+variable        layer atom i_layer
+compute         layers all chunk/atom v_layer nchunk once ids once compress no
+fix             profile all ave/chunk 10 5 50 layers c_ke file profile.${name}.${n}.${s} format " %.10g"
+if "${s} != 0" then &
+    "dump frames all custom 250 frames.${name}.${n}.${s} id xu yu zu vx vy vz" &
+    "dump_modify frames sort id format float %.10g"
+thermo_style    custom step temp etotal
+thermo          500
+run             0
+print           "${n} ${s} $(etotal:%.12g)" append energy.${name} screen no
+run             ${steps}
+if "${s} == 0" then "write_restart next.${name}"
+next            s
+jump            SELF one
+shell           mv next.${name} state.${name}
+next            n
+jump            SELF snapshot

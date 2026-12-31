@@ -6,7 +6,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Also superlattices and nanocomposites, with the transmission of their interfaces from the atoms. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `pore_cell`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `composite_ray_tracing`, `interface_crossing`, `wave_crossing`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
-| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `transmission_angle`, `mixed_interface`, `participation_ratio`, `lammps_io` |
+| [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, packets in a warm crystal, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `warm_packets`, `transmission`, `interface_conductance`, `transmission_angle`, `mixed_interface`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
 
 ![How pores redistribute the heat over the phonon spectrum of silicon](figs/redistribution.png)
@@ -51,6 +51,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Packets localized in all three directions](#packets-localized-in-all-three-directions)
   - [Packets at holes](#packets-at-holes)
   - [Packets between rows of pores](#packets-between-rows-of-pores)
+  - [Packets in a warm crystal](#packets-in-a-warm-crystal)
   - [Participation ratio](#participation-ratio)
 - [Interface mismatch models](#interface-mismatch-models)
 - [Examples](#examples)
@@ -793,7 +794,7 @@ The first sum is the conservation of energy. The second one keeps a gas in equil
 
 - *Interference between different rows.* A phonon arrives at each row as a particle. This holds if the waves lose their phase on the way, not for perfectly periodic rows that are very close to each other. [Packets between rows of pores](#packets-between-rows-of-pores) shows what it changes.
 - *Drift.* Every collision inside the crystal forgets the direction, also the [normal ones](#normal-and-umklapp-collisions).
-- *Anharmonic forces at the pores.* The table does not depend on the temperature.
+- *Anharmonic forces at the pores.* The table does not depend on the temperature. [A packet in a crystal at 300 K](#packets-in-a-warm-crystal) loses about 5 % more of its wave at a row than this gives.
 - *Real surfaces.* The pores are smooth and as regular as the crystal, with one lattice period along the pores. Reconstruction, oxide and roughness are missing.
 - *The width of the row.* As in the [palisade models](#pore-scattering-models) a row has no thickness, so the rows should be farther apart than the pores are wide.
 - The frequencies come from the Tersoff potential and the lifetimes from first principles. The conductivity of the bulk is 145 W/(m K) across the rows with this mix, and 137 and 155 W/(m K) in the other two directions, where it should be the same. This is the error of the grid of wave vectors, so only the ratios to the bulk are given.
@@ -1562,7 +1563,41 @@ Share of the energy between the first and the last row after 20 ps, waves / part
 - **For the HCACF interference matters more.** With narrow necks the dip is −0.119 with waves and −0.155 with particles (equal gaps, all ± 0.003), and −0.098 and −0.138 (uneven gaps). With wide necks particles still have a dip, −0.034 ± 0.003, and waves have none: the smallest value is 0.007 ± 0.003 for equal gaps and −0.003 ± 0.003 for uneven ones. So a dip that ray tracing finds between wide necks this close to each other may not be there. MD has no dip for its widest necks either [[1](#references)].
 - **With collisions the picture is the same.** With the lifetimes of silicon at 300 K as decay of each mode, the dip is −0.066 with waves and −0.081 with particles for narrow necks, and −0.005 and −0.015 for wide ones (equal gaps).
 - **Checks.** A LAMMPS packet between the middle ones of four rows agrees atom by atom: after 5 ps the velocities differ by 0.9 % of their size. The two ways to the HCACF agree, and the packets follow the S matrix at the first row.
-- **Limits.** Harmonic forces, so no scattering of phonons by phonons except as a decay. Packets that arrive at a right angle. Every row is the same and as regular as the crystal, which favors interference, and heat at 300 K in a real sample with rough pores will show less of it. Particles meet rows without thickness and spend no time at them, so a part of the difference is not interference. After 8 ps the HCACF of equal gaps rises again (0.037 at 10 ps, wide necks), from waves that belong to all rows and carry heat until they collide.
+- **Limits.** Harmonic forces, so no scattering of phonons by phonons except as a decay ([a test of this at 300 K](#packets-in-a-warm-crystal)). Packets that arrive at a right angle. Every row is the same and as regular as the crystal, which favors interference, and heat at 300 K in a real sample with rough pores will show less of it. Particles meet rows without thickness and spend no time at them, so a part of the difference is not interference. After 8 ps the HCACF of equal gaps rises again (0.037 at 10 ps, wide necks), from waves that belong to all rows and carry heat until they collide.
+
+### Packets in a warm crystal
+
+All packets so far move through a crystal at 0 K, where phonons do not collide. The results for heat at 300 K then use the S matrix of a pore at 0 K, and let the phonons decay with their lifetimes in between. [`util.warm_packets`](src/util/warm_packets.py) tests this: it sends the packet through a crystal that is at 300 K.
+
+There the thermal motion hides a small packet. But the packet is still well defined, as the mean change that it causes. LAMMPS takes snapshots of the crystal in equilibrium and runs each one three times: with the packet added, with the packet subtracted, and as it is. Most of the thermal motion is the same in the three runs and cancels. For displacements and velocities $`\mathbf x`$ and the energy $`E`$ of a layer,
+
+```math
+\mathbf x_\mathrm{wave}=\frac12\left\langle \mathbf x_{+}-\mathbf x_{-}\right\rangle,\qquad
+E_\mathrm{all}=\frac12\left\langle E_{+}+E_{-}\right\rangle-\left\langle E_0\right\rangle
+```
+
+The first one is what is left of the packet as a wave. It decays when phonons collide. The second one is all energy that the packet brought along, also what collisions gave to other phonons. `coherent_energy` takes the noise out of the energy of the first one and gives a standard error.
+
+This is the same physics as in the Green-Kubo method. By linear response theory, the mean wave after a small packet with displacements $`\mathbf a_i`$ and velocities $`\mathbf b_i`$ is a correlation function of the crystal in equilibrium, for any quantity $`A`$ with mean 0:
+
+```math
+\langle A(t)\rangle=\frac{1}{k_BT}\Big\langle A(t)\sum_i\left(m_i\mathbf b_i\cdot\mathbf v_i(0)-\mathbf a_i\cdot\mathbf F_i(0)\right)\Big\rangle_\mathrm{eq}
+```
+
+Packets in silicon membranes at 300 K have been studied before, as the mean of 10 runs [[34](#references)], and so has the difference of twin runs, for single modes of a silicon crystal [[35](#references)].
+
+[Example 22](examples/Ex22-Warm-Packet) sends a longitudinal packet of 10.6 THz at one row of the pores of [Example 14](#rows-that-scatter-waves), 1.9 nm wide and 3.8 nm apart, in 16 snapshots. The expected share of an outgoing wave $`n`$ is $`P_n\,e^{-t_0/\tau_\mathrm{in}-(t-t_0)/\tau_n}`$, with its share $`P_n`$ at 0 K from the Green's function, the time $`t_0`$ = 2.25 ps at which the packet meets the row, and the lifetimes $`\tau`$ of phono3py for the same potential. Nothing is fitted.
+
+![A packet at a row of pores at 0 K and at 300 K](figs/warm_packet.png)
+
+*Silicon, Tersoff potential. (a, b) Energy of the packet by place and time. The orange line is the row of pores. (c) Energy of each outgoing wave after 5 ps, LAMMPS against what 0 K scattering and lifetimes give. (d) Energy that is still a wave. (e) Energy on both sides of the row after 5 ps. Bars in (c) and (d): standard error, mostly smaller than the symbols.*
+
+- **Without pores the packet decays about as expected.** Its lifetime in LAMMPS is 6.47 ± 0.08 ps, and phono3py gives 6.90 ps for three-phonon collisions. The other 6 % may come from collisions of more phonons or from the small box. That was not tested.
+- **The simple model is a good first estimate.** After 5 ps, 0.451 ± 0.003 of the energy is still a wave, and the model gives 0.496. On the far side it is 0.224 ± 0.002 against 0.242, and on the near side 0.226 ± 0.002 against 0.254.
+- **The pores scatter a bit more at 300 K than at 0 K.** With the decay of the crystal without pores in place of the lifetimes, 5 ± 1 % of the wave is still missing after the row. Waves that go straight on are not affected (1.00 ± 0.01 of the expected share). The missing energy belongs to a few others: the largest reflected wave has 16 ± 2 % less than expected, and some small ones have 25 to 40 % less. The model has no temperature in the S matrix, so it cannot show this.
+- **Collisions send energy back.** After 5 ps, 35 % of all energy is behind the row at 300 K, against 49 % at 0 K. A quarter of the packet collides before it reaches the row. That energy goes on as other phonons in all directions, so most of it stays in front.
+- **Checks.** At 0 K the 20 largest outgoing waves in LAMMPS agree with the Green's function within 0.0015. At the start the modes hold 1.002 of the energy that the packet adds. The pores keep their shape at 300 K, apart from 2 to 4 of the 28,960 atoms that move to another place in two of the four crystals.
+- **Limits.** LAMMPS is classical, so its lifetimes are those of classical phonons, not of real silicon at 300 K. The three runs drift apart after about 10 ps, so the method shows collisions of phonons with short lifetimes. In a crystal, phonons that live 100 ps or longer carry a large part of the heat, and a run of 6 ps shows little of their decay. This is one packet, one row and one potential. The packet has to be small: in a test with Stillinger-Weber silicon, 0.03 Å instead of 0.01 Å changed the lifetime by 2 ps.
 
 ### Participation ratio
 
@@ -1715,6 +1750,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex19-Mixed-Interface`](examples/Ex19-Mixed-Interface) | Si/Ge interfaces with atomic mixing or roughness: transmission and thermal resistance, and a check with forces from density functional theory. About an hour and a half on 4 cores. Needs LAMMPS, and phono3py for the check. |
 | [`Ex20-Membranes`](examples/Ex20-Membranes) | Silicon membranes with aligned and staggered holes and with random holes of many sizes against published Monte Carlo results and measurements, and pores at random places and of mixed sizes against a lattice: conductivity and dip. About 4 minutes on 4 cores. |
 | [`Ex21-Composites`](examples/Ex21-Composites) | Si/Ge superlattices, and silicon with germanium spheres or wires, by ray tracing with the transmission of the interface from the atoms. About 50 minutes on 4 cores. Needs LAMMPS and phono3py. `NANOCOMPOSITE.py` alone takes 2 minutes and needs neither. |
+| [`Ex22-Warm-Packet`](examples/Ex22-Warm-Packet) | A packet at a row of pores in silicon at 300 K, against the same packet at 0 K with the lifetimes of the phonons. About an hour and a quarter on 4 cores. Needs LAMMPS. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1750,6 +1786,7 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── transmission.py           Transmission spectra from packets and from the Green's function (NEGF)
 │   ├── wavepacket_3d.py          Packets localized in all three directions, their path and transmission
 │   ├── hole_scattering.py        Holes in a crystal, absorbing layers and the energy budget of a packet
+│   ├── warm_packets.py           Packets in a crystal at a finite temperature, from twin runs
 │   ├── interface_conductance.py  Transmission of any flat or annealed interface (NEGF), Landauer conductance
 │   ├── transmission_angle.py     Transmission of every phonon against its angle, and elastic waves
 │   ├── mixed_interface.py        Atomic mixing and roughness at an interface, and the diffuse limit
@@ -1773,7 +1810,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, `mixed_interface.png` from Example 19, `membranes.png` from Example 20, and `composites.png` from Example 21.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, `mixed_interface.png` from Example 19, `membranes.png` from Example 20, `composites.png` from Example 21, and `warm_packet.png` from Example 22.
 
 ## References
 
@@ -1812,3 +1849,5 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 31. M.-S. Jeng, R. Yang, D. Song, G. Chen. *Modeling the thermal conductivity and phonon transport in nanoparticle composites using Monte Carlo simulation.* Journal of Heat Transfer **130**, 042410 (2008). [doi:10.1115/1.2818765](https://doi.org/10.1115/1.2818765)
 32. X. Ran, Y. Guo, Z. Hu, M. Wang. *Interfacial phonon transport through Si/Ge multilayer film using Monte Carlo scheme with spectral transmissivity.* Frontiers in Energy Research **6**, 28 (2018). [doi:10.3389/fenrg.2018.00028](https://doi.org/10.3389/fenrg.2018.00028)
 33. I. Savić, D. Donadio, F. Gygi, G. Galli. *Dimensionality and heat transport in Si-Ge superlattices.* Applied Physics Letters **102** (2013). [doi:10.1063/1.4792748](https://doi.org/10.1063/1.4792748), [arXiv:1903.09855](https://arxiv.org/abs/1903.09855)
+34. A. Beardo, P. Desmarchelier, C.-N. Tsai, P. Rawte, K. Termentzidis, M. I. Hussein. *Resonant phonons: localization in a structurally ordered crystal.* Physical Review B **110**, 195438 (2024). [arXiv:2406.04097](https://arxiv.org/abs/2406.04097)
+35. Z. Zheng, Y. Li, X. Chen, Y. Chen. *Efficient perturbation-tracking method for directly probing the spectral phonon properties from molecular dynamics simulations.* Physical Review E **102**, 053311 (2020). [doi:10.1103/PhysRevE.102.053311](https://doi.org/10.1103/PhysRevE.102.053311)
