@@ -3,7 +3,7 @@ Ray tracing in which the harmonic Green's function decides how a row of pores sc
 
 The other ray tracing models scatter phonons like particles, by mirror reflection or in a random direction. That holds for
 wavelengths much shorter than the pores and their distance. Here a row of pores is an "interface" with the same crystal on
-both sides, and util.interface_conductance computes its S matrix: for each phonon that arrives, the share of its energy that
+both sides, and interfacephonons.interface_conductance computes its S matrix: for each phonon that arrives, the share of its energy that
 leaves in each phonon with the same frequency, on either side. This includes the interference of waves from all pores of the
 row, the change of polarization and the bands of the real crystal. RowTable holds these shares, and a phonon that meets a row
 draws its next mode from them.
@@ -142,7 +142,7 @@ def row_table(interface, omega: np.ndarray, mesh: tuple, part: slice = slice(Non
     Compute the table of a row of pores with the Green's function
 
     :arg
-        interface: util.interface_conductance.Interface
+        interface: interfacephonons.interface_conductance.Interface
             The row, with the same crystal below and above. The pores are along its y axis and their distance is its period
             along x. It has mirror planes normal to both
         omega: np.ndarray

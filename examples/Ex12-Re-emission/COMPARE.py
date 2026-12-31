@@ -2,9 +2,9 @@
 How much the ray tracing changes from the published model: cosine law, energy that is emitted again, second collisions
 
 In P2 and P3 diffuse surfaces emit uniformly over the half-sphere, and the path of a phonon ends where it scatters inside the
-crystal. By default this toolkit uses the cosine law and emits the energy again at the same place, see util/endless_paths.py.
+crystal. By default this toolkit uses the cosine law and emits the energy again at the same place, see interfacephonons/endless_paths.py.
 In the palisades of P2 a phonon also leaves a row after one collision. By default it can strike the next cylinder too, see
-util/palisade.py. The script runs the published model, each change alone, and all, for the four models of P2, for the
+interfacephonons/palisade.py. The script runs the published model, each change alone, and all, for the four models of P2, for the
 resolved pores of P3 Fig. 7 with diffuse surfaces, and for silicon with its phonon spectrum at 300 K between those pores.
 
     python COMPARE.py                  # about 4 minutes on 4 cores
@@ -21,11 +21,11 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from util.hcacf_analysis import find_dip
-from util.phonon_ensemble import MODES, simulate_ensemble
-from util.phonon_spectrum import load_silicon, multigray_conductivity, suppression_table
-from util.pore_ray_tracing import LAYOUTS, PoreLattice, pore_suppression_table, simulate_pores
-from util.ray_tracing import PUBLISHED
+from interfacephonons.hcacf_analysis import find_dip
+from interfacephonons.phonon_ensemble import MODES, simulate_ensemble
+from interfacephonons.phonon_spectrum import load_silicon, multigray_conductivity, suppression_table
+from interfacephonons.pore_ray_tracing import LAYOUTS, PoreLattice, pore_suppression_table, simulate_pores
+from interfacephonons.ray_tracing import PUBLISHED
 
 VARIANTS = {"published": PUBLISHED, "cosine": PUBLISHED | dict(emission="cosine"),
             "re-emission": PUBLISHED | dict(re_emission=True), "all": {}, "collisions": PUBLISHED | dict(second_collision=True)}

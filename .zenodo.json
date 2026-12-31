@@ -1,0 +1,22 @@
+{
+  "title": "InterfacePhononsToolkit: phonons at interfaces and pores",
+  "upload_type": "software",
+  "description": "<p>Python tools for phonons that meet an interface or a pore: Monte Carlo ray tracing of the heat current autocorrelation and thermal conductivity with the full phonon spectrum, phonon wavepackets for LAMMPS, transmission across interfaces from the Green's function method, and interface mismatch models.</p>",
+  "creators": [{ "name": "Hosseini, S. Aria" }],
+  "license": "mit",
+  "access_right": "open",
+  "keywords": [
+    "phonons",
+    "thermal conductivity",
+    "heat current autocorrelation",
+    "Monte Carlo ray tracing",
+    "phonon wavepackets",
+    "interface thermal resistance",
+    "nanoporous silicon"
+  ],
+  "related_identifiers": [
+    { "identifier": "10.1103/PhysRevB.102.205405", "relation": "references", "resource_type": "publication-article" },
+    { "identifier": "10.1016/j.mtphys.2022.100719", "relation": "references", "resource_type": "publication-article" },
+    { "identifier": "10.3390/nano14090795", "relation": "references", "resource_type": "publication-article" }
+  ]
+}

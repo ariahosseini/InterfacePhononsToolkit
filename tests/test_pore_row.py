@@ -4,11 +4,20 @@ import numpy as np
 import pytest
 from test_interface_conductance import SPRING, A, cubic, exact, mass_step
 
-from util.interface_conductance import Interface, crystal_from_hessian
-from util.palisade import meet_row, mirror
-from util.phonon_ensemble import _isotropic, simulate_ensemble
-from util.pore_row import RayRow, RowTable, WaveRow, balance, random_signs, row_acf, row_conductivity, row_table
-from util.scattering_limits import wall_conductivity
+from interfacephonons.interface_conductance import Interface, crystal_from_hessian
+from interfacephonons.palisade import meet_row, mirror
+from interfacephonons.phonon_ensemble import _isotropic, simulate_ensemble
+from interfacephonons.pore_row import (
+    RayRow,
+    RowTable,
+    WaveRow,
+    balance,
+    random_signs,
+    row_acf,
+    row_conductivity,
+    row_table,
+)
+from interfacephonons.scattering_limits import wall_conductivity
 
 UNIT = np.sqrt(SPRING)  # [rad/s]
 

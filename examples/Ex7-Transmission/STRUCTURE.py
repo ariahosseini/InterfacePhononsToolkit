@@ -11,7 +11,7 @@ import sys
 
 import numpy as np
 
-from util.lammps_io import box_from_bounds, read_dump, write_data
+from interfacephonons.lammps_io import box_from_bounds, read_dump, write_data
 
 MASSES = np.array([28.08, 72.61])  # Si and Ge [g/mol]
 LAYERS = 600  # Layers of 2 atoms in each half

@@ -13,8 +13,8 @@ Writes two tables for each structure, which PLOT.py draws. Copies are in Datafil
 import numpy as np
 from STRUCTURE import SYSTEMS, num_silicon
 
-from util.lammps_io import read_dump
-from util.participation_ratio import (
+from interfacephonons.lammps_io import read_dump
+from interfacephonons.participation_ratio import (
     atomic_participation_ratio,
     atomic_share,
     local_sum,

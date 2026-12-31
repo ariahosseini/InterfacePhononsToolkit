@@ -18,8 +18,8 @@ from CRYSTALS import CELLS
 from INTERFACE import BULK_CELLS, BULK_LAYERS, load, read_box
 from scipy.spatial import cKDTree
 
-from util.lammps_io import read_dump, write_data
-from util.wavepacket_3d import crystal_from_files, packet_moments, packet_transmission, wavepacket_3d
+from interfacephonons.lammps_io import read_dump, write_data
+from interfacephonons.wavepacket_3d import crystal_from_files, packet_moments, packet_transmission, wavepacket_3d
 
 CASES = {  # Interface, center q_o, band (0 and 1 transverse, 2 longitudinal), time (a multiple of 4 steps)
     'bulk-L': (False, (0.15, 0.10, 0.35), 2, 1.0),
@@ -61,7 +61,7 @@ def at_interface(name):
     _, center, band, _ = CASES[name]
     interface, _ = load(BOX, 0)
     _, direction, positions, types, box, sides = read_box(BOX)
-    # The crystal as in util.interface_conductance: one cell of a layer, two layers make a cell with straight edges
+    # The crystal as in interfacephonons.interface_conductance: one cell of a layer, two layers make a cell with straight edges
     frame = next(read_dump(f'dump.{BOX}-0-lower'))
     sites, origin = len(CELLS[direction]['sites']), 2 * BULK_CELLS ** 2 * len(CELLS[direction]['sites'])
     basis = frame['atoms'][origin:origin + sites, 2:5] - frame['atoms'][origin, 2:5]

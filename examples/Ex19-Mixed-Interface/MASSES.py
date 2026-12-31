@@ -22,8 +22,8 @@ from CRYSTALS import CELLS, box_vectors, crystal, write
 from GREEN import total
 from STRUCTURE import MARGIN, numbers, reach, upper_sites
 
-from util.interface_conductance import EV, Crystal, crystal_from_hessian
-from util.mixed_interface import joined_interface, mass_interface
+from interfacephonons.interface_conductance import EV, Crystal, crystal_from_hessian
+from interfacephonons.mixed_interface import joined_interface, mass_interface
 
 LATTICE = {'sw': 5.431, 'tersoff': 5.432}  # [angstrom]
 MASSES = 28.0855, 72.63  # [g/mol]

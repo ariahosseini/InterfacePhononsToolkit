@@ -19,8 +19,8 @@ os.environ.setdefault('OMP_NUM_THREADS', '1')  # Before numpy: the processes sha
 import numpy as np
 from STRUCTURE import CASES, COPIES, CRYSTAL, LAYER, MASS, STEP, crystal, relaxed
 
-from util.interface_conductance import Interface, crystal_from_hessian
-from util.pore_row import RowTable, row_table
+from interfacephonons.interface_conductance import Interface, crystal_from_hessian
+from interfacephonons.pore_row import RowTable, row_table
 
 # The highest frequency of silicon is 16.2 THz
 FINE = [(0, 1, 0.05, (6, 128)), (1, 3, 0.1, (4, 48)), (3, 16.5, 0.2, (3, 16))]

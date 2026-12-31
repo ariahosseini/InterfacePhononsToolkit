@@ -18,9 +18,9 @@ import argparse
 
 import numpy as np
 
-from util.phonon_spectrum import matthiessen_suppression
-from util.pore_ray_tracing import PoreLattice, pore_suppression_table
-from util.ray_tracing import PUBLISHED
+from interfacephonons.phonon_spectrum import matthiessen_suppression
+from interfacephonons.pore_ray_tracing import PoreLattice, pore_suppression_table
+from interfacephonons.ray_tracing import PUBLISHED
 
 SPACING, PITCH, RADIUS = 54.3, 13.03, 0.8335*13.03/2  # [nm]
 FITS = {"aligned": (0.92, 0.17, 0.19), "staggered": (0.62,)}  # P3 Eqs. 11 and 12: beta_d, beta_b, K_X and beta

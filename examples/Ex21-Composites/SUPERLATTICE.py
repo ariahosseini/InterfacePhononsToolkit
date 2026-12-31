@@ -6,7 +6,7 @@ usage: SUPERLATTICE.py [--waves waves.npz] [--phonons 100000] [--periods 10 100]
 Prints a table and writes superlattice.csv, profile.csv (temperature through one period) and correlation.csv (heat current
 auto-correlation) in the current folder. The models are
 
-waves     every phonon with its wave vector, and the S matrix (util.wave_crossing)
+waves     every phonon with its wave vector, and the S matrix (interfacephonons.wave_crossing)
 angles    isotropic crystals, and transmission against frequency, band and angle, in 5 rows for each cell
 mean      the same with the mean of the 5 rows
 diffuse   isotropic crystals and the diffuse mismatch model
@@ -23,9 +23,9 @@ from pathlib import Path
 import numpy as np
 from SPECTRA import DATA, spectra
 
-from util.composite_ray_tracing import Layers, composite_acf, composite_transport
-from util.interface_crossing import Crossing
-from util.wave_crossing import WaveCrossing, WaveTable
+from interfacephonons.composite_ray_tracing import Layers, composite_acf, composite_transport
+from interfacephonons.interface_crossing import Crossing
+from interfacephonons.wave_crossing import WaveCrossing, WaveTable
 
 PERIODS = 5, 10, 20, 50, 100, 200, 500, 1000, 2000  # [nm]
 PLACES = np.linspace(-0.5, 0.5, 51)

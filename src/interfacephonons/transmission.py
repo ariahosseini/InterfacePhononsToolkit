@@ -8,13 +8,13 @@ The structure is a stack of layers along z with the same number of atoms in each
 whole number of unit cells of the crystals, thick enough that only neighbouring layers interact. The waves travel along
 z, so all atoms on the same lattice site of a layer move together: the box can be one unit cell wide.
 
-Units: hessian in 1/s^2 with eigenvalues -omega^2 (see util.dynam), angular frequency in rad/s, wave vectors in
+Units: hessian in 1/s^2 with eigenvalues -omega^2 (see interfacephonons.dynam), angular frequency in rad/s, wave vectors in
 1/angstrom, displacements in angstrom, velocities in angstrom/ps, masses in g/mol and energies in eV.
 """
 
 import numpy as np
 
-from util.dynam import _named_bands
+from interfacephonons.dynam import _named_bands
 
 EV = 1.66053907e-27 * 1e4 / 1.602176634e-19  # g/mol (angstrom/ps)^2 [eV]
 
@@ -45,10 +45,10 @@ def layer_bands(hessian: np.ndarray, positions: np.ndarray, atoms_per_layer: int
         num_qpoints: int
             Number of wave vectors from 0 to pi / (thickness of the layer)
         tolerance: float
-            See util.dynam.phonon_bands
+            See interfacephonons.dynam.phonon_bands
     :returns
         frequency: np.ndarray
-            Angular frequency [rad/s], shape (bands, num_qpoints), in the order of util.dynam.phonon_bands: 0 and 1
+            Angular frequency [rad/s], shape (bands, num_qpoints), in the order of interfacephonons.dynam.phonon_bands: 0 and 1
             transverse along x and y, 2 longitudinal, then optical
         eig_vector: np.ndarray
             Unit eigenvectors, shape (bands, 3 * atoms_per_layer, num_qpoints)

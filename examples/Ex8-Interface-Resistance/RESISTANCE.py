@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from util.interface_conductance import interface_resistance, landauer_conductance
+from interfacephonons.interface_conductance import interface_resistance, landauer_conductance
 
 TEMPERATURES = np.concatenate([np.arange(20, 100, 10), np.arange(100, 1001, 50)]).astype(float)
 

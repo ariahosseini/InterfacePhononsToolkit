@@ -1,7 +1,7 @@
 """
 What a phonon does at the interface between two crystals in the ray tracing: pass or return, in which mode and direction
 
-    from util.interface_crossing import Crossing
+    from interfacephonons.interface_crossing import Crossing
     contact = Crossing.from_table(silicon, germanium, "angles.ge-001-cold.csv.gz")   # Green's function, Example 18
     contact = Crossing.diffuse(silicon, germanium)                                   # diffuse mismatch model
     contact = Crossing.constant(silicon, germanium, 0.5)                             # one probability for all
@@ -326,7 +326,7 @@ class Crossing:
 
         """
         Resistance of the interface alone [m^2 K/W], from equilibrium temperatures on both sides, as interface_resistance in
-        util.interface_conductance: 1/h - (1/h_1 + 1/h_2)/2 with h_1 = sum F over the first crystal. 0 between equal crystals
+        interfacephonons.interface_conductance: 1/h - (1/h_1 + 1/h_2)/2 with h_1 = sum F over the first crystal. 0 between equal crystals
         with t = 1. It is meant for crystals much thicker than the mean free paths, and close to the ray tracing there, but not
         exact, because phonons do not arrive with one temperature
         """

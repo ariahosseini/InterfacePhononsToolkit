@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 import pytest
 
-from util.autocorrelation_func import acf, acf_fft, acf_numpy
+from interfacephonons.autocorrelation_func import acf, acf_fft, acf_numpy
 
 
 def test_constant_flux_decays_linearly():

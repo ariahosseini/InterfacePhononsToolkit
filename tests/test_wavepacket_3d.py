@@ -1,4 +1,4 @@
-"""Packets localized in three directions, against the equation of motion, closed forms and util.dynam.wavepacket"""
+"""Packets localized in three directions, against the equation of motion, closed forms and interfacephonons.dynam.wavepacket"""
 
 import warnings
 
@@ -8,8 +8,8 @@ from conftest import DATAFILES, W2_L, W2_T, A
 from test_interface_conductance import A as STEP_A
 from test_interface_conductance import exact, mass_step
 
-from util.dynam import wavepacket
-from util.wavepacket_3d import (
+from interfacephonons.dynam import wavepacket
+from interfacephonons.wavepacket_3d import (
     crystal_from_files,
     packet_moments,
     packet_transmission,

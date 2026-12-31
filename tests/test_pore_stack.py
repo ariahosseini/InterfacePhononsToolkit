@@ -5,9 +5,9 @@ import pytest
 from test_interface_conductance import SPRING, A
 from test_pore_row import UNIT, drilled
 
-from util.hole_scattering import absorbing_layers
-from util.pore_row import RowTable
-from util.pore_stack import (
+from interfacephonons.hole_scattering import absorbing_layers
+from interfacephonons.pore_row import RowTable
+from interfacephonons.pore_stack import (
     PoreStack,
     current_correlation,
     evolve,

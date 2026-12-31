@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 from test_interface_conductance import SPRING, A, exact, mass_step
 
-from util.composite_ray_tracing import Inclusions, Layers, composite_transport, path_conductivity
-from util.interface_conductance import BOLTZMANN
-from util.interface_crossing import Crossing
-from util.phonon_spectrum import PhononSpectrum
-from util.wave_crossing import WaveCrossing, WaveTable, _mirrored, lifetimes, wave_table
+from interfacephonons.composite_ray_tracing import Inclusions, Layers, composite_transport, path_conductivity
+from interfacephonons.interface_conductance import BOLTZMANN
+from interfacephonons.interface_crossing import Crossing
+from interfacephonons.phonon_spectrum import PhononSpectrum
+from interfacephonons.wave_crossing import WaveCrossing, WaveTable, _mirrored, lifetimes, wave_table
 
 UNIT, MESH, LIFE = np.sqrt(SPRING), 8, 1e-12
 OMEGA = (np.arange(14) + 0.5)*0.25*UNIT  # Up to the top of the band of the light mass, sqrt(12)

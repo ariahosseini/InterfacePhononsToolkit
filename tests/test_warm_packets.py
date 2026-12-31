@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from util.warm_packets import (
+from interfacephonons.warm_packets import (
     classical_lifetime,
     coherent_energy,
     even_part,

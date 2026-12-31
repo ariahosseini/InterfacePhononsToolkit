@@ -2,7 +2,7 @@
 
 Python tools for phonons that meet an interface or a pore. The toolkit has four parts:
 
-| Part | What it computes | Modules in `util` |
+| Part | What it computes | Modules in `interfacephonons` |
 | --- | --- | --- |
 | [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Also superlattices and nanocomposites, with the transmission of their interfaces from the atoms. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `pore_cell`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `composite_ray_tracing`, `interface_crossing`, `wave_crossing`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
@@ -58,6 +58,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 - [Repository layout](#repository-layout)
 - [Tests and figures](#tests-and-figures)
 - [References](#references)
+- [License](#license)
 
 ## Installation
 
@@ -69,16 +70,16 @@ cd InterfacePhononsToolkit
 pip install ".[plot]"      # without [plot], matplotlib is left out
 ```
 
-The modules are imported from the package `util`. A phonon spectrum of silicon comes with it. To compute that of another crystal, install [phono3py](https://phonopy.github.io/phono3py/) with `pip install ".[phono3py]"`, which needs Python 3.11 or later. Reading its files works without it. The wavepacket simulations also need [LAMMPS](https://www.lammps.org) with the MANYBODY package; `pip install lammps mpich` is enough.
+The modules are imported from the package `interfacephonons`. A phonon spectrum of silicon comes with it. To compute that of another crystal, install [phono3py](https://phonopy.github.io/phono3py/) with `pip install ".[phono3py]"`, which needs Python 3.11 or later. Reading its files works without it. The wavepacket simulations also need [LAMMPS](https://www.lammps.org) with the MANYBODY package; `pip install lammps mpich` is enough.
 
 ## Quick start
 
 **Heat between pores.** Silicon at 300 K, with columns of pores 54 nm apart:
 
 ```python
-from util.phonon_spectrum import load_silicon
-from util.phonon_transport import transport
-from util.pore_ray_tracing import PoreLattice
+from interfacephonons.phonon_spectrum import load_silicon
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_ray_tracing import PoreLattice
 
 silicon = load_silicon(300)  # comes with the toolkit. load_phono3py("kappa-m313131.hdf5", 300) reads another crystal
 pores = PoreLattice(spacing=54.3e-9, pitch=13.03e-9, radius=5.43e-9, layout="aligned")  # m
@@ -93,9 +94,9 @@ print(bulk[low].sum()/bulk.sum(), left[low].sum()/left.sum())  # 0.69, 0.25: sha
 **The same with one mean free path**, if you do not need the spectrum:
 
 ```python
-from util.phonon_spectrum import load_silicon
-from util.phonon_transport import transport
-from util.pore_ray_tracing import PoreLattice
+from interfacephonons.phonon_spectrum import load_silicon
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_ray_tracing import PoreLattice
 
 one = load_silicon(300).gray()  # gray(300e-9) sets the mean free path to 300 nm
 pores = PoreLattice(spacing=54.3e-9, pitch=13.03e-9, radius=5.43e-9, layout="aligned")
@@ -106,7 +107,7 @@ print(one.mean_free_path, transport(pores, one, rng=1).kappa)  # 8.7e-08 m, 8.6 
 
 ```python
 import numpy as np
-from util.dynam import acoustic_phonon
+from interfacephonons.dynam import acoustic_phonon
 
 data = "examples/Ex1-Phonon-Wavepacket/Datafiles/"
 omega, vectors, q = acoustic_phonon(data + "Si-hessian-mass-weighted-hessian.d", data + "data.Si-unwrapped",
@@ -120,7 +121,7 @@ print("speeds at q = 0.93 1/nm (two transverse, longitudinal):", speed[:, 80])  
 
 ```python
 import numpy as np
-from util.mismatch_models import acoustic_mismatch
+from interfacephonons.mismatch_models import acoustic_mismatch
 
 speed, density = np.array([8433.0, 5400.0]), np.array([2329.0, 5323.0])  # m/s and kg/m^3
 result = acoustic_mismatch(speed, density)
@@ -136,8 +137,8 @@ The model does not impose a temperature gradient. It follows phonons in a system
 **Three changes from the papers.** Diffuse surfaces emit by the cosine law, the energy of a phonon that scatters inside the crystal is [emitted again](#energy-emitted-again) at the same place, and a phonon can strike [several cylinders of a row](#pore-scattering-models). In the papers diffuse surfaces emit uniformly over the half-sphere, that energy is dropped, and a phonon leaves the row after one collision. The setting `PUBLISHED` restores the model of the papers:
 
 ```python
-from util.phonon_ensemble import simulate_ensemble
-from util.ray_tracing import PUBLISHED
+from interfacephonons.phonon_ensemble import simulate_ensemble
+from interfacephonons.ray_tracing import PUBLISHED
 
 default = simulate_ensemble("DiffCyli", v_g=6.0, tau_mean=50.0, L=120.0, alpha=0.8, num_phonons=2000, rng=1)
 papers = simulate_ensemble("DiffCyli", v_g=6.0, tau_mean=50.0, L=120.0, alpha=0.8, num_phonons=2000, rng=1,
@@ -186,8 +187,8 @@ All modes then share one temperature field $`g(\mathbf{r})`$, and the conductivi
 
 ```python
 import numpy as np
-from util.phonon_spectrum import load_silicon, multigray_conductivity, suppression_table
-from util.phonon_transport import PoreRows, transport
+from interfacephonons.phonon_spectrum import load_silicon, multigray_conductivity, suppression_table
+from interfacephonons.phonon_transport import PoreRows, transport
 
 silicon = load_silicon(300)
 time = np.linspace(0, 40e-12, 101)
@@ -356,7 +357,7 @@ The conductivity is half the growth rate of the squared displacement at long tim
 
 with a window $`t_w`$ of six estimated relaxation times. $`C`$ is the volumetric heat capacity. The result `kappa_half` uses half the window, to check that it has converged.
 
-**Without long paths.** For short mean free paths a phonon scatters many times between two rows, and long paths take a long time to compute. `util.temperature_field` needs only the flights from one scattering event to the next. A flight from $`\mathbf{r}_0`$ to $`\mathbf{r}_1`$ has the displacement $`d_x`$ along x. Let $`g(\mathbf{r})`$ be the mean displacement still to come for energy that is emitted at $`\mathbf{r}`$. Energy conservation fixes it, and the conductivity follows:
+**Without long paths.** For short mean free paths a phonon scatters many times between two rows, and long paths take a long time to compute. `interfacephonons.temperature_field` needs only the flights from one scattering event to the next. A flight from $`\mathbf{r}_0`$ to $`\mathbf{r}_1`$ has the displacement $`d_x`$ along x. Let $`g(\mathbf{r})`$ be the mean displacement still to come for energy that is emitted at $`\mathbf{r}`$. Energy conservation fixes it, and the conductivity follows:
 
 ```math
 g(\mathbf{r}_0) = \left\langle d_x+g(\mathbf{r}_1)\right\rangle,
@@ -364,7 +365,7 @@ g(\mathbf{r}_0) = \left\langle d_x+g(\mathbf{r}_1)\right\rangle,
 \kappa_x = \frac{C}{2\bar\theta}\left\langle\left(d_x+g(\mathbf{r}_1)-g(\mathbf{r}_0)\right)^2\right\rangle
 ```
 
-$`x+g(\mathbf{r})`$ is the shape of the temperature field in a unit gradient. With $`g=0`$ this is the model with paths that end. The tables of the [phonon spectrum](#phonon-spectrum) section use this form. It agrees with long paths and, between walls, with a direct solution of the Boltzmann equation, `util.scattering_limits.wall_conductivity`.
+$`x+g(\mathbf{r})`$ is the shape of the temperature field in a unit gradient. With $`g=0`$ this is the model with paths that end. The tables of the [phonon spectrum](#phonon-spectrum) section use this form. It agrees with long paths and, between walls, with a direct solution of the Boltzmann equation, `interfacephonons.scattering_limits.wall_conductivity`.
 
 ### Pore scattering models
 
@@ -409,7 +410,7 @@ A specular cylinder turns the path to a new angle and leaves $`v_y`$ unchanged (
 
 A diffuse cylinder has its surface normal at the angle $`\chi+\pi-\beta`$ in the x-z plane. The phonon leaves in a random three-dimensional direction about that normal, so $`v_y`$ changes too.
 
-**Second collision.** After that the next cylinder of the row can be in the way. The papers neglect this, so in their model a phonon gets through a row even at α = 1, where the cylinders touch. Here the point that was struck and the new direction fix the path to the next cylinder. If the path meets it, the phonon is scattered there as well, until it leaves the row (`util.palisade`). This needs no new parameter. `second_collision=False` restores the single collision.
+**Second collision.** After that the next cylinder of the row can be in the way. The papers neglect this, so in their model a phonon gets through a row even at α = 1, where the cylinders touch. Here the point that was struck and the new direction fix the path to the next cylinder. If the path meets it, the phonon is scattered there as well, until it leaves the row (`interfacephonons.palisade`). This needs no new parameter. `second_collision=False` restores the single collision.
 
 ![Second collision within a row of cylinders](figs/palisade.png)
 
@@ -477,7 +478,7 @@ The integral of that HCACF gives the conductivity across specular walls for path
 \frac{3}{4\,\mathrm{Kn}}\left(\frac{1}{\alpha}-1\right)
 ```
 
-With energy that is emitted again the conductivity is lower, except at large Kn, where both have the same limit. `wall_conductivity` in `util.scattering_limits` solves the Boltzmann equation for that case. The module also has the diffuse walls and the palisades in the dilute limit $`\alpha\to0`$.
+With energy that is emitted again the conductivity is lower, except at large Kn, where both have the same limit. `wall_conductivity` in `interfacephonons.scattering_limits` solves the Boltzmann equation for that case. The module also has the diffuse walls and the palisades in the dilute limit $`\alpha\to0`$.
 
 ![Conductivity against the Knudsen number](figs/conductivity.png)
 
@@ -512,11 +513,11 @@ This is *super-suppression*. The scattering strength $`C=d/\Lambda_\mathrm{eff}`
 
 The dotted line, $`\tfrac{3}{4}(1/\alpha-1)`$, is the large-Kn limit of the specular wall from the previous section.
 
-The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analysis`. [Phonon spectrum](#phonon-spectrum) applies the suppression to all modes of a crystal.
+The descriptors of the dip and the power law of Eq. 15 are in `interfacephonons.hcacf_analysis`. [Phonon spectrum](#phonon-spectrum) applies the suppression to all modes of a crystal.
 
 ### Resolved pores
 
-`util.pore_ray_tracing` drops the mean-field assumption: phonons fly through a periodic lattice of cylinders and scatter at the point of impact (Section 3.2.4). The pores are **along z** here, and along y in the palisade models above. In both, x is the direction across the pores.
+`interfacephonons.pore_ray_tracing` drops the mean-field assumption: phonons fly through a periodic lattice of cylinders and scatter at the point of impact (Section 3.2.4). The pores are **along z** here, and along y in the palisade models above. In both, x is the direction across the pores.
 
 - `"aligned"`: the pores of all rows are at the same x, in dense columns a distance $`d`$ apart.
 - `"staggered"`: every other row is shifted by $`d/2`$.
@@ -524,7 +525,7 @@ The descriptors of the dip and the power law of Eq. 15 are in `util.hcacf_analys
 - `thermalization` is the probability that a phonon is absorbed and its energy emitted again at the same place, in any mode. In a gray gas this is the same as diffuse scattering. In a [phonon spectrum](#phonon-spectrum) it is not, because the mean free path changes. With `re_emission=False` the energy that is emitted counts as uncorrelated, which removes the backscattering.
 
 ```python
-from util.pore_ray_tracing import PoreLattice, simulate_pores
+from interfacephonons.pore_ray_tracing import PoreLattice, simulate_pores
 
 lattice = PoreLattice(spacing=54.3, pitch=13.03, radius=5.43, layout="aligned")  # nm
 run = simulate_pores(lattice, v_g=6.0, tau_mean=9.05, num_phonons=2000, rng=0)  # nm/ps and ps, so Kn = 1
@@ -544,13 +545,13 @@ The L = 26 nm in that figure spans two rows of pores, so `pitch` is 13 nm. For m
 
 ### Random pores and membranes
 
-`PoreLattice` has pores of one size on a regular lattice, without an end along z. A `PoreCell` from `util.pore_cell` takes pores of any size at any place, and can be a **membrane** with two surfaces and holes through it. It goes wherever a `PoreLattice` goes: `transport`, `simulate_pores`, `pore_suppression_table` and `pore_spectrum_acf`.
+`PoreLattice` has pores of one size on a regular lattice, without an end along z. A `PoreCell` from `interfacephonons.pore_cell` takes pores of any size at any place, and can be a **membrane** with two surfaces and holes through it. It goes wherever a `PoreLattice` goes: `transport`, `simulate_pores`, `pore_suppression_table` and `pore_spectrum_acf`.
 
 ```python
 import numpy as np
-from util.phonon_spectrum import load_silicon
-from util.phonon_transport import transport
-from util.pore_cell import PoreCell, random_pores
+from interfacephonons.phonon_spectrum import load_silicon
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_cell import PoreCell, random_pores
 
 rng = np.random.default_rng(0)
 radii = 20e-9*rng.lognormal(0, 0.3, 24)  # m. 24 pores of mixed sizes, from any distribution
@@ -633,9 +634,9 @@ p = \exp\left(-4k^2\eta^2\cos^2\theta\right)
 $`\eta`$ is the root mean square (rms) roughness of the surface. Ziman's book prints the formula without the angle and with an extra $`\pi`$ in the exponent; this is the corrected form [[26](#references), [27](#references)]. Set `roughness` to use it. Without it, pores are diffuse as before.
 
 ```python
-from util.phonon_spectrum import load_silicon
-from util.phonon_transport import transport
-from util.pore_ray_tracing import PoreLattice
+from interfacephonons.phonon_spectrum import load_silicon
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_ray_tracing import PoreLattice
 
 pores = PoreLattice(spacing=54.3e-9, pitch=13.03e-9, radius=5.43e-9, layout="aligned")  # m
 run = transport(pores, load_silicon(300), roughness=0.3e-9, rng=1,
@@ -663,7 +664,7 @@ for roughness in 0, 0.1e-9, 1e-9:  # m. The same table serves every roughness an
 - **Even perfect mirrors stop most of the heat.** Aligned pores 54 nm apart leave 8 % of the bulk value with mirrors and 5 % with diffuse surfaces. The way around the pores matters more than their surface.
 - **The dip stays.** For aligned pores 54 nm apart its depth is −0.054 ± 0.003 with mirrors, −0.068 ± 0.003 at 0.1 nm, and between −0.073 and −0.080 for 0.2 nm and more and for diffuse pores.
 
-**The diffuse part.** The surface sends more phonons from steep than from grazing directions into the diffuse part. In equilibrium it must return as many in each direction as it takes, so they leave with a density in proportion to $`(1-p(\theta'))\cos\theta'`$ and not to $`\cos\theta'`$. With the plain cosine law an isotropic phonon gas would not stay isotropic, and a film with Kn = 5 and $`k\eta=0.3`$ would conduct 0.94 of the bulk value along its surfaces instead of the exact 0.86. For films the ray tracing agrees with the exact result, Fuchs's formula with a $`p`$ that depends on the angle (`util.rough_surface.rough_film_conductivity`).
+**The diffuse part.** The surface sends more phonons from steep than from grazing directions into the diffuse part. In equilibrium it must return as many in each direction as it takes, so they leave with a density in proportion to $`(1-p(\theta'))\cos\theta'`$ and not to $`\cos\theta'`$. With the plain cosine law an isotropic phonon gas would not stay isotropic, and a film with Kn = 5 and $`k\eta=0.3`$ would conduct 0.94 of the bulk value along its surfaces instead of the exact 0.86. For films the ray tracing agrees with the exact result, Fuchs's formula with a $`p`$ that depends on the angle (`interfacephonons.rough_surface.rough_film_conductivity`).
 
 **How it works.** A mode sees the surface only through $`k\eta`$. `transport` therefore makes one table for each of 12 values of $`k\eta`$ from a mirror to a diffuse surface, which takes 12 times as long, and looks each mode up between them. With 23 values the results agree within their errors. For one mean free path, `simulate_pores` and `simulate_ensemble` take the number $`k\eta`$ as `k_eta`. Another crystal needs the vectors of its primitive cell for the wave numbers: `load_phono3py(file, 300, cell=...)`.
 
@@ -679,7 +680,7 @@ for roughness in 0, 0.1e-9, 1e-9:  # m. The same table serves every roughness an
 
 ### Normal and Umklapp collisions
 
-An Umklapp collision destroys crystal momentum, and so does an isotope. A normal collision conserves it: the phonons drift along together, and the heat flow goes on. Everything above lets both kinds forget the direction. `util.normal_scattering` follows Callaway [[21](#references)] instead, as an option:
+An Umklapp collision destroys crystal momentum, and so does an isotope. A normal collision conserves it: the phonons drift along together, and the heat flow goes on. Everything above lets both kinds forget the direction. `interfacephonons.normal_scattering` follows Callaway [[21](#references)] instead, as an option:
 
 ```math
 \frac{\partial\theta_i}{\partial t}+v_i\hat\Omega\cdot\nabla\theta_i = \frac{T-\theta_i}{\bar\theta_i}+\frac{p_i\,\hat\Omega\cdot\mathbf{w}}{\tau_{N,i}},
@@ -695,8 +696,8 @@ $`\theta_i(\mathbf{r},\hat\Omega)`$ is the temperature of the phonons of the mod
 
 ```python
 import numpy as np
-from util.normal_scattering import NormalSpectrum, callaway_conductivity, drift_conductivity, pore_drift_acf, pore_drift_table
-from util.pore_ray_tracing import PoreLattice
+from interfacephonons.normal_scattering import NormalSpectrum, callaway_conductivity, drift_conductivity, pore_drift_acf, pore_drift_table
+from interfacephonons.pore_ray_tracing import PoreLattice
 
 # One mode with Kn = 1, half of its collisions normal. Any consistent units
 gray = NormalSpectrum(heat_capacity=[3.0], speed=[1.0], lifetime=[1.0], normal=[0.5], momentum=[1.0])
@@ -752,7 +753,7 @@ Allen fixes the drift by the total momentum of the phonons instead of its rate o
 
 ### Rows that scatter waves
 
-All models so far treat a phonon at a pore as a particle: it is reflected like light by a mirror, or leaves in a random direction. That needs wavelengths much shorter than the pores and the gaps between them. In silicon with pores a few nanometers apart they are not, and the waves from neighboring pores interfere. [`util.pore_row`](src/util/pore_row.py) replaces the rule by a table that comes from the atoms.
+All models so far treat a phonon at a pore as a particle: it is reflected like light by a mirror, or leaves in a random direction. That needs wavelengths much shorter than the pores and the gaps between them. In silicon with pores a few nanometers apart they are not, and the waves from neighboring pores interfere. [`interfacephonons.pore_row`](src/interfacephonons/pore_row.py) replaces the rule by a table that comes from the atoms.
 
 **The table.** A row of pores is an "interface" with silicon on both sides, so the harmonic [Green's function](#greens-function-method-negf) gives its S matrix (`Interface.scattering`): for a phonon that arrives in the mode $`m`$, the share $`P_{nm}`$ of its energy that leaves in each mode $`n`$, passed or reflected, in any direction and polarization [[11](#references), [23](#references)]. A periodic row conserves the frequency, the wave vector along the pores, and the wave vector along the row up to multiples of $`2\pi/L`$, where $`L`$ is the distance of the pores. The S matrix is unitary, so
 
@@ -803,7 +804,7 @@ A table takes about 3 minutes on 4 cores, and the force constants of the row tha
 
 ### Superlattices and nanocomposites
 
-So far one crystal had pores. Here heat crosses from one crystal into another one: layers by turns (`Layers`), or spheres and wires of one crystal in the other one, on a cubic lattice or at random places (`Inclusions`). [`util.composite_ray_tracing`](src/util/composite_ray_tracing.py) follows the phonons, and the transmission of the [interface](#transmission-against-angle) from the atoms decides what they do there. It returns the Green-Kubo conductivity of the whole material. No temperature jump and no resistance is put in.
+So far one crystal had pores. Here heat crosses from one crystal into another one: layers by turns (`Layers`), or spheres and wires of one crystal in the other one, on a cubic lattice or at random places (`Inclusions`). [`interfacephonons.composite_ray_tracing`](src/interfacephonons/composite_ray_tracing.py) follows the phonons, and the transmission of the [interface](#transmission-against-angle) from the atoms decides what they do there. It returns the Green-Kubo conductivity of the whole material. No temperature jump and no resistance is put in.
 
 **At the interface.** A phonon passes with the probability of its frequency, band and angle, and keeps its frequency. In equilibrium as much heat has to cross in both directions at every frequency:
 
@@ -811,14 +812,14 @@ So far one crystal had pores. Here heat crosses from one crystal into another on
 \sum_{i\in 1}C_iv_i\int_0^1t_i(s)\,ds=\sum_{j\in 2}C_jv_j\int_0^1t_j(s)\,ds,\qquad s=\sin^2\theta
 ```
 
-The Green's function obeys this for its own phonons. The spectra of the ray tracing describe the same crystals with one speed for each mode in all directions, so both sides differ by a few percent. [`util.interface_crossing`](src/util/interface_crossing.py) sets them to their geometric mean. A phonon that passes without diffraction keeps its wave vector in the plane, which for two simple crystals is Snell's law. The others leave in a random mode and direction, with probabilities that keep the balance.
+The Green's function obeys this for its own phonons. The spectra of the ray tracing describe the same crystals with one speed for each mode in all directions, so both sides differ by a few percent. [`interfacephonons.interface_crossing`](src/interfacephonons/interface_crossing.py) sets them to their geometric mean. A phonon that passes without diffraction keeps its wave vector in the plane, which for two simple crystals is Snell's law. The others leave in a random mode and direction, with probabilities that keep the balance.
 
 ```python
 import numpy as np
 
-from util.composite_ray_tracing import Inclusions, Layers, composite_transport
-from util.interface_crossing import Crossing
-from util.phonon_spectrum import load_phono3py
+from interfacephonons.composite_ray_tracing import Inclusions, Layers, composite_transport
+from interfacephonons.interface_crossing import Crossing
+from interfacephonons.phonon_spectrum import load_phono3py
 
 folder = "examples/Ex21-Composites/Datafiles/"
 silicon, germanium = (load_phono3py(f"{folder}{name}-tersoff-kappa.hdf5", 300, cell=a/2*(np.ones((3, 3)) - np.eye(3)))
@@ -833,7 +834,7 @@ for run in (layers, spheres):
 
 `Crossing.diffuse` takes the diffuse mismatch model instead of a table, `Crossing.constant` one probability, and `composite_acf` gives the HCACF.
 
-**Every phonon.** Two phonons with the same frequency, band and angle can have quite different transmissions, by their wave vector. A phonon that passes one interface easily also passes the next one, so in thin layers the mean transmission is not enough. [`util.wave_crossing`](src/util/wave_crossing.py) keeps every phonon of both crystals with its wave vector and group velocity and draws the next one from the S matrix, as for [rows of pores](#rows-that-scatter-waves). This works for flat layers. The table for other shapes keeps a part of it: five values of the transmission for each frequency, band and angle, and a phonon keeps its fifth until it is scattered or passes.
+**Every phonon.** Two phonons with the same frequency, band and angle can have quite different transmissions, by their wave vector. A phonon that passes one interface easily also passes the next one, so in thin layers the mean transmission is not enough. [`interfacephonons.wave_crossing`](src/interfacephonons/wave_crossing.py) keeps every phonon of both crystals with its wave vector and group velocity and draws the next one from the S matrix, as for [rows of pores](#rows-that-scatter-waves). This works for flat layers. The table for other shapes keeps a part of it: five values of the transmission for each frequency, band and angle, and a phonon keeps its fifth until it is scattered or passes.
 
 ![Si/Ge superlattices, germanium spheres and wires in silicon, temperature and autocorrelation](figs/composites.png)
 
@@ -942,13 +943,13 @@ Depth of the dip, over the HCACF of the bulk at time 0:
 - The second collision matters where the pores of a row nearly touch, and most together with energy that is emitted again: rows that let through less then hold up the heat for longer. At α = 0.5 it changes nothing up to Kn of about 1. At Kn = 10 it raises the conductivity, by 34 % for specular and 28 % for diffuse cylinders, because a single collision leaves too few phonons that move along x.
 - The anticorrelation gets stronger, not weaker. The aligned pores show a dip at every Kn from 0.1 to 100, and the staggered ones still show none.
 - Along walls and resolved pores only the cosine law makes a difference. Along the pores of the palisades (y) the second collision does too, if they are diffuse.
-- `Ex2`, `Ex3` and `util.ray_tracing`, which step one phonon along a time grid, still follow paths that end. `util.ray_tracing` has the other two changes.
+- `Ex2`, `Ex3` and `interfacephonons.ray_tracing`, which step one phonon along a time grid, still follow paths that end. `interfacephonons.ray_tracing` has the other two changes.
 
 [Example 12](examples/Ex12-Re-emission) computes all numbers.
 
 ## Films, wires and spheres
 
-For simple shapes the conductivity needs no simulation. `util.confined_conductivity` has it in closed form, for phonons with the bulk mean free path $`\Lambda`$, as the suppression $`S=\kappa/\kappa_\mathrm{bulk}`$. The starting point is the manuscript [[15](#references)].
+For simple shapes the conductivity needs no simulation. `interfacephonons.confined_conductivity` has it in closed form, for phonons with the bulk mean free path $`\Lambda`$, as the suppression $`S=\kappa/\kappa_\mathrm{bulk}`$. The starting point is the manuscript [[15](#references)].
 
 | Function | Shape and heat flow | $`S`$ for short $`\Lambda`$ | $`S`$ for long $`\Lambda`$ | Accuracy |
 | --- | --- | --- | --- | --- |
@@ -962,7 +963,7 @@ For simple shapes the conductivity needs no simulation. `util.confined_conductiv
 "Exact" means exact for the model: a gray, isotropic phonon gas in the relaxation time approximation, with diffuse surfaces that emit by the cosine law. The limits of `film_cross_plane` are for contacts that let all phonons through.
 
 ```python
-from util.confined_conductivity import film_cross_plane, film_in_plane, wire_circular, wire_rectangular
+from interfacephonons.confined_conductivity import film_cross_plane, film_in_plane, wire_circular, wire_rectangular
 
 mfp = 100.0  # nm, and so are the sizes
 print(film_in_plane(mfp, 50), film_cross_plane(mfp, 50))                  # 0.52, 0.26
@@ -1064,8 +1065,8 @@ Along the surfaces each mode is a gray gas of its own, and $`\kappa=\sum_i\kappa
 
 ```python
 import numpy as np
-from util.confined_conductivity import film_in_plane, wire_circular
-from util.phonon_spectrum import load_silicon
+from interfacephonons.confined_conductivity import film_in_plane, wire_circular
+from interfacephonons.phonon_spectrum import load_silicon
 
 silicon = load_silicon(300)  # or load_phono3py(...)
 for shape in film_in_plane, wire_circular:
@@ -1120,7 +1121,7 @@ g(\omega) = \sum_{i=1}^{3N}\frac{1}{\varepsilon\sqrt{\pi}}\,e^{-(\omega-\omega_i
 
 ```python
 import numpy as np
-from util.dynam import phonon_bands
+from interfacephonons.dynam import phonon_bands
 
 data = "examples/Ex1-Phonon-Wavepacket/Datafiles/"
 frequency, vectors, points = phonon_bands(
@@ -1170,7 +1171,7 @@ A_\gamma(q) = \frac{1}{2}\,\mathbf{e}_\gamma^\dagger(q)\sum_l\left(\mathbf{w}_l+
 E_\gamma(q) \propto 2\,\omega_\gamma^2(q)\,|A_\gamma(q)|^2
 ```
 
-The sign of the group velocity separates incoming, reflected and transmitted waves. The transmission is the ratio of the energies per frequency, $`E_\gamma(q)/|d\omega_\gamma/dq|`$, of the transmitted waves after the collision and the incoming ones before it. In [`util.transmission`](src/util/transmission.py):
+The sign of the group velocity separates incoming, reflected and transmitted waves. The transmission is the ratio of the energies per frequency, $`E_\gamma(q)/|d\omega_\gamma/dq|`$, of the transmitted waves after the collision and the incoming ones before it. In [`interfacephonons.transmission`](src/interfacephonons/transmission.py):
 
 - `layer_bands` finds the bands of the crystal on each side from one hessian of the interface, `layer_packet` builds the packet, and `mode_energy` and `energy_spectrum` take it apart again, by band.
 - `green_transmission` is the reference without MD: the exact harmonic transmission of each mode through a flat interface, from its Green's function ([NEGF](#greens-function-method-negf)) [[11](#references)].
@@ -1241,13 +1242,13 @@ The temperatures appear only in $`n_1-n_2`$, so the code needs $`\mathcal{T}`$ a
 
 **What it leaves out.** Phonons do not scatter with each other: every wave leaves at the frequency at which it came, and the transmission does not depend on temperature. The full NEGF method can include this with one more self energy, which has to be approximated and is expensive. It is not in this toolkit. LAMMPS includes anharmonic forces, but with classical occupations. The interface also has to repeat in the plane, so the cost grows with the size of its cell.
 
-**In the code.** `green_transmission` in [`util.transmission`](src/util/transmission.py) computes $`t`$ at normal incidence for two crystals with the same cell. In [`util.interface_conductance`](src/util/interface_conductance.py), `Interface.transmission` computes $`\mathcal{T}`$ and `Interface.mode_transmission` computes $`t`$, for any $`\mathbf{k}`$. They eliminate the region layer by layer instead of inverting it as a whole, which gives the same result.
+**In the code.** `green_transmission` in [`interfacephonons.transmission`](src/interfacephonons/transmission.py) computes $`t`$ at normal incidence for two crystals with the same cell. In [`interfacephonons.interface_conductance`](src/interfacephonons/interface_conductance.py), `Interface.transmission` computes $`\mathcal{T}`$ and `Interface.mode_transmission` computes $`t`$, for any $`\mathbf{k}`$. They eliminate the region layer by layer instead of inverting it as a whole, which gives the same result.
 
 The whole method for a chain of atoms with equal springs, where the mass doubles at the interface:
 
 ```python
 import numpy as np
-from util.interface_conductance import surface_green
+from interfacephonons.interface_conductance import surface_green
 
 spring, masses = 1.0, np.array([1.0, 2.0])
 region = np.array([[2, -1], [-1, 2]])*spring/np.sqrt(np.outer(masses, masses))  # The last atom of each side
@@ -1265,7 +1266,7 @@ for omega in (0.2, 0.6, 1.0, 1.3):
 
 ### Thermal resistance of an interface
 
-A packet is one wave vector, and a thermal conductance needs all of them. [`util.interface_conductance`](src/util/interface_conductance.py) computes the transmission of all modes together, $`\mathcal{T}(\omega,\mathbf{k})`$, from the [Green's function](#greens-function-method-negf) of the interface, for any wave vector $`\mathbf{k}`$ in the plane. The Landauer formula adds them up:
+A packet is one wave vector, and a thermal conductance needs all of them. [`interfacephonons.interface_conductance`](src/interfacephonons/interface_conductance.py) computes the transmission of all modes together, $`\mathcal{T}(\omega,\mathbf{k})`$, from the [Green's function](#greens-function-method-negf) of the interface, for any wave vector $`\mathbf{k}`$ in the plane. The Landauer formula adds them up:
 
 ```math
 h(T)=\frac{1}{2\pi A}\int_0^\infty\hbar\omega\,\frac{\partial n}{\partial T}\,\big\langle\mathcal{T}(\omega,\mathbf{k})\big\rangle_{\mathbf{k}}\,d\omega
@@ -1314,7 +1315,7 @@ At 300 K:
 
 ### Transmission against angle
 
-Which phonons pass, and at which angles? [`util.transmission_angle`](src/util/transmission_angle.py) sends every phonon with one frequency at the interface, one after the other, with the S matrix of the [Green's function](#greens-function-method-negf) (`Interface.scattering`). For each it returns the band, the group velocity, the share of the energy that passes, and how much of that keeps its wave vector in the plane. [Example 18](examples/Ex18-Transmission-Angle) does this for Si/Ge along [001] and annealed Si/3C-SiC along [001] and [111], from both sides.
+Which phonons pass, and at which angles? [`interfacephonons.transmission_angle`](src/interfacephonons/transmission_angle.py) sends every phonon with one frequency at the interface, one after the other, with the S matrix of the [Green's function](#greens-function-method-negf) (`Interface.scattering`). For each it returns the band, the group velocity, the share of the energy that passes, and how much of that keeps its wave vector in the plane. [Example 18](examples/Ex18-Transmission-Angle) does this for Si/Ge along [001] and annealed Si/3C-SiC along [001] and [111], from both sides.
 
 The angle here is that of the group velocity to the normal, which is the direction of the energy. The Landauer formula counts phonons evenly over the wave vectors in the plane, so the number that arrives at an angle already contains the factor $`\cos\theta`$ of the heat flux. `angle_average` returns the mean transmission and this number for each interval of angles, and their products add up to the conductance.
 
@@ -1353,7 +1354,7 @@ In brackets: the same interface in the [previous section](#thermal-resistance-of
 
 ```python
 import numpy as np
-from util.transmission_angle import elastic_transmission
+from interfacephonons.transmission_angle import elastic_transmission
 
 one = np.eye(3)
 def cubic(c11, c12, c44):  # Pa, axes along the edges of the cube
@@ -1374,7 +1375,7 @@ print(angle.round())   # 0 30 45 58 77: the energy of this wave travels at anoth
 
 ### Mixed and rough interfaces
 
-Real interfaces are not flat. The Si/Ge interface that was measured in [[12](#references)] is mixed over about 0.8 nm. [`util.mixed_interface`](src/util/mixed_interface.py) chooses which atoms are Si and which are Ge, and [Example 19](examples/Ex19-Mixed-Interface) relaxes these structures and computes their resistance like that of the [flat interface](#thermal-resistance-of-an-interface), along [001]:
+Real interfaces are not flat. The Si/Ge interface that was measured in [[12](#references)] is mixed over about 0.8 nm. [`interfacephonons.mixed_interface`](src/interfacephonons/mixed_interface.py) chooses which atoms are Si and which are Ge, and [Example 19](examples/Ex19-Mixed-Interface) relaxes these structures and computes their resistance like that of the [flat interface](#thermal-resistance-of-an-interface), along [001]:
 
 - **Interdiffusion** (`interdiffusion_profile`): the concentration of Ge follows an error function. The width is the distance from 10 to 90 %.
 - **Alloy layer** (`alloy_profile`): a layer of 1:1 random alloy between two flat faces.
@@ -1424,8 +1425,8 @@ So the shortcut errs in opposite directions: germanium's own forces raise the re
 
 ```python
 import numpy as np
-from util.interface_conductance import Crystal
-from util.mixed_interface import alloy_profile, mass_interface, mix
+from interfacephonons.interface_conductance import Crystal
+from interfacephonons.mixed_interface import alloy_profile, mass_interface, mix
 
 steps = np.vstack([np.zeros((1, 3)), np.eye(3), -np.eye(3)])  # Simple cubic crystal with springs to 6 neighbors
 springs = 1e26*np.array([6, -1, -1, -1, -1, -1, -1])[:, None, None]*np.eye(3)  # 1/s^2 for a mass of 1
@@ -1444,7 +1445,7 @@ for thickness in (0, 2):
 
 ### Packets localized in all three directions
 
-The packets above are plane waves across the box: the sum runs over wave vectors on one line. With a three-dimensional set of wave vectors around $`\mathbf{q}_o`$ the packet is a compact cloud that moves, spreads and hits an interface at any angle. [`util.wavepacket_3d`](src/util/wavepacket_3d.py) builds it:
+The packets above are plane waves across the box: the sum runs over wave vectors on one line. With a three-dimensional set of wave vectors around $`\mathbf{q}_o`$ the packet is a compact cloud that moves, spreads and hits an interface at any angle. [`interfacephonons.wavepacket_3d`](src/interfacephonons/wavepacket_3d.py) builds it:
 
 ```math
 \mathbf{u}_{lj}(t) = \mathrm{Re}\sum_{\mathbf{q}} \exp\left[-\frac{(\mathbf{q}-\mathbf{q}_o)_\parallel^2}{2\sigma_\parallel^2}-\frac{(\mathbf{q}-\mathbf{q}_o)_\perp^2}{2\sigma_\perp^2}\right]\frac{\mathbf{w}_j(\mathbf{q},t)}{\sqrt{m_j}}\,e^{i\mathbf{q}\cdot(\mathbf{r}_l+\mathbf{b}_j-\mathbf{r}_o)},
@@ -1461,7 +1462,7 @@ $`\mathbf{r}_o`$ is the start of the packet, $`\mathbf{b}_j`$ the position of at
 
 ```python
 import numpy as np
-from util.wavepacket_3d import crystal_from_files, wavepacket_3d
+from interfacephonons.wavepacket_3d import crystal_from_files, wavepacket_3d
 
 data = "examples/Ex1-Phonon-Wavepacket/Datafiles/"
 crystal, basis = crystal_from_files(data + "Si-hessian-mass-weighted-hessian.d", data + "data.Si-unwrapped",
@@ -1500,7 +1501,7 @@ At the relaxed Si/Ge [001] interface (245,760 atoms), with x along [110] and z a
 
 What does a hole do to a packet, and does energy stay between two holes? [Example 10](examples/Ex10-Hole-Scattering) sends the packets of the last section at cylindrical holes in 3C-SiC (Tersoff potential). The holes run along y through the crystal and are 1.6 or 3.2 nm wide. Two holes stand one behind the other, 9.5 nm from axis to axis. The packet travels along z, is centered on the holes, and has $`q_o`$ = 0.6 Å⁻¹ (wavelength 1.05 nm) and σ = 0.08 Å⁻¹.
 
-[`util.hole_scattering`](src/util/hole_scattering.py) does the count. Layers at the sides and ends of the box damp the motion with the force $`-m_i g_i \mathbf{v}_i`$, where the rate $`g_i`$ rises smoothly from 0, so waves that leave do not come back and the holes are alone in the crystal. The dissipated power $`m_i g_i v_i^2`$ says where the energy left:
+[`interfacephonons.hole_scattering`](src/interfacephonons/hole_scattering.py) does the count. Layers at the sides and ends of the box damp the motion with the force $`-m_i g_i \mathbf{v}_i`$, where the rate $`g_i`$ rises smoothly from 0, so waves that leave do not come back and the holes are alone in the crystal. The dissipated power $`m_i g_i v_i^2`$ says where the energy left:
 
 ```math
 1 = R + T + S + E_\mathrm{in}(t)/E_0,\qquad R,\,T,\,S = \frac{1}{E_0}\int_0^t\sum_{i\in\,\mathrm{region}} m_i g_i v_i^2\,\mathrm{d}t'
@@ -1544,7 +1545,7 @@ $`R`$ is what leaves in front of the axis of the first hole, $`T`$ behind the ax
 
 Does heat stay longer between full rows of pores than between two holes, and is this the anticorrelation of the heat current [[1](#references)]? [Example 17](examples/Ex17-Pore-Stack) puts two, four or eight of the rows of [Example 14](#rows-that-scatter-waves) one behind the other in silicon (Tersoff), 13 nm apart, and starts packets in the middle. The pores are 1.9 nm wide with necks of 1.8 nm between them, or 2.7 nm wide with necks of 1.1 nm.
 
-[`util.pore_stack`](src/util/pore_stack.py) builds the stack from the force constants of one row and moves the atoms with harmonic forces, $`\ddot{\mathbf u}=-D\mathbf u`$, which is what LAMMPS does for small displacements. `follow_rays` starts particles like the packet. They draw their next wave from the S matrix of each row, so they share the energy at a row as waves do, but waves from different rows do not interfere. The heat current is the rate of change of $`\sum_i z_i e_i`$, up to a local term that the module explains:
+[`interfacephonons.pore_stack`](src/interfacephonons/pore_stack.py) builds the stack from the force constants of one row and moves the atoms with harmonic forces, $`\ddot{\mathbf u}=-D\mathbf u`$, which is what LAMMPS does for small displacements. `follow_rays` starts particles like the packet. They draw their next wave from the S matrix of each row, so they share the energy at a row as waves do, but waves from different rows do not interfere. The heat current is the rate of change of $`\sum_i z_i e_i`$, up to a local term that the module explains:
 
 ```math
 J_z=\frac12\sum_{ij}(z_j-z_i)\,\mathbf v_i\cdot D_{ij}\,\mathbf u_j
@@ -1579,7 +1580,7 @@ Share of the energy between the first and the last row after 20 ps, waves / part
 
 ### Packets in a warm crystal
 
-All packets so far move through a crystal at 0 K, where phonons do not collide. The results for heat at 300 K then use the S matrix of a pore at 0 K, and let the phonons decay with their lifetimes in between. [`util.warm_packets`](src/util/warm_packets.py) tests this: it sends the packet through a crystal that is at 300 K.
+All packets so far move through a crystal at 0 K, where phonons do not collide. The results for heat at 300 K then use the S matrix of a pore at 0 K, and let the phonons decay with their lifetimes in between. [`interfacephonons.warm_packets`](src/interfacephonons/warm_packets.py) tests this: it sends the packet through a crystal that is at 300 K.
 
 There the thermal motion hides a small packet. But the packet is still well defined, as the mean change that it causes. LAMMPS takes snapshots of the crystal in equilibrium and runs each one three times: with the packet added, with the packet subtracted, and as it is. Most of the thermal motion is the same in the three runs and cancels. For displacements and velocities $`\mathbf x`$ and the energy $`E`$ of a layer,
 
@@ -1645,7 +1646,7 @@ s_\mathcal{N}(\omega_i) = \sum_{n\in\mathcal{N}}|\mathbf{e}_n^i|^2,
 
 ```python
 import numpy as np
-from util.participation_ratio import atomic_share, local_sum, normal_modes, participation_ratio
+from interfacephonons.participation_ratio import atomic_share, local_sum, normal_modes, participation_ratio
 
 hessian = np.loadtxt("examples/Ex1-Phonon-Wavepacket/Datafiles/Si-hessian-mass-weighted-hessian.d")  # 54 Si atoms
 frequency, vectors = normal_modes(hessian)                                      # rad/s
@@ -1723,8 +1724,8 @@ The tests check both, and that the diffuse model gives ½ for identical material
 
 ```python
 import numpy as np
-from util.dynam import brillouin_zone_modes
-from util.mismatch_models import full_band_diffuse_mismatch
+from interfacephonons.dynam import brillouin_zone_modes
+from interfacephonons.mismatch_models import full_band_diffuse_mismatch
 
 data = "examples/Ex1-Phonon-Wavepacket/Datafiles/"
 modes = []
@@ -1776,7 +1777,7 @@ The [user guide](examples/README.md) describes the steps.
 ├── examples/            Example scripts, input files and notebooks
 ├── figs/                Figures of this page, and make_figures.py that draws them
 ├── manual/              PDF manual (2021). It describes an earlier version of the code
-├── src/util/
+├── src/interfacephonons/
 │   ├── phonon_transport.py       Heat between pores with a phonon spectrum. Start here
 │   ├── phonon_spectrum.py        Spectra from phono3py, one mean free path, and the ray tracing over a spectrum
 │   ├── data/                     Phonon spectrum of silicon from phono3py, 100 to 600 K
@@ -1809,7 +1810,6 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── participation_ratio.py    Participation ratio of the modes, total and local
 │   ├── lammps_io.py              LAMMPS dumps, hessian and data files
 │   ├── mismatch_models.py        Acoustic and diffuse mismatch models
-│   ├── effective_medium.py       Earlier porous-medium formulas, see below
 │   └── generate_figs.py          Plotting helpers of Example 2
 └── tests/
 ```
@@ -1830,7 +1830,7 @@ Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` come
 
 ## References
 
-If you use the toolkit, please cite the papers on the method, [1] to [3].
+If you use the toolkit, please cite the papers on the method, [1] to [3], and the version of the code. [`CITATION.cff`](CITATION.cff) has both in a form that reference managers read.
 
 1. L. de Sousa Oliveira, S. A. Hosseini, A. Greaney, N. Neophytou. *Heat current anticorrelation effects leading to thermal conductivity reduction in nanoporous Si.* Physical Review B **102**, 205405 (2020). [doi:10.1103/PhysRevB.102.205405](https://doi.org/10.1103/PhysRevB.102.205405), [arXiv:2011.03404](https://arxiv.org/abs/2011.03404)
 2. S. A. Hosseini, A. Davies, I. Dickey, N. Neophytou, P. A. Greaney, L. de Sousa Oliveira. *Super-suppression of long phonon mean-free-paths in nano-engineered Si due to heat current anticorrelations.* Materials Today Physics **27**, 100719 (2022). [doi:10.1016/j.mtphys.2022.100719](https://doi.org/10.1016/j.mtphys.2022.100719), [arXiv:2110.11566](https://arxiv.org/abs/2110.11566)
@@ -1870,3 +1870,10 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 36. J. Carrete, B. Vermeersch, A. Katre, A. van Roekeghem, T. Wang, G. K. H. Madsen, N. Mingo. *almaBTE: A solver of the space-time dependent Boltzmann transport equation for phonons in structured materials.* Computer Physics Communications **220**, 351 (2017). [arXiv:1704.04142](https://arxiv.org/abs/1704.04142)
 37. Sources of the force constants, as given in the files. Silicon: W. Li, J. Carrete, N. A. Katcho, N. Mingo. *ShengBTE: A solver of the Boltzmann transport equation for phonons.* Computer Physics Communications **185**, 1747 (2014), [doi:10.1016/j.cpc.2014.02.015](https://doi.org/10.1016/j.cpc.2014.02.015). Germanium: Physical Review B **91**, 085202 (2015), [doi:10.1103/PhysRevB.91.085202](https://doi.org/10.1103/PhysRevB.91.085202)
 38. A. Fiorentino, P. Pegolo, S. Baroni, D. Donadio. *Effects of colored disorder on the heat conductivity of SiGe alloys from first principles.* Materials Cloud Archive **2025.59** (2025). [doi:10.24435/materialscloud:az-f5](https://doi.org/10.24435/materialscloud:az-f5), [arXiv:2408.05155](https://arxiv.org/abs/2408.05155)
+
+## License
+
+The code has the [MIT license](LICENSE). Two kinds of files come from others:
+
+- The silicon spectra in `src/interfacephonons/data` and Example 13 and the lifetimes in Example 14 were computed from an example of phono3py, which has a [BSD license](src/interfacephonons/data/LICENSE-phono3py.txt).
+- `SiCGe.tersoff` in Example 1 is the potential file that comes with [LAMMPS](https://www.lammps.org). It is not part of the installed package.

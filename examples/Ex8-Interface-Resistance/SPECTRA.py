@@ -14,8 +14,8 @@ import numpy as np
 from INTERFACE import contact_wave
 from PACKETS import DISTANCE, duration, initial, prepare
 
-from util.interface_conductance import crystal_mode_energy, smooth_spectrum
-from util.lammps_io import read_dump
+from interfacephonons.interface_conductance import crystal_mode_energy, smooth_spectrum
+from interfacephonons.lammps_io import read_dump
 
 THZ = 2e12 * np.pi
 PATIENCE = {'ge': 3, 'sic': 2}  # Waves need the time to travel this many times the way to the interface

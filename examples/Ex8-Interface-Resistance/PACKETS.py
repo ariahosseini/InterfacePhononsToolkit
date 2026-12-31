@@ -15,7 +15,7 @@ import numpy as np
 from CRYSTALS import CELLS, SYSTEMS, write
 from INTERFACE import load, read_box
 
-from util.interface_conductance import normal_packet
+from interfacephonons.interface_conductance import normal_packet
 
 CENTER, SIGMA = 0.5, 0.18  # Of the packet [1/angstrom]
 DISTANCE = {'ge': 300, 'sic': 120}  # From the start of the packet to the interface [angstrom]

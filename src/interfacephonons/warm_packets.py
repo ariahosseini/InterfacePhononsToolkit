@@ -28,7 +28,7 @@ is classical, so compare with classical lifetimes.
 Sources: packets in thermalized silicon, with the mean over runs: Beardo et al., Phys. Rev. B 110, 195438 (2024),
 arXiv:2406.04097. In Si/Ge: Rohskopf et al., arXiv:2108.04795. The difference of twin runs for one normal mode: Zheng et al.,
 Phys. Rev. E 102, 053311 (2020); as a method: Ciccotti and Jacucci (1975), see arXiv:2410.00212. The packet itself is Eq. 2 of
-P1 (Phys. Rev. B 102, 205405 (2020)), from util.transmission, util.wavepacket_3d or util.dynam.
+P1 (Phys. Rev. B 102, 205405 (2020)), from interfacephonons.transmission, interfacephonons.wavepacket_3d or interfacephonons.dynam.
 
 Units: any, if they are consistent. Times and lifetimes in ps in the example.
 """

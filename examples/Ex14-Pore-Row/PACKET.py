@@ -17,8 +17,8 @@ import numpy as np
 from STRUCTURE import CASES, LAYER, MASS, STEP, crystal, relaxed
 from TABLE import load
 
-from util.interface_conductance import EV, crystal_mode_energy
-from util.lammps_io import read_dump, write_data
+from interfacephonons.interface_conductance import EV, crystal_mode_energy
+from interfacephonons.lammps_io import read_dump, write_data
 
 LAYERS = 500  # Of crystal on each side of the relaxed row
 START, SIGMA = 250.0, 0.03  # Distance of the packet from the row [angstrom], and its width [1/angstrom]

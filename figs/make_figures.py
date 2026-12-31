@@ -27,27 +27,27 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
-from util.autocorrelation_func import acf_fft
-from util.confined_conductivity import (
+from interfacephonons.autocorrelation_func import acf_fft
+from interfacephonons.confined_conductivity import (
     film_cross_plane,
     film_in_plane,
     sphere,
     stack_cross_plane,
     wire_circular,
 )
-from util.dynam import acoustic_phonon, brillouin_zone_modes, dynamical_matrix, phonon_bands, wavepacket
-from util.hcacf_analysis import scattering_strength
-from util.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
-from util.normal_scattering import (
+from interfacephonons.dynam import acoustic_phonon, brillouin_zone_modes, dynamical_matrix, phonon_bands, wavepacket
+from interfacephonons.hcacf_analysis import scattering_strength
+from interfacephonons.mismatch_models import acoustic_mismatch, diffuse_mismatch, full_band_diffuse_mismatch
+from interfacephonons.normal_scattering import (
     NormalSpectrum,
     callaway_conductivity,
     drift_conductivity,
     pore_drift_acf,
     pore_drift_table,
 )
-from util.palisade import meet_row, mirror
-from util.phonon_ensemble import _emit, scatter, simulate_ensemble
-from util.phonon_spectrum import (
+from interfacephonons.palisade import meet_row, mirror
+from interfacephonons.phonon_ensemble import _emit, scatter, simulate_ensemble
+from interfacephonons.phonon_spectrum import (
     cumulative_conductivity,
     load_phono3py,
     load_silicon,
@@ -56,11 +56,11 @@ from util.phonon_spectrum import (
     multigray_conductivity,
     suppression_table,
 )
-from util.phonon_transport import transport
-from util.pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table, simulate_pores
-from util.ray_tracing import PT, PUBLISHED, random_half_space_direction
-from util.rough_surface import mean_specularity
-from util.scattering_limits import specular_wall_acf, wall_conductivity
+from interfacephonons.phonon_transport import transport
+from interfacephonons.pore_ray_tracing import PoreLattice, pore_spectrum_acf, pore_suppression_table, simulate_pores
+from interfacephonons.ray_tracing import PT, PUBLISHED, random_half_space_direction
+from interfacephonons.rough_surface import mean_specularity
+from interfacephonons.scattering_limits import specular_wall_acf, wall_conductivity
 
 HERE = Path(__file__).parent
 SW_SILICON = HERE.parent / "examples" / "Ex15-Phonon-Spectrum" / "Datafiles"
@@ -170,7 +170,7 @@ def fluctuations():
 def trajectory():
 
     """
-    One phonon between specular walls, traced with util.phonon_ensemble.scatter
+    One phonon between specular walls, traced with interfacephonons.phonon_ensemble.scatter
     """
 
     kn, alpha, rng = 2.5, 0.85, np.random.default_rng(1)

@@ -15,8 +15,8 @@ from pathlib import Path
 import numpy as np
 from CRYSTALS import CELLS, SYSTEMS, box_vectors, crystal, write
 
-from util.interface_conductance import Interface, crystal_from_hessian, normal_bands
-from util.lammps_io import box_from_bounds, read_dump
+from interfacephonons.interface_conductance import Interface, crystal_from_hessian, normal_bands
+from interfacephonons.lammps_io import box_from_bounds, read_dump
 
 # Layers of each crystal in the region. The misfit of Si/SiC still moves atoms 15 angstrom from the interface
 DEPTH = {('ge', '001'): (6, 6), ('ge', '110'): (6, 6), ('ge', '111'): (6, 6),

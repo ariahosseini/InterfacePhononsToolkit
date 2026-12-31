@@ -16,7 +16,7 @@ Units: lengths in angstrom, transmission as a number of modes [unit-less] or per
 import numpy as np
 from scipy.special import erf
 
-from util.interface_conductance import Crystal, Interface
+from interfacephonons.interface_conductance import Crystal, Interface
 
 WIDTH_10_90 = 2 * 1.2815515655446004  # Standard deviations between 10 % and 90 % of an error function [unit-less]
 
@@ -166,7 +166,7 @@ def mass_interface(crystal: Crystal, basis: np.ndarray, plane: np.ndarray, cells
 
     :arg
         crystal: Crystal
-            Force constants for atoms of mass 1 [g/mol / s^2], see util.interface_conductance.crystal_from_hessian
+            Force constants for atoms of mass 1 [g/mol / s^2], see interfacephonons.interface_conductance.crystal_from_hessian
     """
 
     return _on_a_lattice((crystal, crystal), basis, plane, cells, layers, upper, masses, loss, at_rest=False)
@@ -184,7 +184,7 @@ def joined_interface(lower: Crystal, higher: Crystal, basis: np.ndarray, plane: 
 
     :arg
         lower, higher: Crystal
-            Force constants for atoms of mass 1 [g/mol / s^2], see util.interface_conductance.crystal_from_hessian, both
+            Force constants for atoms of mass 1 [g/mol / s^2], see interfacephonons.interface_conductance.crystal_from_hessian, both
             with the vectors of the common lattice
         basis: np.ndarray
             Positions of the sites of a cell [angstrom], shape (sites, 3)
