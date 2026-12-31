@@ -62,7 +62,9 @@ class PhononSpectrum:
     lifetime: mean lifetime [s]. Zero for modes that carry no heat
     frequency: not angular [THz], or None if it is not known. Only "distribution" needs it
     wave_number: length of the wave vector in the first Brillouin zone, 2 pi over the wavelength [rad/m], or None if it is
-        not known. Only rough surfaces need it
+        not known. Only rough surfaces and interfaces need it
+    band: number of the band at each wave vector, from 0 in the order of the frequency, or None if it is not known. Only
+        interface_crossing.py uses it
     """
 
     heat_capacity: np.ndarray
@@ -70,6 +72,7 @@ class PhononSpectrum:
     lifetime: np.ndarray
     frequency: np.ndarray | None = field(default=None, kw_only=True)
     wave_number: np.ndarray | None = field(default=None, kw_only=True)
+    band: np.ndarray | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         arrays = [np.asarray(values, dtype=float).ravel() for values in (self.heat_capacity, self.speed, self.lifetime)]
@@ -86,6 +89,10 @@ class PhononSpectrum:
             self.wave_number = np.asarray(self.wave_number, dtype=float).ravel()
             if len(self.wave_number) != len(self.speed) or not np.all(np.isfinite(self.wave_number) & (self.wave_number >= 0)):
                 raise ValueError("wave_number must be finite, not negative, and have one entry per mode")
+        if self.band is not None:
+            self.band = np.asarray(self.band, dtype=int).ravel()
+            if len(self.band) != len(self.speed):
+                raise ValueError("band must have one entry per mode")
 
     @property
     def mean_free_path(self) -> np.ndarray:
@@ -160,7 +167,7 @@ def load_phono3py(path, temperature: float, classical: bool = False, isotopes: b
             False leaves out the scattering by isotopes, as in molecular dynamics with one mass for each element
         cell: array_like
             Vectors of the primitive cell in its rows, as "primitive_cell" in phono3py.yaml [angstrom], shape (3, 3). The
-            hdf5 file does not have them. They give the wave numbers, which only rough surfaces need
+            hdf5 file does not have them. They give the wave numbers, which only rough surfaces and interfaces need
     :returns
         spectrum: PhononSpectrum
     """
@@ -197,7 +204,7 @@ def load_phono3py(path, temperature: float, classical: bool = False, isotopes: b
     capacity = capacity*ELECTRONVOLT*weight[:, None]/(weight.sum()*volume)
     lifetime = np.divide(1e-12, 4*np.pi*gamma, out=np.zeros_like(gamma), where=gamma > 0)
     return PhononSpectrum(capacity, np.linalg.norm(velocity, axis=-1)*100, lifetime, frequency=frequency,
-                          wave_number=wave_number)
+                          wave_number=wave_number, band=np.tile(np.arange(gamma.shape[1]), len(gamma)))
 
 
 def load_silicon(temperature: float = 300, classical: bool = False, isotopes: bool = True) -> PhononSpectrum:

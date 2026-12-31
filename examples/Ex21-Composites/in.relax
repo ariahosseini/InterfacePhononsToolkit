@@ -1,0 +1,13 @@
+# Cubic cell of a diamond crystal at zero pressure, in the format that phono3py reads: unitcell.lammps
+units metal
+lattice diamond ${a}
+region cell prism 0 1 0 1 0 1 0 0 0
+create_box 1 cell
+create_atoms 1 box
+labelmap atom 1 ${symbol}
+mass 1 ${m}
+pair_style tersoff
+pair_coeff * * SiCGe.tersoff ${element}
+fix relax all box/relax aniso 0.0 fixedpoint 0 0 0
+minimize 0 1e-12 1000 10000
+write_data unitcell.lammps nocoeff

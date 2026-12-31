@@ -214,3 +214,17 @@ Run `./run.sh` to compute the thermal resistance of Si/Ge [001] interfaces with 
 [4] MASSES.py does the same for silicon with two masses, which needs no relaxed structures: with the Stillinger-Weber and Tersoff potentials (in.silicon) and with the forces of two examples of phono3py. The file `masses` lists the cases.
 
 [5] TABLE.py puts the tables together and PLOT.py draws the figure. `python PLOT.py` alone draws figs/mixed_interface.png from the tables in Datafiles, without LAMMPS.
+
+## Ex21-Composites
+
+Run `./run.sh` to compute the conductivity of Si/Ge superlattices and of silicon with germanium spheres or wires, from the Tersoff potential to the ray tracing, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages and phono3py, which needs Python 3.11 (`pip install lammps mpich phono3py`), and takes about 50 minutes on 4 cores. `./run.sh 15` uses a coarse grid of wave vectors for the crystals and takes about 5 minutes.
+
+[1] The scripts of Example 8 relax the flat Si/Ge [001] interface and write its force constants.
+
+[2] in.relax, in.force and phono3py give the frequencies, velocities and lifetimes of both crystals with the same potential, as in Example 15.
+
+[3] TABLE.py finds the phonons on both sides of the interface, 30 x 30 in-plane wave vectors at 68 frequencies, and their S matrix. This takes a minute. `waves.npz` (6 MB) has all of it, and `angles.ge-001.csv.gz` the transmission by side, band, frequency and angle.
+
+[4] SUPERLATTICE.py and NANOCOMPOSITE.py trace the phonons for periods and diameters from 5 nm to 2 µm. They take about 2 minutes each and print and write tables. They read the spectra and `angles.ge-001.csv.gz` from Datafiles. NANOCOMPOSITE.py needs nothing else, and SUPERLATTICE.py leaves out the model `waves` if there is no `waves.npz` in the folder.
+
+PLOT.py draws figs/composites.png from the tables in Datafiles.
