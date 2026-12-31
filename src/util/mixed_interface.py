@@ -162,11 +162,30 @@ def mass_interface(crystal: Crystal, basis: np.ndarray, plane: np.ndarray, cells
     Interface between two crystals that differ only in the mass of their atoms, with any arrangement of the two masses
 
     The force constants and the lattice are those of one crystal everywhere. This is how Tian, Esfarjani and Chen, Phys.
-    Rev. B 86, 235304 (2012), treat Si/Ge. It needs no relaxed structure.
+    Rev. B 86, 235304 (2012), treat Si/Ge. It needs no relaxed structure. See joined_interface for the arguments.
 
     :arg
         crystal: Crystal
             Force constants for atoms of mass 1 [g/mol / s^2], see util.interface_conductance.crystal_from_hessian
+    """
+
+    return _on_a_lattice((crystal, crystal), basis, plane, cells, layers, upper, masses, loss, at_rest=False)
+
+
+def joined_interface(lower: Crystal, higher: Crystal, basis: np.ndarray, plane: np.ndarray, cells: int, layers: int,
+                     upper: np.ndarray, masses, loss: float = 1e-6) -> Interface:
+
+    """
+    Interface between two crystals with their own force constants, with any arrangement of their atoms on one lattice
+
+    Two atoms of the same crystal have the force constant of that crystal, and two atoms of different ones have the mean
+    of both. The force of each atom on itself follows from the rule that no force acts when all atoms move together. It
+    needs no relaxed structure. The mean is an approximation, and strain is left out.
+
+    :arg
+        lower, higher: Crystal
+            Force constants for atoms of mass 1 [g/mol / s^2], see util.interface_conductance.crystal_from_hessian, both
+            with the vectors of the common lattice
         basis: np.ndarray
             Positions of the sites of a cell [angstrom], shape (sites, 3)
         plane: np.ndarray
@@ -176,35 +195,54 @@ def mass_interface(crystal: Crystal, basis: np.ndarray, plane: np.ndarray, cells
         layers: int
             Layers of the region, with at least one pure layer at each end
         upper: np.ndarray
-            True for atoms with the second mass, sorted by layer, then cell, then site, shape (layers * cells^2 * sites,)
+            True for atoms of the higher crystal, sorted by layer, then cell, then site, shape (layers * cells^2 * sites,)
         masses: list
-            Mass of the lower and of the upper crystal [g/mol]
+            Mass of an atom of the lower and of the higher crystal [g/mol]
         loss: float
             See Interface
     """
 
+    return _on_a_lattice((lower, higher), basis, plane, cells, layers, upper, masses, loss, at_rest=True)
+
+
+def _on_a_lattice(crystals, basis, plane, cells, layers, upper, masses, loss, at_rest):
+    """The Interface of mass_interface and joined_interface"""
     upper, plane = np.asarray(upper, dtype=bool), np.asarray(plane, dtype=float)
-    size, count = crystal.blocks.shape[1], cells ** 2
+    size, count = crystals[0].blocks.shape[1], cells ** 2
+    sites, num = size // 3, layers * count * size // 3
     ends = upper.reshape(layers, -1)
     if ends[0].any() or not ends[-1].all():
         raise ValueError("the first layer has to be pure lower crystal and the last one pure upper crystal")
-    lift = crystal.vectors[crystal.steps == 1][0]  # From a cell to one in the next layer
+    lift = crystals[0].vectors[crystals[0].steps == 1][0]  # From a cell to one in the next layer
     corner = np.stack(np.meshgrid(range(cells), range(cells), indexing='ij'), -1).reshape(-1, 2)
     origin = np.pad(corner @ plane, ((0, 0), (0, 1))) + np.arange(layers)[:, None, None] * lift
 
-    weight = np.repeat(1 / np.sqrt(np.where(upper, masses[1], masses[0])), 3)
-    matrix = np.zeros((layers * count * size,) * 2)
-    for block, vector, step in zip(crystal.blocks, crystal.vectors, crystal.steps):
-        moved = np.rint((vector - step * lift)[:2] @ np.linalg.inv(plane)).astype(int)
-        target = (corner + moved) % cells @ [cells, 1]
-        for layer in range(max(0, -step), min(layers, layers - step)):
-            for a, b in enumerate(target):
-                row, column = size * (layer * count + a), size * ((layer + step) * count + b)
-                matrix[row:row + size, column:column + size] += block
-    matrix *= weight[:, None] * weight
+    pairs = {}  # Blocks of both crystals for each cell (in-plane steps, layers up)
+    for n, crystal in enumerate(crystals):
+        moved = (crystal.vectors - crystal.steps[:, None] * lift) @ np.linalg.inv(np.pad(plane, (0, 1)) + np.diag([0, 0, 1]))
+        if np.abs(moved - np.rint(moved)).max() > 1e-2 or np.abs(moved[:, 2]).max() > 1e-2:
+            raise ValueError("the vectors of a crystal are not on the common lattice")
+        for block, (a, b, _), step in zip(crystal.blocks, np.rint(moved).astype(int), crystal.steps):
+            pairs.setdefault((a, b, int(step)), np.zeros((2, size, size)))[n] += block
+    matrix = np.zeros((num, 3, num, 3))
+    kind = upper.astype(int)
+    for (a, b, step), (first, second) in pairs.items():
+        blocks = np.array([first, (first + second) / 2, second]).reshape(3, sites, 3, sites, 3).transpose(0, 1, 3, 2, 4)
+        target = (corner + (a, b)) % cells @ [cells, 1]
+        below = np.arange(max(0, -step), min(layers, layers - step))[:, None]
+        rows = sites * (below * count + np.arange(count)).ravel()[:, None, None] + np.arange(sites)[:, None]
+        columns = sites * ((below + step) * count + target).ravel()[:, None, None] + np.arange(sites)
+        rows, columns = np.broadcast_arrays(rows, columns)
+        chosen = blocks[kind[rows] + kind[columns], np.arange(sites)[:, None], np.arange(sites)]
+        np.add.at(matrix.transpose(0, 2, 1, 3), (rows, columns), chosen)
+    mass = np.where(upper, masses[1], masses[0])
+    weight = np.repeat(1 / np.sqrt(mass), 3)
+    matrix = matrix.reshape(3 * num, 3 * num)
+    matrix *= weight[:, None]
+    matrix *= weight
 
-    sides = [Crystal(crystal.blocks / mass, crystal.vectors, crystal.steps) for mass in masses]
+    sides = [Crystal(one.blocks / m, one.vectors, one.steps) for one, m in zip(crystals, masses)]
     positions = (origin[:, :, None] + np.asarray(basis)).reshape(-1, 3)
 
-    return Interface(*sides, matrix, positions, plane * cells, plane * cells, len(positions), origin[0, :, :2],
-                     origin[-1, :, :2], loss=loss)
+    return Interface(*sides, matrix, positions, plane * cells, plane * cells, num, origin[0, :, :2], origin[-1, :, :2],
+                     masses=mass if at_rest else None, loss=loss)

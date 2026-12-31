@@ -4,7 +4,8 @@ Plot the tables of TABLE.py
 usage: PLOT.py [tables] [figure]        by default Datafiles and figs/mixed_interface.png of the repository
 
 (a) Slices of a flat, a mixed and a rough interface, drawn from the same functions as the simulated ones. (b) Transmission
-of all modes with the Tersoff potential, and with forces from density functional theory (DFT). (c) Resistance of the interface alone against the width of the disorder, with the measured value.
+of all modes with the Tersoff potential, and with the forces of both crystals from density functional theory (DFT, "sige" of
+MASSES.py). (c) Resistance of the interface alone against the width of the disorder, with the measured value.
 """
 
 import csv
@@ -66,7 +67,7 @@ def spectra(ax, table):
     ax.fill_between(omega, np.minimum(silicon, other), color='#e9e9e9', lw=0, label='Most that can pass (Tersoff)')
     for system, kind, color, line, name in (
             ('mix2', 'flat', INK, '-', 'Flat'), ('mix6', 'd80', BLUE, '-', 'Mixed, 0.8 nm'),
-            ('mix6', 'd300', ORANGE, '-', 'Mixed, 3 nm'), ('lda6', 'flat', INK, (0, (2, 1.5)), 'Flat, forces from DFT')):
+            ('mix6', 'd300', ORANGE, '-', 'Mixed, 3 nm'), ('sige6', 'flat', INK, (0, (2, 1.5)), 'Flat, forces from DFT')):
         ax.plot(*mean(system, kind), color=color, lw=1.6, ls=line, label=name)
     ax.set(xlim=(0, 10.5), ylim=(0, 15.5), xlabel='Frequency (THz)', ylabel='Transmission of all modes (nm$^{-2}$)')
     ax.legend(loc='upper left')
@@ -77,13 +78,13 @@ def resistance(ax, table):
     ax.axhspan(low, high, color='#e9e9e9', lw=0)
     ax.text(0.13, high - 0.06, 'Measured, mixed over about 0.8 nm', color=MUTED, fontsize=7, va='top')
     room = [r for r in table if r['temperature_K'] == '300']
-    for system, name in (('mix2', 'Flat'), ('lda6', 'Flat, forces from DFT')):
+    for system, name in (('mix2', 'Flat'), ('sige6', 'Flat, forces from DFT')):
         flat = float(next(r for r in room if r['system'] == system and r['kind'] == 'flat')['R_m2K/GW'])
         ax.axhline(flat, color=INK, lw=1, ls='-' if system == 'mix2' else (0, (2, 1.5)))
         ax.text(0.13, flat + 0.05, name, color=INK, fontsize=7, va='bottom')
     for system, letter, color, marker, line, name in (
             ('mix', 'd', BLUE, 'o', '-', 'Mixed by interdiffusion (width 10 to 90 %)'),
-            ('lda', 'd', BLUE, 'o', (0, (2, 1.5)), 'The same, forces from DFT'),
+            ('sige', 'd', BLUE, 'o', (0, (2, 1.5)), 'The same, forces from DFT'),
             ('mix', 'a', ORANGE, 's', '-', 'Layer of 1:1 alloy (thickness)'),
             ('mix', 'r', AQUA, '^', '-', 'Rough (2.56 times the rms height)')):
         points = {}
@@ -94,7 +95,7 @@ def resistance(ax, table):
         x = sorted(points)
         y, error = np.transpose([points[size] for size in x])
         ax.errorbar(x, y, error, color=color, marker=marker, ms=4.5, lw=1.4, ls=line, capsize=2, label=name,
-                    mfc='white' if system == 'lda' else color)
+                    mfc='white' if system == 'sige' else color)
     ax.set(xscale='log', xlim=(0.12, 9), ylim=(1, 8.6), xlabel='Width of the disorder (nm)',
            ylabel='Resistance of the interface, R (m$^2$ K/GW)')
     ax.set_xticks([0.2, 0.5, 1, 2, 5], ['0.2', '0.5', '1', '2', '5'])

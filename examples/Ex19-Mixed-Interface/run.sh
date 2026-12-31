@@ -1,9 +1,9 @@
 #!/bin/bash
 # Transmission and thermal resistance of Si/Ge [001] interfaces with atomic mixing or roughness, in ./run
 # usage: ./run.sh [cases]      for example ./run.sh mix6-001-d80s1. STRUCTURE.py explains the names. JOBS cases run at the
-#                              same time, 4 by default, with up to 1.5 GB of memory each
+#                              same time, 4 by default, with up to 2 GB of memory each
 # LMP is the LAMMPS command. It needs the MANYBODY and PHONON packages. Without cases, it also needs phono3py 4.16 and
-# access to PyPI, for the forces from density functional theory.
+# access to PyPI and almabte.bitbucket.io, for the forces from density functional theory.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -46,7 +46,7 @@ if [[ ! -f hessian.$flat-1-upper ]]; then  # The flat interface and both crystal
 fi
 printf '%s\n' ${@:-$(cat "$here/cases")} | xargs -P "$JOBS" -L 1 bash -c 'sample "$1"' _
 
-if [[ $# == 0 ]]; then  # Silicon with two masses, see MASSES.py
+if [[ $# == 0 ]]; then  # Without relaxed structures, see MASSES.py
     cp "$here/../Ex15-Phonon-Spectrum/Si.sw" .
     for name in sw tersoff; do
         python "$here/MASSES.py" data $name
@@ -57,6 +57,13 @@ if [[ $# == 0 ]]; then  # Silicon with two masses, see MASSES.py
         tar xzf phono3py-4.16.0.tar.gz phono3py-4.16.0/example/Si-LDA phono3py-4.16.0/example/Si-PBEsol
         python "$here/MASSES.py" dft phono3py-4.16.0/example/Si-LDA lda
         python "$here/MASSES.py" dft phono3py-4.16.0/example/Si-PBEsol pbesol
+    fi
+    if [[ ! -f germanium.almabte.npz ]]; then  # Only two files of each crystal. The others are not needed
+        for name in Si Ge; do
+            curl -fsSLO --retry 3 "https://almabte.bitbucket.io/database/$name.tar.xz"
+            tar xJf $name.tar.xz $name/POSCAR $name/FORCE_CONSTANTS
+        done
+        python "$here/MASSES.py" almabte Si Ge
     fi
     xargs -P "$JOBS" -L 1 python "$here/MASSES.py" green < "$here/masses"
 fi

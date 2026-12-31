@@ -203,7 +203,7 @@ Run `./run.sh` to compute the transmission of every phonon against its angle at 
 
 ## Ex19-Mixed-Interface
 
-Run `./run.sh` to compute the thermal resistance of Si/Ge [001] interfaces with atomic mixing or roughness in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), and phono3py 4.16 and access to PyPI for the check with forces from density functional theory. Everything takes about an hour and a half on 4 cores. `./run.sh mix4-001-d80s1` does one structure, without the check.
+Run `./run.sh` to compute the thermal resistance of Si/Ge [001] interfaces with atomic mixing or roughness in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), and phono3py 4.16 and access to PyPI and almabte.bitbucket.io for the forces from density functional theory. Everything takes about three hours on 4 cores. `./run.sh mix4-001-d80s1` does one structure, without those forces.
 
 [1] The scripts of Example 8 relax the flat interface and write the force constants of both crystals.
 
@@ -211,7 +211,7 @@ Run `./run.sh` to compute the thermal resistance of Si/Ge [001] interfaces with 
 
 [3] MIXED.py cuts out both interfaces and computes the transmission of all modes from their force constants.
 
-[4] MASSES.py does the same for silicon with two masses, which needs no relaxed structures: with the Stillinger-Weber and Tersoff potentials (in.silicon) and with the forces of two examples of phono3py. The file `masses` lists the cases.
+[4] MASSES.py does the same without relaxed structures. With the forces of silicon and germanium from the database of almaBTE, each crystal has its own force constants (`sige`). With the Stillinger-Weber and Tersoff potentials (in.silicon), two examples of phono3py and the silicon of almaBTE, all atoms have those of silicon and only the masses differ. The file `masses` lists the cases.
 
 [5] TABLE.py puts the tables together and PLOT.py draws the figure. `python PLOT.py` alone draws figs/mixed_interface.png from the tables in Datafiles, without LAMMPS.
 

@@ -1382,20 +1382,20 @@ Real interfaces are not flat. The Si/Ge interface that was measured in [[12](#re
 
 ![Mixed and rough Si/Ge interfaces, their transmission and their resistance](figs/mixed_interface.png)
 
-*(a) One plane of atoms at a flat, a mixed and a rough interface. (b) Transmission of all modes, Tersoff potential unless noted. Gray: the smaller of the two numbers of modes, the most that can pass without a change of frequency. (c) Resistance of the interface alone at 300 K. Bars: standard error over the samples, mostly smaller than the symbols. Gray: measured [[12](#references)]. DFT: silicon with two masses and forces from density functional theory, see below.*
+*(a) One plane of atoms at a flat, a mixed and a rough interface. (b) Transmission of all modes, Tersoff potential unless noted. Gray: the smaller of the two numbers of modes, the most that can pass without a change of frequency. (c) Resistance of the interface alone at 300 K. Bars: standard error over the samples, mostly smaller than the symbols. Gray: measured [[12](#references)]. DFT: forces of silicon and germanium from density functional theory, see below.*
 
 At 300 K, mean and standard error:
 
-| Interface | $`h`$ (MW/m²/K) | Interface alone, $`R`$ (m²K/GW) | $`R`$ with forces from DFT |
+| Interface | $`h`$, Tersoff (MW/m²/K) | Interface alone, $`R`$, Tersoff (m²K/GW) | $`R`$ with forces from DFT |
 | --- | --- | --- | --- |
-| Flat | 307 | 2.20 | 4.56 |
-| Mixed, 0.3 nm | 351 | 1.80 ± 0.01 | 3.55 ± 0.04 |
+| Flat | 307 | 2.20 | 5.73 |
+| Mixed, 0.3 nm | 351 | 1.80 ± 0.01 | 4.44 ± 0.01 |
 | Mixed, 0.55 nm | 349 | 1.82 ± 0.02 |  |
-| **Mixed, 0.8 nm, as in the experiment** | 330 | 1.98 ± 0.02 | 3.47 ± 0.01 |
-| Mixed, 1.5 nm | 282 | 2.50 ± 0.03 | 4.03 ± 0.02 |
-| Mixed, 3 nm | 213 | 3.65 ± 0.02 | 5.25 ± 0.06 |
+| **Mixed, 0.8 nm, as in the experiment** | 330 | 1.98 ± 0.02 | 4.71 ± 0.06 |
+| Mixed, 1.5 nm | 282 | 2.50 ± 0.03 | 5.35 ± 0.01 |
+| Mixed, 3 nm | 213 | 3.65 ± 0.02 | 7.04 ± 0.03 |
 | Mixed, 6 nm | 149 | 5.64 ± 0.03 |  |
-| Alloy, two planes of atoms | 350 | 1.81 ± 0.01 | 3.62 ± 0.02 |
+| Alloy, two planes of atoms | 350 | 1.81 ± 0.01 | 4.50 ± 0.03 |
 | Alloy, 1.1 nm | 276 | 2.58 ± 0.01 |  |
 | Alloy, 2.8 nm | 192 | 4.15 ± 0.01 |  |
 | Rough, 0.14 nm rms | 359 | 1.74 ± 0.01 |  |
@@ -1405,10 +1405,22 @@ At 300 K, mean and standard error:
 
 - **A little disorder helps.** On a flat interface, a phonon has to keep its wave vector in the plane, and many have no partner on the other side. Disorder lifts this rule. The best that can come of it is a phonon that forgets where it came from: it leaves through any of the $`M_1+M_2`$ open modes with the same probability, so $`\mathcal{T}=M_1M_2/(M_1+M_2)`$ (`diffuse_limit`, the diffuse mismatch model for the full bands). That gives 1.62 m²K/GW, and rough interfaces come close to it.
 - **Much disorder hurts.** A thick mixed layer scatters more than once. Its resistance passes that of the flat interface at a width of about 1.1 nm (interdiffusion) or 0.7 nm (alloy layer).
-- **It does not explain the measurement.** At the 0.8 nm that were seen in the microscope, mixing makes the resistance smaller, not larger. To reach 4.1 m²K/GW, the interface would have to be mixed over 3.7 nm, or hold 2.8 nm of alloy. For the lower end of the error, 2.9, it takes 2.0 and 1.5 nm.
-- **The potential matters more.** With forces from density functional theory the flat interface has 4.56 m²K/GW, and 3.47 when it is mixed over 0.8 nm. Both are within the error of the measurement. The transverse phonons at the edge of the zone (X) are at 4.1 THz with these forces and at 6.9 THz with the Tersoff potential, which has too many modes that carry heat between 4 and 7 THz.
+- **It does not explain the measurement.** With the Tersoff potential, at the 0.8 nm that were seen in the microscope, mixing makes the resistance smaller, not larger. To reach 4.1 m²K/GW, the interface would have to be mixed over 3.7 nm, or hold 2.8 nm of alloy. For the lower end of the error, 2.9, it takes 2.0 and 1.5 nm.
+- **The potential matters more.** With forces from density functional theory (DFT) the flat interface has 5.73 m²K/GW, and 4.71 ± 0.06 when it is mixed over 0.8 nm. The measured 4.1 has an error that reaches from 2.9 to 5.6, so the mixed interface agrees with it and the flat one is just above. The transverse phonons of silicon at the edge of the zone (X) are at 4.6 THz with these forces and at 6.9 THz with the Tersoff potential, which has too many modes that carry heat between 4 and 7 THz.
 
-**The check with DFT.** `mass_interface` gives all atoms the force constants of silicon and only changes the mass, as in [[28](#references)]. The forces come from the example Si-LDA of phono3py. Two mixed planes of atoms raise 1/R by 24 % with the Stillinger-Weber potential and by 26 % with DFT, against about 20 % and 30 % in [[28](#references)]. The flat interface has 1/R = 219 MW/m²/K, against 209 there. The shortcut has a price: with the Tersoff potential, it gives 2.72 m²K/GW for the flat interface instead of 2.20. If the error is as large with DFT, the flat interface has about 3.7 and the mixed one about 2.8, the lower end of the measurement. To know, one needs first-principles forces for germanium and for Si-Ge bonds, which are not in the repository.
+**Forces from DFT.** Silicon and germanium each have their own force constants, from the [database of almaBTE](https://almabte.bitbucket.io/database/) [[36](#references), [37](#references)]. `run.sh` downloads them, they are not in the repository. All pairs of atoms in them are kept: a trial without those further apart than 1.45 lattice constants gave 4.9 instead of 5.7 for the flat interface. For Si-Ge pairs there is no such file, and `joined_interface` takes the mean of the two crystals. With the Tersoff potential, where the true bonds are known, the mean gives 2.20 for the flat interface and 1.99 for the one mixed over 0.8 nm (one sample). The relaxed structures have 2.20 and 1.98 ± 0.02. With DFT, a separate calculation of a crystal of virtual atoms, halfway between Si and Ge, is available [[38](#references)]. Its phonon frequencies agree with those of the mean within about 4 %. With its forces for the Si-Ge pairs, the resistance of the flat interface changes by 0.5 % (calculated outside this repository).
+
+**Silicon with two masses.** `mass_interface` gives all atoms the force constants of silicon and only changes the mass, as in [[28](#references)]:
+
+| $`R`$ (m²K/GW) | Flat | Mixed, 0.8 nm |
+| --- | --- | --- |
+| DFT, silicon of almaBTE | 4.63 | 3.74 ± 0.03 |
+| DFT, the same with germanium's own forces | 5.73 | 4.71 ± 0.06 |
+| DFT, example Si-LDA of phono3py | 4.56 | 3.47 ± 0.01 |
+| Tersoff, silicon | 2.72 | |
+| Tersoff, with germanium's own forces | 2.20 | 1.98 ± 0.02 |
+
+So the shortcut errs in opposite directions: germanium's own forces raise the resistance with DFT and lower it with Tersoff. With the forces of Si-LDA, two mixed planes of atoms raise 1/R by 26 %, and by 24 % with the Stillinger-Weber potential, against about 30 % and 20 % in [[28](#references)]. The flat interface has 1/R = 219 MW/m²/K, against 209 there.
 
 ```python
 import numpy as np
@@ -1428,7 +1440,7 @@ for thickness in (0, 2):
 # flat [2.7 2.5], then with two mixed layers [2.9 5.6]
 ```
 
-**Limits.** The calculation is harmonic, and Si and Ge share one lattice constant in the plane. A germanium film of 250 nm like the measured one is far too thick for that and has misfit dislocations, which should add resistance. The random structures repeat every 2.4 nm; 1.6 nm gives the same within 2 %.
+**Limits.** The calculation is harmonic, and Si and Ge share one lattice constant in the plane. A germanium film of 250 nm like the measured one is far too thick for that and has misfit dislocations, which should add resistance. The random structures repeat every 2.4 nm; 1.6 nm gives the same within 2 %. With DFT, each crystal has the forces of its own lattice constant, so strain is left out, and the Si-Ge bonds are the mean of both crystals.
 
 ### Packets localized in all three directions
 
@@ -1751,7 +1763,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex16-Rough-Pores`](examples/Ex16-Rough-Pores) | Silicon between pores with a roughness from 0 to 1 nm: long waves see a mirror, short ones a rough surface. Conductivity, share of the low frequencies and dip. About 3 minutes on 4 cores. |
 | [`Ex17-Pore-Stack`](examples/Ex17-Pore-Stack) | Packets between two, four and eight rows of pores in silicon, as waves and as particles, and the HCACF of the same crystals. About an hour on 4 cores. Needs LAMMPS. |
 | [`Ex18-Transmission-Angle`](examples/Ex18-Transmission-Angle) | Transmission of every phonon against frequency and angle at Si/Ge and annealed Si/3C-SiC interfaces, against elasticity for long waves. About 40 minutes on 4 cores. Needs LAMMPS. |
-| [`Ex19-Mixed-Interface`](examples/Ex19-Mixed-Interface) | Si/Ge interfaces with atomic mixing or roughness: transmission and thermal resistance, and a check with forces from density functional theory. About an hour and a half on 4 cores. Needs LAMMPS, and phono3py for the check. |
+| [`Ex19-Mixed-Interface`](examples/Ex19-Mixed-Interface) | Si/Ge interfaces with atomic mixing or roughness: transmission and thermal resistance, also with forces from density functional theory. About three hours on 4 cores. Needs LAMMPS, and phono3py for a check. |
 | [`Ex20-Membranes`](examples/Ex20-Membranes) | Silicon membranes with aligned and staggered holes and with random holes of many sizes against published Monte Carlo results and measurements, and pores at random places and of mixed sizes against a lattice: conductivity and dip. About 4 minutes on 4 cores. |
 | [`Ex21-Composites`](examples/Ex21-Composites) | Si/Ge superlattices, and silicon with germanium spheres or wires, by ray tracing with the transmission of the interface from the atoms. About 50 minutes on 4 cores. Needs LAMMPS and phono3py. `NANOCOMPOSITE.py` alone takes 2 minutes and needs neither. |
 | [`Ex22-Warm-Packet`](examples/Ex22-Warm-Packet) | A packet at a row of pores in silicon at 300 K, against the same packet at 0 K with the lifetimes of the phonons. About an hour and a quarter on 4 cores. Needs LAMMPS. |
@@ -1855,3 +1867,6 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 33. I. Savić, D. Donadio, F. Gygi, G. Galli. *Dimensionality and heat transport in Si-Ge superlattices.* Applied Physics Letters **102** (2013). [doi:10.1063/1.4792748](https://doi.org/10.1063/1.4792748), [arXiv:1903.09855](https://arxiv.org/abs/1903.09855)
 34. A. Beardo, P. Desmarchelier, C.-N. Tsai, P. Rawte, K. Termentzidis, M. I. Hussein. *Resonant phonons: localization in a structurally ordered crystal.* Physical Review B **110**, 195438 (2024). [arXiv:2406.04097](https://arxiv.org/abs/2406.04097)
 35. Z. Zheng, Y. Li, X. Chen, Y. Chen. *Efficient perturbation-tracking method for directly probing the spectral phonon properties from molecular dynamics simulations.* Physical Review E **102**, 053311 (2020). [doi:10.1103/PhysRevE.102.053311](https://doi.org/10.1103/PhysRevE.102.053311)
+36. J. Carrete, B. Vermeersch, A. Katre, A. van Roekeghem, T. Wang, G. K. H. Madsen, N. Mingo. *almaBTE: A solver of the space-time dependent Boltzmann transport equation for phonons in structured materials.* Computer Physics Communications **220**, 351 (2017). [arXiv:1704.04142](https://arxiv.org/abs/1704.04142)
+37. Sources of the force constants, as given in the files. Silicon: W. Li, J. Carrete, N. A. Katcho, N. Mingo. *ShengBTE: A solver of the Boltzmann transport equation for phonons.* Computer Physics Communications **185**, 1747 (2014), [doi:10.1016/j.cpc.2014.02.015](https://doi.org/10.1016/j.cpc.2014.02.015). Germanium: Physical Review B **91**, 085202 (2015), [doi:10.1103/PhysRevB.91.085202](https://doi.org/10.1103/PhysRevB.91.085202)
+38. A. Fiorentino, P. Pegolo, S. Baroni, D. Donadio. *Effects of colored disorder on the heat conductivity of SiGe alloys from first principles.* Materials Cloud Archive **2025.59** (2025). [doi:10.24435/materialscloud:az-f5](https://doi.org/10.24435/materialscloud:az-f5), [arXiv:2408.05155](https://arxiv.org/abs/2408.05155)
