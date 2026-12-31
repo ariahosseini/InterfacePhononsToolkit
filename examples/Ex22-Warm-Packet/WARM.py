@@ -6,7 +6,7 @@ usage, in the folder with the files that run.sh of Example 14 makes for the row 
     WARM.py write <packet>      writes data.<packet> for in.warm: row, or crystal without pores
     WARM.py lifetimes <file>    reads the lifetimes from the hdf5 file of phono3py and writes lifetimes.csv
     WARM.py analyse <packet>    reads the output of in.warm at 300 K (seeds 1, 2, ...) and at 0 K (seed 0, only for the row),
-                                writes waves.<packet>.csv, decay.<packet>.csv and map.<packet>.npz
+                                writes waves.<packet>.csv, decay.<packet>.csv, map.<packet>.npz and atoms.<packet>.npz
 
 The odd part of the motion is first averaged along the pores: the packet has the same phase there. It is then projected on the
 phonons of the crystal on each side, as in Example 14. The model to compare with takes the S matrix of the row at 0 K and lets
@@ -43,6 +43,7 @@ CASES = {'row': 'small', 'crystal': 'none'}
 TEMPERATURE, HOT = 300, 30000  # [K], the second one for the lifetimes of classical phonons
 TIME = 5.0  # At which the outgoing waves are compared: all have left the row, and none has met it again
 LEFT = 4.5  # From then on 1 % of the energy or less is still at the row [ps]
+SHOWN = 0.0, 2.0, 3.0, 5.0  # Times of the pictures in 3D [ps]
 FRAME, SLICE = 0.5, 0.1  # Times between the frames and between the profiles of in.warm
 
 
@@ -165,8 +166,7 @@ def model(packet, table, times, folder='.'):
 
     k, omega, *_ = packet.incoming()
     speed = 1e-12 * np.gradient(omega, k[:, 2])[200]
-    middle = (packet.positions[LAYERS * 2 * packet.cells, 2] + packet.positions[-LAYERS * 2 * packet.cells - 1, 2]) / 2
-    arrival = (middle - packet.positions[LAYERS * 2 * packet.cells, 2] + START) / speed
+    arrival = (middle_of(packet) - packet.positions[LAYERS * 2 * packet.cells, 2] + START) / speed
     lifetime_in = table(k[200], 2)
     stored = Path(folder) / 'green.row.csv'  # A minute or two
     if not stored.exists():
@@ -245,6 +245,32 @@ def gather(packet, name, folder, cold=False):
     return np.array(odd), np.array(even) / np.mean(added), float(np.mean(added))
 
 
+def pictures(packet, odd, cold, folder, tag='row.1.1', half=225.0):
+
+    """
+    Writes atoms.row.npz: displacement of the atoms along z at the times SHOWN [1e-5 angstrom], within "half" of the row
+
+    "cold" and "mean", the mean over the snapshots, are averages along the pores, and hold for each period of the box. "one"
+    is the odd part in a single snapshot, for every period: the wave, and what collisions made of it
+    """
+
+    chosen = [int(round(time / FRAME)) for time in SHOWN]
+    height = packet.positions[:, 2] - middle_of(packet)
+    near = np.abs(height) < half
+    frames = zip(*(read_dump(Path(folder) / f'frames.{tag}.{s}') for s in (1, -1)))
+    one = [odd_part(plus['atoms'][:, 3], minus['atoms'][:, 3]).reshape(-1, packet.wide)[:, near]
+           for n, (plus, minus) in enumerate(frames) if n in chosen]
+    values = {'cold': cold[0][chosen][:, near, 2], 'mean': odd.mean(axis=0)[chosen][:, near, 2], 'one': np.array(one)}
+    place = np.column_stack([packet.positions[:, 0] - packet.box[0] / 2, packet.positions[:, 1], height])[near]
+    np.savez_compressed(Path(folder) / 'atoms.row.npz', time=SHOWN, box=packet.box[:2], position=place.astype(np.float32),
+                        **{key: np.round(1e5 * value).astype(np.int16) for key, value in values.items()})
+
+
+def middle_of(packet):
+    edge = LAYERS * 2 * packet.cells
+    return (packet.positions[edge, 2] + packet.positions[-edge - 1, 2]) / 2
+
+
 def analyse(name, folder='.', table=None):
 
     packet = packet_of(name, folder)
@@ -263,6 +289,7 @@ def analyse(name, folder='.', table=None):
         analyse_crystal(packet, table, modes, times, waves_warm, folder)
     else:
         analyse_row(packet, table, modes, times, waves_warm, waves, even, folder)
+        pictures(packet, odd, gather(packet, name, folder, cold=True)[0], folder)
 
 
 def analyse_crystal(packet, table, modes, times, warm, folder):

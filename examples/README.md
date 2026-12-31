@@ -251,8 +251,8 @@ Run `./run.sh` to send a wavepacket at a row of pores in silicon at 300 K, in th
 
 [3] WARM.py writes the crystal with the packet, 28,960 atoms. in.warm heats it to 300 K and takes a snapshot every 6 ps. It runs each snapshot three times for 6 ps: as it is, with the packet added, and with the packet subtracted. There are four crystals with 4 snapshots each, and eight without pores with 2 snapshots each. One run at 0 K comes first.
 
-[4] WARM.py averages the difference of the runs, finds the energy of each outgoing wave, and compares it with the S matrix at 0 K and the lifetimes. It writes `waves.row.csv` (each outgoing wave after 5 ps), `decay.row.csv` and `decay.crystal.csv` (against time) and `map.row.npz` (energy by layer and time).
+[4] WARM.py averages the difference of the runs, finds the energy of each outgoing wave, and compares it with the S matrix at 0 K and the lifetimes. It writes `waves.row.csv` (each outgoing wave after 5 ps), `decay.row.csv` and `decay.crystal.csv` (against time) `map.row.npz` (energy by layer and time) and `atoms.row.npz` (displacement of the atoms for the pictures in 3D).
 
-[5] PLOT.py draws the figure. `python PLOT.py` alone draws figs/warm_packet.png from the tables in Datafiles, without LAMMPS.
+[5] PLOT.py draws the figures. `python PLOT.py` alone draws figs/warm_packet.png and, in 3D, figs/warm_packet_atoms.png from the tables in Datafiles, without LAMMPS.
 
 For another packet change `WAVE` in WARM.py, and check with the run at 0 K that all waves have left the row by the time `TIME`.
