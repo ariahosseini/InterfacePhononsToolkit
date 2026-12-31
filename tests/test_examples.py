@@ -667,3 +667,89 @@ def test_composites(composite_scripts, tmp_path):
         assert float(known['waves', period]['kappa']) > 1.5 * float(known['series', period]['kappa'])
     plot.main(data, tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
+
+
+@pytest.fixture
+def warm_scripts(monkeypatch):
+    folder = EXAMPLES / 'Ex22-Warm-Packet'
+    monkeypatch.syspath_prepend(EXAMPLES / 'Ex14-Pore-Row')
+    names = 'STRUCTURE', 'TABLE', 'PACKET', 'PLOT'
+    for name in names:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    yield SimpleNamespace(WARM=load(folder / 'WARM.py'), PLOT=load(folder / 'PLOT.py'), data=folder / 'Datafiles')
+    for name in names:
+        sys.modules.pop(name, None)
+
+
+def test_warm_packet_modes(warm_scripts):
+    """The amplitudes hold the energy that util.interface_conductance finds in each mode, and are linear in the motion"""
+    script = warm_scripts.WARM
+    cells, layers, rng = 3, 6, np.random.default_rng(5)
+    size, step = 2 * cells, script.LATTICE / np.sqrt(2)
+    spring = 1e25 * np.block([[np.eye(3), -0.5 * np.eye(3)], [-0.5 * np.eye(3), np.eye(3)]])
+    vectors = np.array([[0, 0, 0], [step, 0, 0], [-step, 0, 0], [0, 0, script.LAYER], [0, 0, -script.LAYER]])
+    crystal = Crystal(np.array([4 * spring + 1e25 * np.diag([1, 2, 3, 1, 2, 3])] + 4 * [-spring]), vectors, np.zeros(5))
+    corners = np.array([[n * step, 0, m * script.LAYER] for m in range(2 * layers) for n in range(cells)])
+    positions = np.repeat(corners, 2, axis=0)
+    packet = SimpleNamespace(cells=cells, layers=layers, wide=len(positions), box=np.array([cells * step, step, 1e3]),
+                             crystal=crystal, positions=positions)
+    modes = script.Modes(packet)
+    states = rng.normal(size=(2, len(positions), 6))
+    found = modes.energy(modes.amplitudes(states[0])).reshape(2, cells, 6)
+    for side in (0, 1):
+        atoms = modes.atoms[side].ravel()
+        for order in range(cells):
+            fold = np.array([[2 * np.pi * order / packet.box[0], 0]])
+            energy = script.PACKET.crystal_mode_energy(
+                states[0][atoms, :3], states[0][atoms, 3:], np.full(2, script.MASS), crystal,
+                positions[atoms].reshape(layers, size, 3)[:, ::2, :2], fold, script.LAYER, padding=2)[2]
+            expected = energy.reshape(-1, 6).sum(axis=0)
+            if order == 0:
+                expected[:2] = expected[:2].sum(), 0
+            assert found[side, order] == pytest.approx(expected)
+    both = modes.amplitudes(states[0] - 2 * states[1])
+    assert both == pytest.approx(modes.amplitudes(states[0]) - 2 * modes.amplitudes(states[1]))
+    whole = script.Modes(packet, whole=True)
+    assert whole.keys[-1] == (0, cells - 1, 5) and whole.atoms.size == len(positions)
+
+
+def test_warm_packet_lifetimes(warm_scripts):
+    """The stored lifetimes have the symmetry of the crystal, and those of the bands that are equal along [001] agree"""
+    script = warm_scripts.WARM
+    table = script.Lifetimes(warm_scripts.data / 'lifetimes.csv')
+    wave = np.array([0.2, 0.1, 0.7])
+    for same in ([-0.2, 0.1, 0.7], [0.1, 0.2, 0.7], [0.2, 0.1, -0.7], [0.2, 0.1, 0.7 + 4 * np.pi / script.LATTICE]):
+        for band in range(6):
+            assert table(same, band) == pytest.approx(table(wave, band), rel=1e-3)
+    assert table([0, 0, 0.2], 2) > 5 * table([0, 0, 0.95], 2)  # Long waves live longer
+
+
+def test_warm_packet_profile(warm_scripts, tmp_path):
+    """Twice the kinetic energy of each layer, and snapshots only where all three runs are there"""
+    script = warm_scripts.WARM
+    (tmp_path / 'profile.row.1.1.-1').write_text('# a\n# b\n0 2 8\n1 4 0.5\n2 4 0.25\n50 2 8\n1 4 1\n2 4 0\n')
+    assert script.read_profile(tmp_path / 'profile.row.1.1.-1') == pytest.approx(np.array([[4, 2], [8, 0]]))
+    (tmp_path / 'energy.row.1').write_text('1 0 -5\n1 1 -3\n1 -1 -2\n2 0 -5\n2 1 -3\n')
+    (tmp_path / 'energy.row.0').write_text('1 0 -5\n')
+    assert list(script.snapshots('row', tmp_path)) == [('row.1.1', {0: -5, 1: -3, -1: -2})]
+
+
+def test_warm_packet_data(warm_scripts, tmp_path):
+    """The stored tables: 0 K agrees with the S matrix, 300 K is up to 15 % below the model, and the figure"""
+    data = warm_scripts.data
+    waves = np.genfromtxt(data / 'waves.row.csv', delimiter=',', names=True)
+    assert np.abs(waves['lammps_0K'] - waves['green_0K']).max() < 0.003
+    row = np.genfromtxt(data / 'decay.row.csv', delimiter=',', names=True)
+    at = np.argmin(np.abs(row['time_ps'] - warm_scripts.WARM.TIME))
+    for side, name in ((0, 'back'), (1, 'passed')):
+        part = waves[waves['side'] == side]
+        assert part['model_300K'].sum() == pytest.approx(row[f'model_{name}'][at], abs=2e-3)
+        assert part['lammps_300K'].sum() == pytest.approx(row[f'waves_{name}'][at], abs=2e-3)
+        assert np.all(row[f'waves_{name}'] < row[f'model_{name}'])
+        assert np.all(row[f'waves_{name}'] > 0.85 * row[f'model_{name}'])
+    assert row['all_both'] == pytest.approx(1, abs=0.02)  # Collisions keep the energy
+    assert np.all(row['all_back'] > row['all_0K_back'] + 0.1)
+    crystal = np.genfromtxt(data / 'decay.crystal.csv', delimiter=',', names=True)
+    assert np.all(np.abs(crystal['waves'] - crystal['model']) < 0.03)
+    warm_scripts.PLOT.main(data, tmp_path / 'figure.png')
+    assert (tmp_path / 'figure.png').exists()

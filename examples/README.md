@@ -240,3 +240,19 @@ Run `./run.sh` to compute the conductivity of Si/Ge superlattices and of silicon
 [4] SUPERLATTICE.py and NANOCOMPOSITE.py trace the phonons for periods and diameters from 5 nm to 2 µm. They take about 2 minutes each and print and write tables. They read the spectra and `angles.ge-001.csv.gz` from Datafiles. NANOCOMPOSITE.py needs nothing else, and SUPERLATTICE.py leaves out the model `waves` if there is no `waves.npz` in the folder.
 
 PLOT.py draws figs/composites.png from the tables in Datafiles.
+
+## Ex22-Warm-Packet
+
+Run `./run.sh` to send a wavepacket at a row of pores in silicon at 300 K, in the folder `run/`. It needs LAMMPS with the MANYBODY and PHONON packages (`pip install lammps mpich` works), about an hour and a quarter on 4 cores and 3 GB of disk. With phono3py, which needs Python 3.11, it also computes the lifetimes, a few minutes more. Without it, it reads them from Datafiles.
+
+[1] The scripts of Example 14 relax the row of pores and write its force constants, and those of the same box without pores.
+
+[2] in.relax and in.force of Example 21 and phono3py give the lifetimes of silicon with the same potential. LAMMPS moves atoms by the laws of classical mechanics, so the lifetimes have to be those of classical phonons: phono3py computes them at 30,000 K, and `classical_lifetime` scales them to 300 K. `lifetimes.csv` has one line for each wave vector: its three components [1/angstrom], six frequencies [THz] and six lifetimes [ps].
+
+[3] WARM.py writes the crystal with the packet, 28,960 atoms. in.warm heats it to 300 K and takes a snapshot every 6 ps. It runs each snapshot three times for 6 ps: as it is, with the packet added, and with the packet subtracted. There are four crystals with 4 snapshots each, and eight without pores with 2 snapshots each. One run at 0 K comes first.
+
+[4] WARM.py averages the difference of the runs, finds the energy of each outgoing wave, and compares it with the S matrix at 0 K and the lifetimes. It writes `waves.row.csv` (each outgoing wave after 5 ps), `decay.row.csv` and `decay.crystal.csv` (against time) and `map.row.npz` (energy by layer and time).
+
+[5] PLOT.py draws the figure. `python PLOT.py` alone draws figs/warm_packet.png from the tables in Datafiles, without LAMMPS.
+
+For another packet change `WAVE` in WARM.py, and check with the run at 0 K that all waves have left the row by the time `TIME`.

@@ -33,10 +33,11 @@ PACKETS = {'L': ('small', 0, 1, 0, 0.55, (0, 0, 1)), 'Tx': ('small', 0, 1, 0, 0.
 
 class Packet:
 
-    """The box of a packet: atoms by layer, their lattice points and the incoming wave"""
+    """The box of a packet: atoms by layer, their lattice points and the incoming wave. "name" may be an entry like those above"""
 
-    def __init__(self, name, folder='.'):
-        case, order, self.periods, along, self.center, self.axis = PACKETS[name]
+    def __init__(self, name, folder='.', layers=LAYERS, start=START, sigma=SIGMA):
+        case, order, self.periods, along, self.center, self.axis = PACKETS[name] if isinstance(name, str) else name
+        self.layers, self.start, self.sigma = layers, start, sigma
         self.interface = load(case, folder)
         self.crystal = self.interface.crystals[0]
         middle, box = relaxed(case, folder)
@@ -44,11 +45,11 @@ class Packet:
         size = 2 * self.cells
         # Beyond the relaxed box the crystal is perfect. Copies of its outer layers would repeat their small distortion in
         # every layer, and 500 layers of that scatter a packet by a few percent
-        ideal, _ = crystal(self.cells, 1, LAYERS)
-        below = ideal - [0, 0, LAYERS * LAYER] + np.mean(middle[:size] - ideal[:size], axis=0)
+        ideal, _ = crystal(self.cells, 1, layers)
+        below = ideal - [0, 0, layers * LAYER] + np.mean(middle[:size] - ideal[:size], axis=0)
         above = ideal + [0, 0, 2 * LAYER] + np.mean(middle[-size:] - ideal[size:2 * size], axis=0)
         self.positions = np.concatenate([below, middle, above])
-        self.box = np.array([box[0], box[1], box[2] + 2 * LAYERS * LAYER])
+        self.box = np.array([box[0], box[1], box[2] + 2 * layers * LAYER])
         self.wide = len(self.positions)
         self.plane = 2 * np.pi * np.array([order / box[0], along / (self.periods * box[1])])
 
@@ -58,7 +59,7 @@ class Packet:
     def incoming(self):
         """Wave vectors along z, frequencies, unit eigenvectors and amplitudes of the waves of the packet"""
         k = np.zeros((401, 3))
-        k[:, :2], k[:, 2] = self.plane, self.center + np.linspace(-4, 4, 401) * SIGMA
+        k[:, :2], k[:, 2] = self.plane, self.center + np.linspace(-4, 4, 401) * self.sigma
         value, vector = np.linalg.eigh(self.crystal.matrix(k))
         wanted = np.tile(self.axis, 2) / np.linalg.norm(np.tile(self.axis, 2))
         chosen, omega = np.empty((401, 6), dtype=complex), np.empty(401)
@@ -70,25 +71,32 @@ class Packet:
             same = np.abs(value[n] - value[n, best]) < 1e-6 * value[n, best]
             one = vector[n][:, same] @ overlap[same]
             chosen[n], omega[n] = one / np.linalg.norm(one), np.sqrt(value[n, best])
-        return k, omega, chosen, np.exp(-(k[:, 2] - self.center) ** 2 / (2 * SIGMA ** 2))
+        return k, omega, chosen, np.exp(-(k[:, 2] - self.center) ** 2 / (2 * self.sigma ** 2))
+
+
+def motion(packet, amplitude=SIZE):
+
+    """Displacements [angstrom] and velocities [angstrom/ps] at the start, for all periods along y one after the other"""
+
+    k, omega, vector, weight = packet.incoming()
+    size = 2 * packet.cells
+    layers = packet.layers + 4  # The packet lies in the crystal before the row
+    points = packet.positions[:layers * size:2] - [0, 0, packet.positions[packet.layers * size, 2] - packet.start]
+    places = np.concatenate([points + [0, n * STEP, 0] for n in range(packet.periods)])
+    moved = np.zeros((2, len(places), 6))
+    for one, w, e, a in zip(k, omega, vector, weight):
+        wave = np.exp(1j * places @ one)[:, None] * (a * e)
+        moved += np.real([wave, -1j * w * 1e-12 * wave])
+    moved = amplitude / np.abs(moved[0]).max() * moved.reshape(2, packet.periods, -1, 3)
+    full = np.zeros((2, packet.periods, packet.wide, 3))
+    full[:, :, :moved.shape[2]] = moved
+    return full.reshape(2, -1, 3)
 
 
 def write(name, folder='.'):
 
     packet = Packet(name, folder)
-    k, omega, vector, amplitude = packet.incoming()
-    size = 2 * packet.cells
-    layers = LAYERS + 4  # The packet lies in the crystal before the row
-    points = packet.positions[:layers * size:2] - [0, 0, packet.positions[LAYERS * size, 2] - START]
-    places = np.concatenate([points + [0, n * STEP, 0] for n in range(packet.periods)])
-    moved = np.zeros((2, len(places), 6))
-    for one, w, e, a in zip(k, omega, vector, amplitude):
-        wave = np.exp(1j * places @ one)[:, None] * (a * e)
-        moved += np.real([wave, -1j * w * 1e-12 * wave])
-    moved = SIZE / np.abs(moved[0]).max() * moved.reshape(2, packet.periods, -1, 3)
-    full = np.zeros((2, packet.periods, packet.wide, 3))
-    full[:, :, :moved.shape[2]] = moved
-    displacements, velocities = full.reshape(2, -1, 3)
+    displacements, velocities = motion(packet)
     positions = packet.tiled(packet.positions, packet.box[1])
     limits = np.column_stack([np.zeros(3), packet.box * [1, packet.periods, 1]])
     limits[2] -= LAYERS * LAYER
@@ -97,6 +105,7 @@ def write(name, folder='.'):
     with open(Path(folder) / f'data.{name}', 'a') as file:
         file.write('\nStart\n\n')
         np.savetxt(file, np.column_stack([np.arange(1, len(positions) + 1), displacements]), fmt='%d %.12e %.12e %.12e')
+    k, omega, *_ = packet.incoming()
     speed = 1e-12 * np.gradient(omega, k[:, 2])[200]
     print(f'{name}: {len(positions)} atoms, {omega[200] / 2e12 / np.pi:.2f} THz, {speed:.1f} angstrom/ps')
 
@@ -138,8 +147,8 @@ def measured(packet, name, folder='.'):
     size = 2 * packet.cells
     shares = {}
     for side in (0, 1):
-        first = 0 if side == 0 else packet.wide - LAYERS * size
-        layers = np.arange(LAYERS)
+        first = 0 if side == 0 else packet.wide - packet.layers * size
+        layers = np.arange(packet.layers)
         atoms = first + (layers[:, None] * size + np.arange(size)).ravel()
         part = state[:, atoms].reshape(packet.periods, len(layers), size, 6).transpose(1, 0, 2, 3)
         points = packet.positions[atoms].reshape(len(layers), size, 3)[:, ::2, :2]
@@ -154,7 +163,8 @@ def measured(packet, name, folder='.'):
                     key = side, order, 0 if band == 1 and not fold.any() else band  # Both transverse bands are equal there
                     shares[key] = shares.get(key, 0.0) + value
     total = sum(shares.values())
-    near = 2 * EV * MASS / 2 * np.sum(state[:, LAYERS * size:-LAYERS * size, 3:] ** 2)  # Twice the kinetic energy
+    edge = packet.layers * size
+    near = 2 * EV * MASS / 2 * np.sum(state[:, edge:-edge, 3:] ** 2)  # Twice the kinetic energy
     return {key: value / total for key, value in shares.items()}, near / (near + total)
 
 
