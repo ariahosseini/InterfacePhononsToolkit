@@ -1592,6 +1592,10 @@ Packets in silicon membranes at 300 K have been studied before, as the mean of 1
 
 *Silicon, Tersoff potential. (a, b) Energy of the packet by place and time. The orange line is the row of pores. (c) Energy of each outgoing wave after 5 ps, LAMMPS against what 0 K scattering and lifetimes give. (d) Energy that is still a wave. (e) Energy on both sides of the row after 5 ps. Bars in (c) and (d): standard error, mostly smaller than the symbols.*
 
+![The packet at the pores in 3D, at 0 K and at 300 K](figs/warm_packet_atoms.png)
+
+*The same packet in 3D. Every dot is an atom, colored by its displacement along z. The gray cylinders are the pores. Left: at 0 K. Middle: half the difference of the runs with +packet and −packet in one snapshot at 300 K. Collisions turn a part of the wave into irregular motion, different in each snapshot. Right: the mean of 16 snapshots, where only the wave is left. The mean is also taken along the pores, where the wave has the same phase. Atoms that move less than 0.0006 Å are left out.*
+
 - **Without pores the packet decays about as expected.** Its lifetime in LAMMPS is 6.47 ± 0.08 ps, and phono3py gives 6.90 ps for three-phonon collisions. The other 6 % may come from collisions of more phonons or from the small box. That was not tested.
 - **The simple model is a good first estimate.** After 5 ps, 0.451 ± 0.003 of the energy is still a wave, and the model gives 0.496. On the far side it is 0.224 ± 0.002 against 0.242, and on the near side 0.226 ± 0.002 against 0.254.
 - **The pores scatter a bit more at 300 K than at 0 K.** With the decay of the crystal without pores in place of the lifetimes, 5 ± 1 % of the wave is still missing after the row. Waves that go straight on are not affected (1.00 ± 0.01 of the expected share). The missing energy belongs to a few others: the largest reflected wave has 16 ± 2 % less than expected, and some small ones have 25 to 40 % less. The model has no temperature in the S matrix, so it cannot show this.
@@ -1810,7 +1814,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, `mixed_interface.png` from Example 19, `membranes.png` from Example 20, `composites.png` from Example 21, and `warm_packet.png` from Example 22.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, `mixed_interface.png` from Example 19, `membranes.png` from Example 20, `composites.png` from Example 21, and `warm_packet.png` and `warm_packet_atoms.png` from Example 22.
 
 ## References
 

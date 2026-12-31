@@ -753,3 +753,22 @@ def test_warm_packet_data(warm_scripts, tmp_path):
     assert np.all(np.abs(crystal['waves'] - crystal['model']) < 0.03)
     warm_scripts.PLOT.main(data, tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
+
+
+def test_warm_packet_atoms(warm_scripts, tmp_path):
+    """The displacements of the pictures in 3D: the same packet at the start, less of it at 300 K, and the figure"""
+    data = warm_scripts.data
+    with np.load(data / 'atoms.row.npz') as pictures:
+        cold, one, mean = (1e-5 * pictures[name] for name in ('cold', 'one', 'mean'))
+        height, times = pictures['position'][:, 2], pictures['time']
+    assert times == pytest.approx(warm_scripts.WARM.SHOWN)
+    assert np.abs(cold[0]).max() == pytest.approx(warm_scripts.WARM.SIZE, rel=1e-3)
+    assert mean[0] == pytest.approx(cold[0], abs=2e-5) and one[0] == pytest.approx(np.tile(cold[0], (8, 1)), abs=2e-5)
+    assert np.all(height[np.abs(cold[0]) > 1e-3] < 0)  # Before the row
+    passed = height > 50
+    share = np.sum(mean[-1][passed] ** 2) / np.sum(cold[-1][passed] ** 2)
+    assert 0.35 < share < 0.55  # 0.45 of the energy is still a wave
+    # Along the pores the wave is the same in each period of the box, and what collisions made of it is not
+    assert one[-1].std(axis=0).mean() > 10 * one[0].std(axis=0).mean()
+    warm_scripts.PLOT.atoms(data, tmp_path / 'figure.png')
+    assert (tmp_path / 'figure_atoms.png').exists()
