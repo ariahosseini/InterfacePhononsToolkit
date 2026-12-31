@@ -9,6 +9,7 @@ from util.mixed_interface import (
     diffuse_limit,
     elastic_limit,
     interdiffusion_profile,
+    joined_interface,
     mass_interface,
     mix,
     rough_height,
@@ -55,10 +56,10 @@ def test_rough_height():
 A, SPRING = 3.0, 1e26  # Lattice constant [angstrom] and spring constant for a mass of 1 [1/s^2]
 
 
-def cubic():
+def cubic(stiff=1.0):
     """Simple cubic crystal with springs to the 6 neighbors that also hold atoms in place sideways, one atom in a cell"""
     steps = np.vstack([np.zeros((1, 3)), np.eye(3), -np.eye(3)])
-    blocks = np.array([6 * SPRING] + [-SPRING] * 6)[:, None, None] * np.eye(3)
+    blocks = stiff * np.array([6 * SPRING] + [-SPRING] * 6)[:, None, None] * np.eye(3)
     return Crystal(blocks, A * steps, steps[:, 2].astype(int))
 
 
@@ -92,6 +93,48 @@ def test_mass_interface():
     assert one.transmission(k, omega) == pytest.approx(expected, abs=2e-3)
     with pytest.raises(ValueError):
         interface(cells, 6, np.roll(flat(cells, 6), 40))
+
+
+def chains(mass, stiff, bond, omega, side):
+    """Transmission between two chains that a spring "bond" joins, all springs over SPRING. side holds the atoms in place"""
+    cosines = np.array([1 - (m * omega ** 2 / (k * SPRING) - side) / 2 for m, k in zip(mass, stiff)])
+    a, b = np.arccos(np.clip(cosines, -1, 1))
+    result = np.zeros(len(omega))
+    for n in np.flatnonzero(np.all(np.abs(cosines) < 1, axis=0)):
+        # The force that the last atom of each chain feels is that of the spring between them, unknown r and t
+        one, two = np.exp(1j * a[n]), np.exp(1j * b[n])
+        left = [[stiff[0] / one - stiff[0] + bond, -bond * two], [bond, stiff[1] * (two - 1) - bond * two]]
+        t = np.linalg.solve(left, [stiff[0] - stiff[0] * one - bond, -bond])[1]
+        result[n] = abs(t) ** 2 * stiff[1] * np.sin(b[n]) / (stiff[0] * np.sin(a[n]))
+    return result
+
+
+def test_joined_interface():
+    """Two crystals with other springs and masses against the closed form, with the mean spring between them"""
+    cells, omega, mass, stiff = 3, np.sqrt(SPRING) * np.linspace(0.3, 1.7, 6), (1.0, 2.5), (1.0, 0.6)
+    k, crystals = np.array([0.07, 0.13]), [cubic(x) for x in stiff]
+    one = joined_interface(*crystals, np.zeros((1, 3)), A * np.eye(2), cells, 6, flat(cells, 6), mass)
+    expected = np.zeros(len(omega))
+    for i in range(cells):
+        for j in range(cells):
+            side = 4 - 2 * np.cos((k + 2 * np.pi / (cells * A) * np.array([i, j])) * A).sum()
+            expected += 3 * chains(mass, stiff, 0.8, omega, side)
+    assert expected.max() > 2
+    assert one.transmission(k, omega) == pytest.approx(expected, abs=2e-3)
+
+    # Long waves do not see the mixing, which they would if an atom felt a force when all move together
+    height = np.repeat(np.arange(6) - 2.5, cells ** 2)
+    mixed = mix(alloy_profile(height, 2), height, 1)
+    long = joined_interface(*crystals, np.zeros((1, 3)), A * np.eye(2), cells, 6, mixed, mass)
+    ratio = np.sqrt(2.5 * 0.6)  # Of the impedances
+    assert long.transmission(np.zeros(2), omega[:1] / 10) == pytest.approx(12 * ratio / (1 + ratio) ** 2, abs=0.01)
+
+    same = [f(np.zeros((1, 3)), A * np.eye(2), cells, 6, mixed, mass).transmission(k, omega) for f in
+            (lambda *x: mass_interface(crystals[0], *x), lambda *x: joined_interface(crystals[0], crystals[0], *x))]
+    assert same[0] == pytest.approx(same[1])
+    wide = Crystal(crystals[1].blocks, 1.04 * crystals[1].vectors, crystals[1].steps)
+    with pytest.raises(ValueError):
+        joined_interface(crystals[0], wide, np.zeros((1, 3)), A * np.eye(2), cells, 6, mixed, mass)
 
 
 def test_mixing_opens_and_closes_channels():

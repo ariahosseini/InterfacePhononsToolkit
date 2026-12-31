@@ -572,6 +572,38 @@ def test_mixed_boxes(mixed_scripts, monkeypatch, case, reach):
         assert depth * thickness > reach + 5 * thickness
 
 
+def test_forces_of_almabte(mixed_scripts, tmp_path, monkeypatch):
+    """Diamond lattice with springs k to the neighbors: m w^2 = 4 k (1 +- cos(q a / 4)) from Gamma to X"""
+    masses = load(mixed_scripts / 'MASSES.py')
+    monkeypatch.chdir(tmp_path)
+    cell, spring = 5.5 * (1 - np.eye(3)) / 2, np.array([9.0, 6.0])  # [angstrom], [eV / angstrom^2]
+    steps = np.array([(i, j, k) for k in range(5) for j in range(5) for i in range(5)])
+    xyz = np.concatenate([steps, steps + 1 / 4]) / 5
+    away = xyz[None] - xyz[:, None]
+    away = (away - np.rint(away)) @ (5 * cell)
+    length = np.linalg.norm(away, axis=2)
+    for name, k in zip(('Si', 'Ge'), spring):
+        fc2 = -k * (np.abs(length - 5.5 * np.sqrt(3) / 4) < 1e-6)
+        fc2 -= np.diag(fc2.sum(axis=1))
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / 'POSCAR').write_text('x\n 5.5\n' + '\n'.join(' '.join(map(str, row)) for row in cell / 5.5) + '\n')
+        zero = '0 0 0\n'
+        (folder / 'FORCE_CONSTANTS').write_text('250\n' + ''.join(
+            f'{i + 1} {j + 1}\n{x} 0 0\n0 {x} 0\n0 0 {x}\n' if x else f'{i + 1} {j + 1}\n{zero * 3}'
+            for i, row in enumerate(fc2) for j, x in enumerate(row)))
+    masses.from_almabte('Si', 'Ge')
+    crystals, basis, a = masses.both(tmp_path)
+    assert a == pytest.approx(5.5) and basis[1] == pytest.approx([0, np.sqrt(2) * a / 4, a / 4])
+    for crystal, k in zip(crystals, spring):
+        squares = np.linalg.eigvalsh(crystal.matrix(np.zeros(3))) * masses.EV / 1e24
+        folded = 4 * np.cos(np.pi / a * np.array([0, 1, 1, 2]) * a / 4)  # Gamma, twice half way, and X in a cell 2 a high
+        assert squares == pytest.approx(np.sort(np.repeat(k * np.concatenate([4 + folded, 4 - folded]), 3)), abs=1e-4)
+    one = masses.interface('sige', 'flat', 4, tmp_path)
+    assert one.crystals[1].blocks * masses.MASSES[1] == pytest.approx(crystals[1].blocks)
+    assert np.unique(one.masses) == pytest.approx(masses.MASSES)
+
+
 def test_mixed_interface_data(mixed_scripts, tmp_path):
     """The stored tables: the flat interface is that of Example 8, and no other one passes more than the elastic limit"""
     data = mixed_scripts / 'Datafiles'
@@ -591,6 +623,10 @@ def test_mixed_interface_data(mixed_scripts, tmp_path):
     for key in (('mix6', 'd30'), ('mix6', 'd80'), ('mix6', 'a28'), ('mix6', 'r28l60')):
         assert float(room[key]['R_diffuse']) < value[key] < 0.95 * value['mix2', 'flat']
     assert value['mix6', 'd300'] > 1.5 * value['mix2', 'flat']
+    # With DFT, germanium's own forces raise the resistance, and mixing over 0.8 nm brings it into the range of the experiment
+    for kind in ('flat', 'd80'):
+        assert value['sige6', kind] > 1.15 * value['almabte6', kind] > 1.15 * value['mix6' if kind == 'd80' else 'mix2', kind]
+    assert plot.MEASURED[0] < value['sige6', 'd80'] < 0.9 * value['sige6', 'flat'] < plot.MEASURED[2]
     plot.main(data, tmp_path / 'figure.png')
     assert (tmp_path / 'figure.png').exists()
 
