@@ -256,3 +256,29 @@ Run `./run.sh` to send a wavepacket at a row of pores in silicon at 300 K, in th
 [5] PLOT.py draws the figures. `python PLOT.py` alone draws figs/warm_packet.png and, in 3D, figs/warm_packet_atoms.png from the tables in Datafiles, without LAMMPS.
 
 For another packet change `WAVE` in WARM.py, and check with the run at 0 K that all waves have left the row by the time `TIME`.
+
+## Ex23-Green-Kubo-MD
+
+Run `./run.sh small` to test the ray tracing against Green-Kubo molecular dynamics of the same pores, in the folder `run/`: the whole autocorrelation (HCACF) with its dip, and the conductivity. The potential is that of Stillinger and Weber at 300 K, as in the 2024 paper. **These runs take days on a few cores.** Try `./run.sh test` first. It does every step with tiny cells in a few minutes, but its numbers mean nothing.
+
+It needs LAMMPS with the MANYBODY and PLUGIN packages and a C++ compiler: `pip install lammps mpich` works. For a LAMMPS of your own, set `LMP` to the command and `LAMMPS_HEADERS` to its folder `src`.
+
+| | `small` | `paper` |
+| --- | --- | --- |
+| Distance of the pores, of the rows, radius | 27.2, 6.5, 2.7 nm | 54.3, 13.0, 5.4 nm (2024 paper, Fig. 7) |
+| Atoms with pores | 25,000 | 167,000 |
+| One run of 10 ns | about 40 core hours | about 260 core hours |
+
+Core hours are for a 2.3 GHz Xeon, from the measured 0.9 million atoms times steps per second and core. All 15 runs take 600 or 3,900 of them. A run is one crystal of `none`, `aligned` or `staggered` with one seed. `run.sh` does five of each, first one of each kind, so the first comparison is there after three runs.
+
+- `CORES=8 ./run.sh small` sets the processes of each run (default 4) and `TOTAL=20000` its length in ps.
+- Stop it at any time and start it again. A run goes on from its last complete 500 ps.
+- `./run.sh small aligned 3` does only the third run of the aligned pores. `sbatch cluster.slurm` sends all 15 to a cluster with Slurm. Adapt its first lines. After that, `python COMPARE.py small` and `python PLOT.py small` compare what is there, also while other runs go on.
+
+[1] run.sh builds heat_current_sw.cpp, a plugin for LAMMPS with the exact energy current of the potential, and in.check with CHECK.py tests it: in a free nanocrystal the current has to be the time derivative of the sum of energy times position.
+
+[2] in.equilibrate cuts the pore out of the crystal and brings it to 300 K and zero pressure. The cell has one pore. For staggered pores the cell is tilted, so that every row is shifted by half the distance.
+
+[3] in.current runs at constant energy with a time step of 2 fs and writes the current every 20 fs, once exact and once as LAMMPS computes it (`compute heat/flux` with `stress/atom`), which the papers use.
+
+[4] COMPARE.py computes the HCACF and the conductivity per volume of solid, and the ray tracing for pores of the same volume with the phonons of the same potential from Example 15. Nothing is fitted. It writes a table for each case, `run/small-aligned.csv`: time, HCACF and conductivity from both currents, and the HCACF of the default model, of pores that reflect like mirrors, and of the published model. PLOT.py draws them.

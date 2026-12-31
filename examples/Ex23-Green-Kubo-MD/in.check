@@ -1,0 +1,38 @@
+# A free nanocrystal of silicon with a hole: is the current the time derivative of sum_i e_i x_i ? CHECK.py compares
+#
+# check.dat, every step: sum_i e_i x_i along x and y [eV*angstrom], then J*V along x and y [eV*angstrom/ps] of heat/current/sw
+# and of heat/flux with stress/atom. The time step is short, because the total energy has to stay constant
+
+units           metal
+atom_modify     map array
+lattice         diamond 5.431
+region          cell block -8 8 -5 5 -5 5
+create_box      1 cell
+region          crystal block -6 6 -2.5 2.5 -2.5 2.5
+create_atoms    1 region crystal
+region          pore cylinder z 0 0 1.2 INF INF
+delete_atoms    region pore
+mass            1 28.0855
+pair_style      sw
+pair_coeff      * * Si.sw Si
+minimize        0 1e-6 200 1000
+velocity        all create 600 1 mom yes rot yes
+fix             move all nve
+timestep        0.001
+run             1000
+timestep        0.00025
+reset_timestep  0
+
+plugin          load ./heat_current_sw.so
+compute         exact all heat/current/sw Si.sw
+compute         kinetic all ke/atom
+compute         potential all pe/atom
+compute         stress all stress/atom NULL virial
+compute         usual all heat/flux kinetic potential stress
+variable        ux equal c_usual[1]
+variable        uy equal c_usual[2]
+variable        px atom x*(c_kinetic+c_potential)
+variable        py atom y*(c_kinetic+c_potential)
+compute         moment all reduce sum v_px v_py
+fix             out all ave/time 1 1 1 c_moment[1] c_moment[2] c_exact[1] c_exact[2] v_ux v_uy file check.dat format " %.13g"
+run             3000
