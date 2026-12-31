@@ -621,3 +621,49 @@ def test_membranes(capsys, monkeypatch):
     assert all(one[0] > 2 * aligned[0] for one in random)
     assert aligned[2].min() < -0.04 < np.mean([one[2] for one in random], axis=0).min()
     assert 'root mean square' in capsys.readouterr().out
+
+
+@pytest.fixture
+def composite_scripts(monkeypatch):
+    """The scripts of Example 21 import each other"""
+    folder = EXAMPLES / 'Ex21-Composites'
+    monkeypatch.syspath_prepend(folder)
+    names = 'SPECTRA', 'SUPERLATTICE', 'NANOCOMPOSITE', 'PLOT'
+    for name in names:
+        sys.modules.pop(name, None)
+    yield folder
+    for name in names:
+        sys.modules.pop(name, None)
+
+
+def test_composites(composite_scripts, tmp_path):
+    """Short runs without the table of waves agree with the stored tables, which PLOT.py draws"""
+    nanocomposite, plot = load(composite_scripts / 'NANOCOMPOSITE.py'), load(composite_scripts / 'PLOT.py')
+    superlattice = nanocomposite.SUPERLATTICE
+    data = composite_scripts / 'Datafiles'
+    stored = plot.rows(data / 'superlattice.csv')
+    known = {(row['model'], float(row['period_nm'])): row for row in stored}
+    superlattice.known = superlattice.contacts('', 300.0)
+    assert set(superlattice.known) == {'angles', 'mean', 'diffuse'}
+    for model in ('angles', 'diffuse'):
+        for period in (10, 200):
+            (_, _, kappa, error, along, along_se), warmth = superlattice.transport((model, period, 5000))
+            row = known[model, period]
+            assert kappa == pytest.approx(float(row['kappa']), abs=5 * np.hypot(error, float(row['kappa_se'])))
+            assert along == pytest.approx(float(row['along']), abs=5 * np.hypot(along_se, float(row['along_se'])))
+            assert len(warmth) == 2
+    acf, _ = superlattice.correlation(('diffuse', 10, 200, 1))
+    assert len(acf) == len(superlattice.TIME)
+    own = plot.rows(data / 'nanocomposite.csv')
+    for shape, order, size in (('sphere', 'cubic', 10), ('cylinder', 'cubic', 100), ('sphere', 'random1', 10)):
+        job = shape, order, size, 0.2, 'angles', 2000
+        assert job[:5] in {one[:5] for one in nanocomposite.jobs(1)}
+        *_, kappa, error = nanocomposite.one(job)
+        row = next(r for r in own if (r['shape'], r['order'], r['diameter_nm'], r['fraction'], r['model'])
+                   == (shape, order, str(size), '0.2', 'angles'))
+        assert kappa == pytest.approx(float(row['kappa']), abs=5 * np.hypot(error, float(row['kappa_se'])))
+    # Phonons that pass one interface pass the next one too: more heat than through resistances in series
+    for period in (10, 50, 100):
+        assert float(known['waves', period]['kappa']) > 1.5 * float(known['series', period]['kappa'])
+    plot.main(data, tmp_path / 'figure.png')
+    assert (tmp_path / 'figure.png').exists()

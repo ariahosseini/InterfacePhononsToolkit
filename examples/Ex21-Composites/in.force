@@ -1,0 +1,8 @@
+# Forces on the atoms of one supercell with displaced atoms, ${s}
+units metal
+read_data ${s}
+pair_style tersoff
+pair_coeff * * SiCGe.tersoff ${element}
+dump forces all custom 1 forces.${s} id type x y z fx fy fz
+dump_modify forces format line "%d %d %15.10f %15.10f %15.10f %18.13f %18.13f %18.13f"
+run 0

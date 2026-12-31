@@ -4,7 +4,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
 
 | Part | What it computes | Modules in `util` |
 | --- | --- | --- |
-| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `pore_cell`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
+| [Ray tracing](#ray-tracing) | Heat current autocorrelation (HCACF) and thermal conductivity between rows of pores, and which phonons still carry the heat. Uses the full phonon spectrum from [phono3py](https://phonopy.github.io/phono3py/), or one mean free path as an option. Also superlattices and nanocomposites, with the transmission of their interfaces from the atoms. Monte Carlo sampling at equilibrium | `phonon_transport`, `phonon_spectrum`, `phonon_ensemble`, `pore_ray_tracing`, `pore_cell`, `endless_paths`, `temperature_field`, `normal_scattering`, `palisade`, `pore_row`, `rough_surface`, `composite_ray_tracing`, `interface_crossing`, `wave_crossing`, `ray_tracing`, `scattering_limits`, `hcacf_analysis`, `autocorrelation_func` |
 | [Films, wires and spheres](#films-wires-and-spheres) | Thermal conductivity of nanostructures in closed form, for one mean free path or a phonon spectrum | `confined_conductivity` |
 | [Phonon wavepackets](#phonon-wavepackets) | Vibrational modes from a hessian, their participation ratio, Gaussian wavepackets in one or three dimensions with positions and velocities for LAMMPS, transmission spectra, scattering by holes, and the thermal resistance of an interface | `dynam`, `wavepacket_3d`, `hole_scattering`, `transmission`, `interface_conductance`, `transmission_angle`, `mixed_interface`, `participation_ratio`, `lammps_io` |
 | [Interface mismatch models](#interface-mismatch-models) | Transmission across a planar interface, acoustic and diffuse | `mismatch_models` |
@@ -32,6 +32,7 @@ Python tools for phonons that meet an interface or a pore. The toolkit has four 
   - [Rough surfaces](#rough-surfaces)
   - [Normal and Umklapp collisions](#normal-and-umklapp-collisions)
   - [Rows that scatter waves](#rows-that-scatter-waves)
+  - [Superlattices and nanocomposites](#superlattices-and-nanocomposites)
   - [Changes from the published model](#changes-from-the-published-model)
 - [Films, wires and spheres](#films-wires-and-spheres)
   - [Heat flow along the surfaces](#heat-flow-along-the-surfaces)
@@ -798,6 +799,75 @@ The first sum is the conservation of energy. The second one keeps a gas in equil
 - The frequencies come from the Tersoff potential and the lifetimes from first principles. The conductivity of the bulk is 145 W/(m K) across the rows with this mix, and 137 and 155 W/(m K) in the other two directions, where it should be the same. This is the error of the grid of wave vectors, so only the ratios to the bulk are given.
 
 A table takes about 3 minutes on 4 cores, and the force constants of the row that takes 7.7 nm about 5 minutes more. Monte Carlo ray tracing with transmissions from a Green's function has been done before for grain boundaries in silicon [[24](#references)].
+
+### Superlattices and nanocomposites
+
+So far one crystal had pores. Here heat crosses from one crystal into another one: layers by turns (`Layers`), or spheres and wires of one crystal in the other one, on a cubic lattice or at random places (`Inclusions`). [`util.composite_ray_tracing`](src/util/composite_ray_tracing.py) follows the phonons, and the transmission of the [interface](#transmission-against-angle) from the atoms decides what they do there. It returns the Green-Kubo conductivity of the whole material. No temperature jump and no resistance is put in.
+
+**At the interface.** A phonon passes with the probability of its frequency, band and angle, and keeps its frequency. In equilibrium as much heat has to cross in both directions at every frequency:
+
+```math
+\sum_{i\in 1}C_iv_i\int_0^1t_i(s)\,ds=\sum_{j\in 2}C_jv_j\int_0^1t_j(s)\,ds,\qquad s=\sin^2\theta
+```
+
+The Green's function obeys this for its own phonons. The spectra of the ray tracing describe the same crystals with one speed for each mode in all directions, so both sides differ by a few percent. [`util.interface_crossing`](src/util/interface_crossing.py) sets them to their geometric mean. A phonon that passes without diffraction keeps its wave vector in the plane, which for two simple crystals is Snell's law. The others leave in a random mode and direction, with probabilities that keep the balance.
+
+```python
+import numpy as np
+
+from util.composite_ray_tracing import Inclusions, Layers, composite_transport
+from util.interface_crossing import Crossing
+from util.phonon_spectrum import load_phono3py
+
+folder = "examples/Ex21-Composites/Datafiles/"
+silicon, germanium = (load_phono3py(f"{folder}{name}-tersoff-kappa.hdf5", 300, cell=a/2*(np.ones((3, 3)) - np.eye(3)))
+                      for name, a in (("si", 5.432), ("ge", 5.6567)))
+contact = Crossing.from_table(silicon, germanium, folder + "angles.ge-001.csv.gz")
+
+layers = composite_transport(Layers(5e-9, 5e-9), contact, num_phonons=10000, rng=1)              # 10 nm period
+spheres = composite_transport(Inclusions.cubic(30e-9, 5e-9), contact, num_phonons=10000, rng=1)  # germanium in silicon
+for run in (layers, spheres):
+    print(f"{run.kappa:.1f} +- {run.kappa_se:.1f} W/(m K)")
+```
+
+`Crossing.diffuse` takes the diffuse mismatch model instead of a table, `Crossing.constant` one probability, and `composite_acf` gives the HCACF.
+
+**Every phonon.** Two phonons with the same frequency, band and angle can have quite different transmissions, by their wave vector. A phonon that passes one interface easily also passes the next one, so in thin layers the mean transmission is not enough. [`util.wave_crossing`](src/util/wave_crossing.py) keeps every phonon of both crystals with its wave vector and group velocity and draws the next one from the S matrix, as for [rows of pores](#rows-that-scatter-waves). This works for flat layers. The table for other shapes keeps a part of it: five values of the transmission for each frequency, band and angle, and a phonon keeps its fifth until it is scattered or passes.
+
+![Si/Ge superlattices, germanium spheres and wires in silicon, temperature and autocorrelation](figs/composites.png)
+
+*Si/Ge at 300 K, transmission of the flat [001] interface, everything from the Tersoff potential. (a) Conductivity across layers of equal thickness. (b) Silicon with germanium spheres or wires, heat across the wires, and the superlattices of (a), all with the table of angles. (c) Temperature through one period in a gradient, over its drop in the period. The small waves are noise. (d) HCACF across the layers over its first value. Nothing is fitted.*
+
+| Period | S matrix, W/(m K) | Table of angles | Its mean only | Diffuse mismatch | Resistances in series |
+| --- | --- | --- | --- | --- | --- |
+| 5 nm | 4.42 ± 0.06 | 3.68 ± 0.07 | 2.52 ± 0.04 | 1.76 ± 0.01 | 1.12 |
+| 10 nm | 8.07 ± 0.10 | 6.56 ± 0.12 | 4.65 ± 0.09 | 3.31 ± 0.03 | 2.23 |
+| 20 nm | 13.3 ± 0.2 | 11.1 ± 0.1 | 8.68 ± 0.15 | 6.18 ± 0.05 | 4.37 |
+| 50 nm | 24.6 ± 0.2 | 21.2 ± 0.3 | 17.4 ± 0.2 | 13.0 ± 0.1 | 10.3 |
+| 100 nm | 34.6 ± 0.4 | 30.9 ± 0.4 | 27.1 ± 0.5 | 21.6 ± 0.3 | 18.9 |
+| 200 nm | 48.2 ± 0.5 | 42.1 ± 0.6 | 40.4 ± 0.5 | 33.2 ± 0.3 | 32.5 |
+| 500 nm | 67.3 ± 0.9 | 60.3 ± 0.7 | 61.1 ± 0.6 | 53.4 ± 0.5 | 57.1 |
+| 1000 nm | 81.2 ± 0.8 | 75.8 ± 1.2 | 75.5 ± 0.7 | 67.4 ± 0.6 | 76.3 |
+| 2000 nm | 94.0 ± 0.8 | 86.5 ± 1.0 | 86.7 ± 0.8 | 80.7 ± 0.5 | 91.7 |
+
+- **Interfaces in thin layers do not add like resistances.** With the conductivity of both crystals and twice the resistance of the interface ($`R`$ = 2.20 m² K/GW) in each period one gets 2.2 W/(m K) at 10 nm. The phonons give 3.6 times as much: those that pass one interface pass many. From a period of 1 µm on both agree within 6 %.
+- **The mean transmission is not enough.** At a period of 10 nm it gives 42 % too little, the table with five values 19 %, and the diffuse mismatch model, which other Monte Carlo work on Si/Ge used [[32](#references)], 59 %, although its interface alone resists less ($`R`$ = 1.67).
+- **Spheres and wires hold back less heat than layers.** 20 % germanium in particles of 10 nm brings silicon from 275 to 38 W/(m K), and at 100 nm to 118. The interface area per volume, proposed in [[31](#references)] as the measure for composites, orders the results: spheres with 5 to 40 % and wires follow one curve within about 25 %. Superlattices with the same area conduct 2 to 4 times less, because all heat has to cross their interfaces.
+- **Order matters little.** Eight spheres of 10 nm at random places in a box give 34.6 to 35.6 W/(m K) in three samples, a cubic lattice 37.9 ± 0.4. At 100 nm there is no difference.
+- **The dip of the HCACF is not there.** Phonons that are reflected bring it down fast, but those that pass keep it positive. At a period of 10 nm it falls to 0.09 of its first value at 2 ps and rises again to 0.16. With the diffuse mismatch model it reaches −0.003 ± 0.001 at 10 nm and −0.028 ± 0.001 at 100 nm, where [rows of pores](#anticorrelated-heat-current) give much deeper dips.
+
+**What it was checked against.** Equal crystals with a transmission of 1 give the bulk. Mirror-like planes agree with the exact result, 0.0762 of the bulk for a reflection of 90 % at Kn = 1. Thick layers give resistances in series, and spheres and wires much larger than the mean free path Rayleigh's result for a cubic lattice. In the superlattices a separate script with the full S matrix agrees within its errors of 2 to 4 %. Long paths, which need no temperature field, agree with single flights, also for spheres on a lattice and at random places.
+
+**What the model leaves out**
+
+- *Interference between interfaces.* Phonons are particles between them. In perfect superlattices with periods of a few nanometers they are waves of the whole superlattice, and the results there are only those of incoherent phonons.
+- *Real interfaces and crystals.* The interface is flat and the crystals perfect. In a calculation with the same potential, planar superlattices conducted 3 to 4 times as much relative to silicon as measured ones, which the authors put down to roughness and defects [[33](#references)]. [Mixed interfaces](#mixed-and-rough-interfaces) are not in the table.
+- *The potential.* Tersoff gives 275 W/(m K) for silicon and 73 for germanium in the relaxation time approximation at 300 K. Measured are about 148 and 60. Its transmission at Si/Ge is [too high as well](#mixed-and-rough-interfaces). The numbers are not a prediction for experiments.
+- *Curved interfaces.* On spheres and wires the transmission is that of the flat [001] interface, at the angle to the local normal, and all crystal directions are the same.
+- *The mesh of the wave vectors.* The phonons on both sides of the interface give 249 and 79 W/(m K) for bulk silicon and germanium across the layers, and phono3py 275 and 73.
+- *Directions.* The S matrix is computed for one side of a layer and mirrored for the other one. This needs crystals with a mirror plane parallel to the interface, up to a shift: [001] and [110], not [111]. It also takes a wave and the one with the opposite wave vector in the plane as equal, which needs a twofold axis along the normal.
+
+[Example 21](examples/Ex21-Composites) computes everything.
 
 ### Changes from the published model
 
@@ -1644,6 +1714,7 @@ Limits: the acoustic model has one speed of sound per material and no conversion
 | [`Ex18-Transmission-Angle`](examples/Ex18-Transmission-Angle) | Transmission of every phonon against frequency and angle at Si/Ge and annealed Si/3C-SiC interfaces, against elasticity for long waves. About 40 minutes on 4 cores. Needs LAMMPS. |
 | [`Ex19-Mixed-Interface`](examples/Ex19-Mixed-Interface) | Si/Ge interfaces with atomic mixing or roughness: transmission and thermal resistance, and a check with forces from density functional theory. About an hour and a half on 4 cores. Needs LAMMPS, and phono3py for the check. |
 | [`Ex20-Membranes`](examples/Ex20-Membranes) | Silicon membranes with aligned and staggered holes and with random holes of many sizes against published Monte Carlo results and measurements, and pores at random places and of mixed sizes against a lattice: conductivity and dip. About 4 minutes on 4 cores. |
+| [`Ex21-Composites`](examples/Ex21-Composites) | Si/Ge superlattices, and silicon with germanium spheres or wires, by ray tracing with the transmission of the interface from the atoms. About 50 minutes on 4 cores. Needs LAMMPS and phono3py. `NANOCOMPOSITE.py` alone takes 2 minutes and needs neither. |
 
 The [user guide](examples/README.md) describes the steps.
 
@@ -1667,6 +1738,9 @@ The [user guide](examples/README.md) describes the steps.
 │   ├── pore_row.py               Ray tracing with rows of pores that scatter waves, from the Green's function
 │   ├── pore_stack.py             Rows of pores one behind the other as waves: packets, heat current and HCACF
 │   ├── rough_surface.py          Mirror or diffuse, by the wavelength and the roughness of the surface
+│   ├── composite_ray_tracing.py  Superlattices and nanocomposites: conductivity and HCACF
+│   ├── interface_crossing.py     Pass or return at an interface in the ray tracing, by frequency, band and angle
+│   ├── wave_crossing.py          The same with every phonon of both crystals and the S matrix, for flat layers
 │   ├── ray_tracing.py            Ray tracing of one phonon along a time grid
 │   ├── scattering_limits.py      Exact and limiting results for the scattering models
 │   ├── confined_conductivity.py  Films, wires and spheres in closed form
@@ -1699,7 +1773,7 @@ python figs/make_figures.py             # draws the figures again, a few minutes
 python figs/make_figures.py mismatch    # only one of them
 ```
 
-Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, `mixed_interface.png` from Example 19, and `membranes.png` from Example 20.
+Random numbers have fixed seeds and nothing is fitted. `kinetic_energy.png` comes from Example 1, `participation_ratio.png` from Example 6, `Transmission_si_ge.png` from Example 7, `transmission_directions_ge.png`, `transmission_directions_sic.png` and `interface_resistance.png` from Example 8, `wavepacket_3d.png` and `wavepacket_3d_atoms.png` from Example 9, `hole_scattering.png`, `hole_scattering_maps.png` and `hole_scattering_atoms.png` from Example 10, `pore_row.png` from Example 14, `pore_stack.png` from Example 17, `transmission_angle.png`, `transmission_angle_heat.png`, `transmission_plane_ge.png` and `transmission_plane_sic.png` from Example 18, `mixed_interface.png` from Example 19, `membranes.png` from Example 20, and `composites.png` from Example 21.
 
 ## References
 
@@ -1735,3 +1809,6 @@ If you use the toolkit, please cite the papers on the method, [1] to [3].
 28. Z. Tian, K. Esfarjani, G. Chen. *Enhancing phonon transmission across a Si/Ge interface by atomic roughness: First-principles study with the Green's function method.* Physical Review B **86**, 235304 (2012). [doi:10.1103/PhysRevB.86.235304](https://doi.org/10.1103/PhysRevB.86.235304). The value of the flat interface is quoted from [doi:10.1103/PhysRevB.96.104310](https://doi.org/10.1103/PhysRevB.96.104310)
 29. D. Lacroix, M. Isaiev, G. Pernot. *Thermal properties of nanoporous materials, large scale modelling with the use of Monte Carlo phonon transport autocorrelation.* Journal of Applied Physics **134**, 025101 (2023). [HAL](https://hal.science/hal-04282245v1). The points are read from their Figs. 7, 8, 9, 11 and 12
 30. M. Sledzinska, B. Graczykowski, F. Alzina, U. Melia, K. Termentzidis, D. Lacroix, C. M. Sotomayor Torres. *Thermal conductivity of disordered porous membranes.* Nanotechnology **30**, 265401 (2019). [arXiv:1810.01236](https://arxiv.org/abs/1810.01236). The conductivities are those in their Table 1
+31. M.-S. Jeng, R. Yang, D. Song, G. Chen. *Modeling the thermal conductivity and phonon transport in nanoparticle composites using Monte Carlo simulation.* Journal of Heat Transfer **130**, 042410 (2008). [doi:10.1115/1.2818765](https://doi.org/10.1115/1.2818765)
+32. X. Ran, Y. Guo, Z. Hu, M. Wang. *Interfacial phonon transport through Si/Ge multilayer film using Monte Carlo scheme with spectral transmissivity.* Frontiers in Energy Research **6**, 28 (2018). [doi:10.3389/fenrg.2018.00028](https://doi.org/10.3389/fenrg.2018.00028)
+33. I. Savić, D. Donadio, F. Gygi, G. Galli. *Dimensionality and heat transport in Si-Ge superlattices.* Applied Physics Letters **102** (2013). [doi:10.1063/1.4792748](https://doi.org/10.1063/1.4792748), [arXiv:1903.09855](https://arxiv.org/abs/1903.09855)
