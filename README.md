@@ -1788,7 +1788,6 @@ The [user guide](examples/README.md) describes the steps.
 ```text
 ├── examples/            Example scripts, input files and notebooks
 ├── figs/                Figures of this page, and make_figures.py that draws them
-├── manual/              PDF manual (2021). It describes an earlier version of the code
 ├── src/interfacephonons/
 │   ├── phonon_transport.py       Heat between pores with a phonon spectrum. Start here
 │   ├── phonon_spectrum.py        Spectra from phono3py, one mean free path, and the ray tracing over a spectrum
