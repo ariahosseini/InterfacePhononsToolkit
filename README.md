@@ -74,6 +74,8 @@ The modules are imported from the package `interfacephonons`. A phonon spectrum 
 
 ## Quick start
 
+New here? The [tutorial notebook](examples/Tutorial.ipynb) sends a wavepacket at an interface and traces phonons between pores, step by step. It runs [in Colab](https://colab.research.google.com/github/ariahosseini/InterfacePhononsToolkit/blob/main/examples/Tutorial.ipynb), with nothing to install on your computer.
+
 **Heat between pores.** Silicon at 300 K, with columns of pores 54 nm apart:
 
 ```python

@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: pip install build pytest matplotlib
+      - run: pip install build pytest matplotlib lammps mpich  # The tutorial notebook runs LAMMPS
       - run: python -m build
       - run: pip install dist/*.whl
       - run: pytest

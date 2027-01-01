@@ -7,6 +7,8 @@
 Following examples show how to use *InterfacePhononsToolkit* librarier to model (Ex1)  wavepacket (Ex2) anticorrelation effect in materials containing nanoscale porosity.
 </p>
 
+New here? Start with [Tutorial.ipynb](Tutorial.ipynb), which explains a wavepacket at an interface and the ray tracing between pores step by step, also in Colab.
+
 ## Ex1-Phonon-Wavepacket
   
   ### Roadmap
